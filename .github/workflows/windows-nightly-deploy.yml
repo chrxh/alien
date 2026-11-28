@@ -152,6 +152,8 @@ jobs:
     # Scoop installs alien-setup.exe of the latest release and pins its hash, so an
     # installer that is already attached is never replaced. A release created by
     # hand before the tag push, for example with written notes, only gets the file.
+    # A new release takes the section of its version in RELEASE-NOTES.md as notes and
+    # falls back to notes generated from the merged pull requests.
     - name: Publish GitHub release
       if: github.event_name == 'push'
       shell: pwsh
@@ -163,7 +165,26 @@ jobs:
         if ($LASTEXITCODE -eq 0) {
           gh release upload $env:TAG installer/build/alien-setup.exe --repo $env:GITHUB_REPOSITORY
         } else {
+          $header = "## [$($env:TAG.Substring(1))]"
+          $section = @()
+          $inSection = $false
+          foreach ($line in Get-Content RELEASE-NOTES.md) {
+            if ($line.StartsWith('## ')) {
+              if ($inSection) { break }
+              $inSection = $line.StartsWith($header, [StringComparison]::Ordinal)
+            } elseif ($inSection) {
+              $section += $line
+            }
+          }
+          $notes = ($section -join "`n").Trim()
+          if ($notes) {
+            $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+            Set-Content -Path $notesFile -Value $notes -Encoding utf8NoBOM
+            $notesArgs = @('--notes-file', $notesFile)
+          } else {
+            $notesArgs = @('--generate-notes')
+          }
           gh release create $env:TAG installer/build/alien-setup.exe --repo $env:GITHUB_REPOSITORY `
-            --title $env:TAG --generate-notes --latest --verify-tag
+            --title $env:TAG @notesArgs --latest --verify-tag
         }
         if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed (gh exit $LASTEXITCODE)" }
