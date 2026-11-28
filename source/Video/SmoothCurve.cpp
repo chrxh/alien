@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <ranges>
 
 #include <Base/Definitions.h>
 
@@ -23,9 +24,10 @@ namespace
     }
 }
 
-SmoothCurve::SmoothCurve(std::vector<Keyframe> keyframes, double smoothing)
+SmoothCurve::SmoothCurve(std::vector<Keyframe> keyframes, double smoothing, Continuation continuation)
     : _keyframes(std::move(keyframes))
     , _smoothing(std::max(0.0, smoothing))
+    , _continuation(continuation)
 {
     auto numChannels = _keyframes.front().values.size();
     for (size_t index = 1; index + 1 < _keyframes.size(); ++index) {
@@ -37,6 +39,22 @@ SmoothCurve::SmoothCurve(std::vector<Keyframe> keyframes, double smoothing)
         for (size_t channel = 0; channel < numChannels; ++channel) {
             auto slopeBefore = (current.values.at(channel) - previous.values.at(channel)) / (current.time - previous.time);
             auto slopeAfter = (next.values.at(channel) - current.values.at(channel)) / (next.time - current.time);
+            kink.slopeChanges.emplace_back(slopeAfter - slopeBefore);
+        }
+        _kinks.emplace_back(kink);
+    }
+
+    if (_continuation == Continuation::Periodic && _keyframes.size() >= 2) {
+        auto const& first = _keyframes.front();
+        auto const& second = _keyframes.at(1);
+        auto const& secondToLast = _keyframes.at(_keyframes.size() - 2);
+        auto const& last = _keyframes.back();
+
+        Kink kink{.time = first.time};
+        for (auto const& [firstValue, secondValue, secondToLastValue, lastValue] :
+             std::views::zip(first.values, second.values, secondToLast.values, last.values)) {
+            auto slopeBefore = (lastValue - secondToLastValue) / (last.time - secondToLast.time);
+            auto slopeAfter = (secondValue - firstValue) / (second.time - first.time);
             kink.slopeChanges.emplace_back(slopeAfter - slopeBefore);
         }
         _kinks.emplace_back(kink);
@@ -65,10 +83,11 @@ std::vector<double> SmoothCurve::getValues(double time) const
         return result;
     }
 
-    // The smoothed curve deviates from the linear interpolation only around its kinks, i.e. the interior keyframes and their mirror images,
-    // which repeat with the period of the continuation
+    // The smoothed curve deviates from the linear interpolation only around its kinks, which repeat with the period of the continuation. The
+    // point-symmetric continuation adds their mirror images.
     auto startTime = getStartTime();
-    auto period = 2 * (getEndTime() - startTime);
+    auto duration = getEndTime() - startTime;
+    auto period = _continuation == Continuation::Periodic ? duration : 2 * duration;
     auto range = KernelRange * _smoothing;
     auto addCorrections = [&](double kinkTime, std::vector<double> const& slopeChanges, double sign) {
         auto firstPeriod = std::ceil((time - range - kinkTime) / period);
@@ -82,7 +101,9 @@ std::vector<double> SmoothCurve::getValues(double time) const
     };
     for (auto const& kink : _kinks) {
         addCorrections(kink.time, kink.slopeChanges, 1.0);
-        addCorrections(2 * startTime - kink.time, kink.slopeChanges, -1.0);
+        if (_continuation == Continuation::PointSymmetric) {
+            addCorrections(2 * startTime - kink.time, kink.slopeChanges, -1.0);
+        }
     }
     return result;
 }
@@ -94,6 +115,10 @@ double SmoothCurve::getLinearValue(int channel, double time) const
     auto duration = last.time - first.time;
     if (duration <= 0) {
         return first.values.at(channel);
+    }
+    if (_continuation == Continuation::Periodic) {
+        auto numPeriods = std::floor((time - first.time) / duration);
+        return getLinearValueWithinKeyframes(channel, time - numPeriods * duration) + numPeriods * (last.values.at(channel) - first.values.at(channel));
     }
 
     // Mirroring at both ends results in a continuation that repeats with twice the duration, each repetition shifted by twice the change from

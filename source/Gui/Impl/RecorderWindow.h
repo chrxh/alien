@@ -45,6 +45,7 @@ private:
     {
         std::vector<CameraWaypoint> waypoints;
         float smoothing = 0;
+        bool flightLooped = false;
         int fps = 0;
         int timestepsPerSecond = 0;
 

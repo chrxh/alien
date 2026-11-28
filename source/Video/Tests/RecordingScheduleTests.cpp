@@ -28,6 +28,26 @@ TEST_F(RecordingScheduleTests, framesCoverWholePath)
     EXPECT_FLOAT_EQ(100.0f, schedule.getCameraState(300).center.x);
 }
 
+TEST_F(RecordingScheduleTests, loopedPath_omitsFrameThatRepeatsStart)
+{
+    CameraPath path({{.center = {0.0f, 0.0f}, .duration = 5.0f}, {.center = {100.0f, 0.0f}, .duration = 5.0f}}, 0, true);
+    RecordingSchedule schedule(path, 30, 60.0);
+
+    EXPECT_EQ(300, schedule.getNumFrames());
+    EXPECT_FLOAT_EQ(100.0f, schedule.getCameraState(150).center.x);
+    EXPECT_NEAR(0.0f, schedule.getCameraState(299).center.x, 1.0f);
+}
+
+TEST_F(RecordingScheduleTests, durationsWithoutExactFloatRepresentation_keepFrameCount)
+{
+    RecordingSchedule openSchedule(createPath(10.2f, 1.0f, 1.0f), 30, 60.0);
+    EXPECT_EQ(307, openSchedule.getNumFrames());
+
+    CameraPath loopedPath({{.center = {0.0f, 0.0f}, .duration = 5.0f}, {.center = {100.0f, 0.0f}, .duration = 5.3f}}, 0, true);
+    RecordingSchedule loopedSchedule(loopedPath, 30, 60.0);
+    EXPECT_EQ(309, loopedSchedule.getNumFrames());
+}
+
 TEST_F(RecordingScheduleTests, normalSpeed)
 {
     RecordingSchedule schedule(createPath(10.0f, 1.0f, 1.0f), 30, 60.0);

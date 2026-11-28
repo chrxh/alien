@@ -17,9 +17,15 @@ namespace
     };
 }
 
-CameraPath::CameraPath(std::vector<CameraWaypoint> const& waypoints, float smoothing)
-    : _curve(createCurve(waypoints, smoothing))
+CameraPath::CameraPath(std::vector<CameraWaypoint> const& waypoints, float smoothing, bool looped)
+    : _curve(createCurve(waypoints, smoothing, looped))
+    , _looped(looped)
 {}
+
+bool CameraPath::isLooped() const
+{
+    return _looped;
+}
 
 float CameraPath::getDuration() const
 {
@@ -36,11 +42,16 @@ CameraState CameraPath::getState(double time) const
     };
 }
 
-SmoothCurve CameraPath::createCurve(std::vector<CameraWaypoint> const& waypoints, float smoothing)
+SmoothCurve CameraPath::createCurve(std::vector<CameraWaypoint> const& waypoints, float smoothing, bool looped)
 {
+    auto traversedWaypoints = waypoints;
+    if (looped) {
+        traversedWaypoints.emplace_back(waypoints.front());
+    }
+
     std::vector<SmoothCurve::Keyframe> keyframes;
     auto time = 0.0;
-    for (auto const& waypoint : waypoints) {
+    for (auto const& waypoint : traversedWaypoints) {
         if (!keyframes.empty()) {
             time += std::max(MinDuration, waypoint.duration);
         }
@@ -55,5 +66,5 @@ SmoothCurve CameraPath::createCurve(std::vector<CameraWaypoint> const& waypoints
                 },
         });
     }
-    return SmoothCurve(keyframes, smoothing);
+    return SmoothCurve(keyframes, smoothing, looped ? SmoothCurve::Continuation::Periodic : SmoothCurve::Continuation::PointSymmetric);
 }

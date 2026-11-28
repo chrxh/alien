@@ -25,7 +25,7 @@
 namespace
 {
     auto constexpr RightColumnWidth = 280.0f;
-    auto constexpr DefaultSettingsHeight = 222.0f;
+    auto constexpr DefaultSettingsHeight = 248.0f;
     auto constexpr RowHeight = 23.0f;
     auto constexpr DefaultDuration = 5.0f;
 
@@ -197,7 +197,7 @@ void RecorderWindow::processWaypointTable()
 
             // The duration leads from the previous waypoint to this one
             ImGui::TableNextColumn();
-            if (row > 0) {
+            if (row > 0 || controller.isFlightLooped()) {
                 changed |= inputCell("##duration", waypoint.duration, "%.1f s", selectRow);
             } else {
                 AlienGui::Text(AlienGui::TextParameters().text("Start").style(AlienGui::TextStyle::Decent));
@@ -260,7 +260,8 @@ void RecorderWindow::processSettings()
                         .format("%.2f s")
                         .defaultValue(&RecorderController::DefaultSmoothing)
                         .tooltip("The path through the waypoints is smoothed with a Gaussian kernel. Its width is given in seconds. The larger it is, "
-                                 "the more the path cuts the corners at the waypoints. The first and the last waypoint are always reached."),
+                                 "the more the path cuts the corners at the waypoints. The first and the last waypoint are always reached unless the "
+                                 "flight loops."),
                     &smoothing)) {
                 controller.setSmoothing(smoothing);
             }
@@ -318,6 +319,18 @@ void RecorderWindow::processSettings()
                                  "a paused simulation stays still."),
                     &simulationStarted)) {
                 controller.setSimulationStartedWithFlight(simulationStarted);
+            }
+
+            auto flightLooped = controller.isFlightLooped();
+            if (AlienGui::Checkbox(
+                    AlienGui::CheckboxParameters()
+                        .name("Loop flight")
+                        .textWidth(RightColumnWidth)
+                        .defaultValue(&RecorderController::DefaultFlightLooped)
+                        .tooltip("The camera flies back from the last waypoint to the first one within the duration of the first waypoint, and Play "
+                                 "repeats the flight until it is stopped. A video contains one round."),
+                    &flightLooped)) {
+                controller.setFlightLooped(flightLooped);
             }
 
             ImGui::EndDisabled();
@@ -415,7 +428,8 @@ void RecorderWindow::updateVideoInfo()
 {
     auto& controller = RecorderController::get();
     auto isUpToDate = _videoInfo && _videoInfo->waypoints == controller.getWaypoints() && _videoInfo->smoothing == controller.getSmoothing()
-        && _videoInfo->fps == controller.getFps() && _videoInfo->timestepsPerSecond == controller.getTimestepsPerSecond();
+        && _videoInfo->flightLooped == controller.isFlightLooped() && _videoInfo->fps == controller.getFps()
+        && _videoInfo->timestepsPerSecond == controller.getTimestepsPerSecond();
 
     // While a value is edited, the previous key figures are kept, so that typing or dragging does not recalculate a long schedule each frame
     if (isUpToDate || (_videoInfo && ImGui::IsAnyItemActive())) {
@@ -425,6 +439,7 @@ void RecorderWindow::updateVideoInfo()
     _videoInfo = VideoInfo{
         .waypoints = controller.getWaypoints(),
         .smoothing = controller.getSmoothing(),
+        .flightLooped = controller.isFlightLooped(),
         .fps = controller.getFps(),
         .timestepsPerSecond = controller.getTimestepsPerSecond(),
         .numFrames = schedule.getNumFrames(),

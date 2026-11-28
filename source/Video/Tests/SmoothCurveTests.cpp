@@ -17,6 +17,16 @@ protected:
         };
     }
 
+    std::vector<SmoothCurve::Keyframe> createClosedZigzag() const
+    {
+        return {
+            {.time = 0, .values = {0, 1}},
+            {.time = 1, .values = {10, 2}},
+            {.time = 3, .values = {-5, 4}},
+            {.time = 4, .values = {0, 1}},
+        };
+    }
+
     // Convolution of the unsmoothed curve with the Gaussian kernel by numerical integration
     double integrateSmoothedValue(SmoothCurve const& unsmoothedCurve, int channel, double time, double smoothing) const
     {
@@ -99,6 +109,54 @@ TEST_F(SmoothCurveTests, smoothing_matchesNumericalConvolution)
         for (auto time : {0.0, 0.5, 1.0, 2.2, 3.9, 4.0}) {
             for (int channel = 0; channel < 2; ++channel) {
                 EXPECT_NEAR(integrateSmoothedValue(unsmoothedCurve, channel, time, smoothing), curve.getValues(time).at(channel), 1e-3);
+            }
+        }
+    }
+}
+
+TEST_F(SmoothCurveTests, periodic_withoutSmoothing_repeatsKeyframes)
+{
+    SmoothCurve curve(createClosedZigzag(), 0, SmoothCurve::Continuation::Periodic);
+
+    EXPECT_NEAR(10, curve.getValues(5).at(0), 1e-9);
+    EXPECT_NEAR(2, curve.getValues(5).at(1), 1e-9);
+    EXPECT_NEAR(-5, curve.getValues(-1).at(0), 1e-9);
+    EXPECT_NEAR(4, curve.getValues(-1).at(1), 1e-9);
+    EXPECT_NEAR(2.5, curve.getValues(10).at(0), 1e-9);
+}
+
+TEST_F(SmoothCurveTests, periodic_withoutSmoothing_shiftsRepetitionsByChange)
+{
+    SmoothCurve curve(createZigzag(), 0, SmoothCurve::Continuation::Periodic);
+
+    EXPECT_NEAR(10, curve.getValues(5).at(0), 1e-9);
+    EXPECT_NEAR(9, curve.getValues(5).at(1), 1e-9);
+    EXPECT_NEAR(2.5, curve.getValues(-2).at(0), 1e-9);
+    EXPECT_NEAR(-4, curve.getValues(-2).at(1), 1e-9);
+}
+
+TEST_F(SmoothCurveTests, periodic_smoothing_repeatsWithDuration)
+{
+    for (auto smoothing : {0.3, 1.0, 5.0}) {
+        SmoothCurve curve(createClosedZigzag(), smoothing, SmoothCurve::Continuation::Periodic);
+        for (auto time : {-0.5, 0.0, 0.7, 3.9}) {
+            for (int channel = 0; channel < 2; ++channel) {
+                EXPECT_NEAR(curve.getValues(time).at(channel), curve.getValues(time + 4).at(channel), 1e-9);
+            }
+        }
+    }
+}
+
+TEST_F(SmoothCurveTests, periodic_smoothing_matchesNumericalConvolution)
+{
+    for (auto const& keyframes : {createZigzag(), createClosedZigzag()}) {
+        SmoothCurve unsmoothedCurve(keyframes, 0, SmoothCurve::Continuation::Periodic);
+        for (auto smoothing : {0.3, 1.0, 5.0}) {
+            SmoothCurve curve(keyframes, smoothing, SmoothCurve::Continuation::Periodic);
+            for (auto time : {0.0, 0.5, 1.0, 2.2, 3.9, 4.0}) {
+                for (int channel = 0; channel < 2; ++channel) {
+                    EXPECT_NEAR(integrateSmoothedValue(unsmoothedCurve, channel, time, smoothing), curve.getValues(time).at(channel), 1e-3);
+                }
             }
         }
     }

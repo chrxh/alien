@@ -14,7 +14,9 @@ RecordingSchedule::RecordingSchedule(CameraPath const& path, int fps, double tim
     : _path(path)
     , _fps(std::max(1, fps))
 {
-    auto numFrames = toInt(std::floor(toDouble(path.getDuration()) * _fps + RoundingTolerance)) + 1;
+    auto durationInFrames = toDouble(path.getDuration()) * _fps;
+    auto frameTolerance = RoundingTolerance * std::max(1.0, durationInFrames);
+    auto numFrames = path.isLooped() ? toInt(std::ceil(durationInFrames - frameTolerance)) : toInt(std::floor(durationInFrames + frameTolerance)) + 1;
     _timestepsUntilFrame.reserve(numFrames);
     _timestepsUntilFrame.emplace_back(0);
 
