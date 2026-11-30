@@ -24,6 +24,7 @@
 
 #include "AlienGui.h"
 #include "ChangeColorDialog.h"
+#include "CreateSpawningPointDialog.h"
 #include "EditorController.h"
 #include "EditorModel.h"
 #include "FileTransferController.h"
@@ -100,6 +101,7 @@ GenomeEditorWindow::GenomeEditorWindow()
 void GenomeEditorWindow::initIntern()
 {
     ChangeColorDialog::get().setup();
+    CreateSpawningPointDialog::get().setup();
 
     _genomeEditData = std::make_shared<_GenomeWindowEditData>();
     _genomeEditData->defaultShowNodeIndex = GlobalSettings::get().getValue(_settingsNode + ".show node index", true);
@@ -218,7 +220,15 @@ void GenomeEditorWindow::processToolbar()
                                                  .secondIconOffset({30.0f, 25.0f})
                                                  .name("Create seed with energy")
                                                  .tooltip("Create a seed with the current genome. It builds its first offspring without energy cost.")
-                                                 .action([&] { onCreateSeed(true); }))});
+                                                 .action([&] { onCreateSeed(true); })),
+         AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
+                                                 .icon(ICON_FA_SEEDLING)
+                                                 .secondIcon(ICON_FA_SYNC_ALT)
+                                                 .secondIconOffset({30.0f, 25.0f})
+                                                 .name("Create spawning point")
+                                                 .tooltip("Create a spawning point for the current genome. It repeatedly builds creatures with energy from the "
+                                                          "external energy pool.")
+                                                 .action([&] { CreateSpawningPointDialog::get().open(getCurrentGenome()); }))});
 }
 
 void GenomeEditorWindow::processTabWidget()

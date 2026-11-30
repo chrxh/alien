@@ -14,6 +14,7 @@ __global__ void cudaCleanupGenomesStep1(Array<Object*> cells, Heap newHeap);
 __global__ void cudacudaCleanupGenomesStep2(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupCreaturesStep1(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupCreaturesStep2(Array<Object*> cells, Heap newHeap);
+__global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, Heap newHeap);
 __global__ void cudaCleanupCellsStep1(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap);
 __global__ void cudaCleanupDependentCellData(Array<Object*> cells, Heap newHeap);

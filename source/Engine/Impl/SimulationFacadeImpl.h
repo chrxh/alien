@@ -54,6 +54,7 @@ public:
     void setDetached(bool value) override;
     void changeCell(ExtendedObjectDesc const& changedCell) override;
     void changeParticle(EnergyDesc const& changedParticle) override;
+    void changeSpawningPoint(SpawningPointDesc const& changedSpawningPoint) override;
     int injectGenomeToSelectedCreatures(GenomeDesc const& genome) override;
 
     void calcTimesteps(uint64_t timesteps) override;

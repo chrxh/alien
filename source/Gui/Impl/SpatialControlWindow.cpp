@@ -126,7 +126,7 @@ void SpatialControlWindow::processCenterOnSelection()
 {
     if (_centerSelection && _SimulationFacade::get()->isSimulationRunning()) {
         auto shallowData = _SimulationFacade::get()->getSelectionShallowData();
-        if (shallowData.numObjects > 0 || shallowData.numEnergyParticles > 0) {
+        if (shallowData.numObjects > 0 || shallowData.numEnergyParticles > 0 || shallowData.numSpawningPoints > 0) {
             Viewport::get().setCenterInWorldPos({shallowData.centerPosX, shallowData.centerPosY});
         }
     }

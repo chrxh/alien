@@ -80,6 +80,7 @@ struct Constructor
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
+    bool dieAfterOffspring;
 
     // Genome data
     uint16_t geneIndex;
@@ -767,6 +768,37 @@ struct Object
     }
 };
 
+struct SpawningPointGenome
+{
+    Genome* genome;
+    uint32_t lineageId;
+};
+
+struct SpawningPoint
+{
+    uint64_t id;
+    float2 pos;
+    SpawningPointMode mode;
+    uint32_t interval;
+    uint16_t restrictToColors;
+    uint8_t maxNumGenomes;
+    uint8_t numGenomes;
+    SpawningPointGenome genomes[MAX_SPAWNING_POINT_GENOMES];
+
+    // Process data
+    uint32_t timestepsSinceSpawn;
+
+    // Editing data
+    uint8_t selected;
+
+    // Temporary data
+    int pendingGenomeIndex;
+    uint64_t uptakeCellId;
+    uint32_t uptakeLineageId;
+
+    __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && pendingGenomeIndex < numGenomes; }
+};
+
 // Compact 40-byte mirror of Object for the neighbor scan: avoids touching the full ~500-byte Object per neighbor.
 struct __align__(8) LightObject
 {
@@ -816,6 +848,7 @@ struct Entities
 {
     Array<Object*> objects;
     Array<Energy*> energies;
+    Array<SpawningPoint*> spawningPoints;
 
     Heap heap;
 

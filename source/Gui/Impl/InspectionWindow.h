@@ -23,11 +23,15 @@ public:
 
 private:
     bool isExtendedObject() const;
+    bool isSpawningPoint() const;
     std::string generateTitle() const;
 
     void processObject(ExtendedObjectDesc& extendedObject);
     void processCreature(ExtendedObjectDesc& extendedObject);
     void processParticle(EnergyDesc particle);
+    void processSpawningPoint(SpawningPointDesc spawningPoint);
+    void processSpawningPointNode(SpawningPointDesc& spawningPoint);
+    void processSpawningPointGenomesNode(SpawningPointDesc& spawningPoint);
     void applyPendingSignalEntries(ExtendedObjectDesc& extendedObject);
 
     void processObjectNode(ObjectDesc& object);

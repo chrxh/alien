@@ -66,6 +66,43 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_cellsAndPar
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
 }
 
+TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
+{
+    auto cleanupAction = GetParam();
+
+    auto genome = GenomeDesc()
+                      .name("Memory genome")
+                      .genes({GeneDesc().nodes({
+                          NodeDesc().cellType(MemoryGenomeDesc().signalEntries({SignalEntryGenomeDesc().channels({0.5f, -0.25f, 0, 0, 0, 0, 0, 1.0f})})),
+                          NodeDesc(),
+                      })});
+    auto data = ContentDesc().spawningPoints({
+        SpawningPointDesc().pos({100.0f, 100.0f}).genomes({SpawningPointGenomeDesc().genome(genome).lineageId(2)}),
+        SpawningPointDesc()
+            .pos({200.0f, 100.0f})
+            .mode(SpawningPointMode_GenomeCollection)
+            .genomes({
+                SpawningPointGenomeDesc().genome(genome).lineageId(3),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Other").genes({GeneDesc().nodes({NodeDesc()})})).lineageId(4),
+            }),
+    });
+    _simulationFacade->setSimulationData(data);
+
+    switch (cleanupAction) {
+    case CleanupAction::CleanupAfterTimestep:
+        _simulationFacade->testOnly_cleanupAfterTimestep();
+        break;
+    case CleanupAction::CleanupAfterDataManipulation:
+        _simulationFacade->testOnly_cleanupAfterDataManipulation();
+        break;
+    case CleanupAction::ResizeArrays:
+        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        break;
+    }
+    EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
+    EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+}
+
 TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_memoryCellsWithMemoryNodes)
 {
     auto cleanupAction = GetParam();

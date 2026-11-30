@@ -71,6 +71,7 @@ public:
     void setStatic(bool value, bool includeClusters);
     void changeCell(ExtendedObjectDesc const& changedCell);
     void changeParticle(EnergyDesc const& changedParticle);
+    void changeSpawningPoint(SpawningPointDesc const& changedSpawningPoint);
     int injectGenomeToSelectedCreatures(GenomeDesc const& genome);
 
     void calcTimesteps(uint64_t timesteps);

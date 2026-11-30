@@ -27,7 +27,7 @@ private:
 
     boost::json::object describeBriefly(ObjectDesc const& object, float distance) const;
     boost::json::object describeBriefly(EnergyDesc const& energy, float distance) const;
-    ExtendedObjectOrEnergyDesc getInspectedEntity(uint64_t id) const;
+    EntityDesc getInspectedEntity(uint64_t id) const;
 
     McpToolContext* _context = nullptr;
 };

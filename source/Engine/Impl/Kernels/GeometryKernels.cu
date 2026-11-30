@@ -9,6 +9,10 @@ namespace
     // The radiation center shows the light color of its source darkened, so that it stays in the background
     __device__ float constexpr RadiationCenterBrightness = 0.45f;
 
+    __device__ float constexpr SpawningPointRadius = 2.5f;
+    __device__ float constexpr SpawningPointBrightness = 0.6f;
+    __device__ float constexpr SelectedSpawningPointBrightness = 1.0f;
+
     // The rendered activity approaches signal #0 with this time constant, so that signals changing with every cell function pass do not let it
     // flicker
     __device__ float constexpr ActivityResponseTimesteps = 30.0f;
@@ -68,6 +72,13 @@ __global__ void cudaCorrectPositionsForRendering(SimulationData data, float2 ren
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             auto const& particle = data.entities.energies.at(index);
             correctPositionForRendering(particle->pos, renderedWorldTopLeft, data.world.getSize());
+        }
+    }
+    {
+        auto const& partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            auto const& spawningPoint = data.entities.spawningPoints.at(index);
+            correctPositionForRendering(spawningPoint->pos, renderedWorldTopLeft, data.world.getSize());
         }
     }
 }
@@ -757,6 +768,38 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
             ++(*numLocations);
         }
     }
+
+    for (int i = 0, numSpawningPoints = toInt(data.entities.spawningPoints.getNumEntries()); i < numSpawningPoints; ++i) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(i);
+        auto brightness = spawningPoint->selected != 0 ? SelectedSpawningPointBrightness : SpawningPointBrightness;
+        float3 color = {0.55f * brightness, 1.0f * brightness, 0.65f * brightness};
+        float offsets[5][2] = {
+            {0.0f, 0.0f},
+            {static_cast<float>(worldSize.x), 0.0f},
+            {-static_cast<float>(worldSize.x), 0.0f},
+            {0.0f, static_cast<float>(worldSize.y)},
+            {0.0f, -static_cast<float>(worldSize.y)}};
+
+        for (int j = 0; j < 5; ++j) {
+            if (locationData != nullptr) {
+                locationData[*numLocations].pos[0] = spawningPoint->pos.x + offsets[j][0];
+                locationData[*numLocations].pos[1] = spawningPoint->pos.y + offsets[j][1];
+                locationData[*numLocations].color[0] = color.x;
+                locationData[*numLocations].color[1] = color.y;
+                locationData[*numLocations].color[2] = color.z;
+                locationData[*numLocations].shapeType = 0;
+                locationData[*numLocations].dimension1 = SpawningPointRadius;
+                locationData[*numLocations].dimension2 = 0.0f;
+                locationData[*numLocations].fadeoutRadius = SpawningPointRadius / 2;
+                locationData[*numLocations].opacity = 1.0f;
+                locationData[*numLocations].fieldType = ForceField_None;
+                locationData[*numLocations].fieldParam1 = 0.0f;
+                locationData[*numLocations].fieldParam2 = 0.0f;
+                locationData[*numLocations].colored = 1;
+            }
+            ++(*numLocations);
+        }
+    }
 }
 
 __global__ void cudaExtractSelectedObjectData(
@@ -791,6 +834,20 @@ __global__ void cudaExtractSelectedObjectData(
             if (selectedObjectData != nullptr) {
                 selectedObjectData[outputIndex].pos[0] = energy->pos.x;
                 selectedObjectData[outputIndex].pos[1] = energy->pos.y;
+            }
+        }
+    }
+
+    auto const& spawningPoints = data.entities.spawningPoints;
+    auto numSpawningPoints = spawningPoints.getNumEntries();
+
+    for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numSpawningPoints; index += blockDim.x * gridDim.x) {
+        auto const& spawningPoint = spawningPoints.at(index);
+        if (spawningPoint->selected == 1 && isInVisibleRect(spawningPoint->pos, context)) {
+            auto outputIndex = alienAtomicAdd64(numSelectedObjects, static_cast<uint64_t>(1));
+            if (selectedObjectData != nullptr) {
+                selectedObjectData[outputIndex].pos[0] = spawningPoint->pos.x;
+                selectedObjectData[outputIndex].pos[1] = spawningPoint->pos.y;
             }
         }
     }

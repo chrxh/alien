@@ -389,6 +389,21 @@ namespace
         {EntityAttribute::CreatureResistanceToInjection, "If active, injector cells cannot overwrite the genome of this creature."},
         {EntityAttribute::CreatureApplyMetaMutations, "If active, the mutation rates stored in the genome are themselves subject to mutation."},
         {EntityAttribute::CreatureEditGenome, "Opens the genome of the creature in the genome editor."},
+
+        // Spawning point
+        {EntityAttribute::SpawningPointId, "Unique 64 bit id of the spawning point."},
+        {EntityAttribute::SpawningPointPosition, "Position of the spawning point in world coordinates. New creatures are built here."},
+        {EntityAttribute::SpawningPointMode,
+         "Fixed genome: the spawning point always builds the same genome.\nGenome collection: the spawning point collects the genomes of frequent "
+         "lineages and builds a randomly chosen one."},
+        {EntityAttribute::SpawningPointInterval,
+         "Number of time steps between two creatures. The energy for a creature is taken from the external energy pool. If the pool does not "
+         "contain enough energy, the spawning point waits."},
+        {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the collection. A new genome replaces the oldest one when the collection is full."},
+        {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are taken into the collection."},
+        {EntityAttribute::SpawningPointGenomes,
+         "Genomes from which the spawning point builds creatures. Injector cells cannot change them. The collection takes up the genome of the most "
+         "frequent lineage that is not yet included at the interval given in the simulation parameters."},
     });
 
     constexpr bool isComplete()

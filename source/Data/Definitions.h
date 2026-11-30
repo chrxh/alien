@@ -18,6 +18,7 @@ struct ContentDesc;
 struct ObjectDesc;
 struct ExtendedObjectDesc;
 struct EnergyDesc;
+struct SpawningPointDesc;
 struct GenomeDesc;
 struct GeneDesc;
 

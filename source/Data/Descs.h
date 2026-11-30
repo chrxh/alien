@@ -70,6 +70,7 @@ struct ConstructorDesc
     MEMBER(ConstructorDesc, bool, separation, false);
     MEMBER(ConstructorDesc, int, numBranches, 1);        // For separation = false
     MEMBER(ConstructorDesc, int, numConcatenations, 1);  // std::numeric_limits<int>::max() for infinite concatenations
+    MEMBER(ConstructorDesc, bool, dieAfterOffspring, false);
 
     // Genome data
     MEMBER(ConstructorDesc, int, geneIndex, 0);
@@ -597,6 +598,32 @@ struct CreatureDesc
     MEMBER(CreatureDesc, uint32_t, nextConstructionId, 0);
 };
 
+struct SpawningPointGenomeDesc
+{
+    auto operator<=>(SpawningPointGenomeDesc const&) const = default;
+
+    MEMBER(SpawningPointGenomeDesc, GenomeDesc, genome, GenomeDesc());
+    MEMBER(SpawningPointGenomeDesc, int, lineageId, 0);
+};
+
+struct SpawningPointDesc
+{
+    SpawningPointDesc();
+    auto operator<=>(SpawningPointDesc const&) const = default;
+
+    uint64_t _id = 0;
+    SpawningPointDesc id(uint64_t id);
+    MEMBER(SpawningPointDesc, RealVector2D, pos, RealVector2D());
+    MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_FixedGenome);
+    MEMBER(SpawningPointDesc, int, interval, Const::SpawningPointInterval_Default);
+    MEMBER(SpawningPointDesc, int, restrictToColors, Const::RestrictToColors_Default);
+    MEMBER(SpawningPointDesc, int, maxNumGenomes, Const::SpawningPointMaxNumGenomes_Default);
+    MEMBER(SpawningPointDesc, std::vector<SpawningPointGenomeDesc>, genomes, {});
+
+    // Process data
+    MEMBER(SpawningPointDesc, int, timestepsSinceSpawn, 0);
+};
+
 struct _ContentDescCache
 {
     std::unordered_map<uint64_t, int> objectIdToIndex;
@@ -613,6 +640,7 @@ struct ContentDesc
     MEMBER(ContentDesc, std::vector<EnergyDesc>, energies, {});
     MEMBER(ContentDesc, std::vector<CreatureDesc>, creatures, {});
     MEMBER(ContentDesc, std::vector<GenomeDesc>, genomes, {});
+    MEMBER(ContentDesc, std::vector<SpawningPointDesc>, spawningPoints, {});
 
     void clear();
     bool isEmpty() const;
@@ -661,7 +689,7 @@ struct ExtendedObjectDesc
     std::optional<CreatureDesc> creature;
     std::optional<GenomeDesc> genome;
 };
-using ExtendedObjectOrEnergyDesc = std::variant<ExtendedObjectDesc, EnergyDesc>;
+using EntityDesc = std::variant<ExtendedObjectDesc, EnergyDesc, SpawningPointDesc>;
 
 struct SimulationDesc
 {

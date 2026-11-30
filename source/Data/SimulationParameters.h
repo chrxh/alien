@@ -125,6 +125,9 @@ struct SimulationParameters
     // Cell constructor
     BaseParameter<ColorVector<float>> constructorConnectingCellDistance = {ColorVector<float>::uniform(3.5f)};
 
+    // Spawning points
+    BaseParameter<int> spawningPointGenomeUptakeInterval = {10000};
+
     // Mutations
     BaseParameter<float> newLineageThreshold = {0.25f};
 

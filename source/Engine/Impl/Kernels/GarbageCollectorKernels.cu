@@ -4,6 +4,7 @@ __global__ void cudaPreparePointerArraysForCleanup(SimulationData data)
 {
     data.tempEntities.energies.reset();
     data.tempEntities.objects.reset();
+    data.tempEntities.spawningPoints.reset();
 }
 
 __global__ void cudaPrepareHeapForCleanup(SimulationData data)
@@ -109,6 +110,7 @@ __global__ void cudaSwapPointerArrays(SimulationData data)
 {
     data.entities.energies.swapContent(data.tempEntities.energies);
     data.entities.objects.swapContent(data.tempEntities.objects);
+    data.entities.spawningPoints.swapContent(data.tempEntities.spawningPoints);
 }
 
 __global__ void cudaSwapHeaps(SimulationData data)
@@ -151,6 +153,43 @@ __global__ void cudaPrepareCleanupCreaturesAndGenomes(Array<Object*> cells)
     }
 }
 
+namespace
+{
+    __device__ Genome* copyGenomeToHeap(Genome* genome, Heap& newHeap)
+    {
+        auto newGenome = newHeap.getTypedSubArray<Genome>(1);
+        *newGenome = *genome;
+
+        auto newGenes = newHeap.getTypedSubArray<Gene>(genome->numGenes);
+        newGenome->genes = newGenes;
+
+        for (int i = 0, j = genome->numGenes; i < j; ++i) {
+            auto const& gene = &genome->genes[i];
+            auto newGene = &newGenes[i];
+            *newGene = *gene;
+
+            auto newNodes = newHeap.getTypedSubArray<Node>(gene->numNodes);
+            newGene->nodes = newNodes;
+
+            for (int k = 0, l = gene->numNodes; k < l; ++k) {
+                auto const& node = &gene->nodes[k];
+                auto newNode = &newNodes[k];
+                *newNode = *node;
+
+                // Copy dependent node data for memory cell type
+                if (node->cellType == CellType_Memory) {
+                    copyAndAssignNewHeapData(
+                        reinterpret_cast<uint8_t*&>(newNode->cellTypeData.memory.signalEntries),
+                        reinterpret_cast<uint8_t*&>(node->cellTypeData.memory.signalEntries),
+                        sizeof(SignalEntryGenome) * newNode->cellTypeData.memory.numSignalEntries,
+                        newHeap);
+                }
+            }
+        }
+        return newGenome;
+    }
+}
+
 __global__ void cudaCleanupGenomesStep1(Array<Object*> cells, Heap newHeap)
 {
     auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
@@ -163,35 +202,7 @@ __global__ void cudaCleanupGenomesStep1(Array<Object*> cells, Heap newHeap)
             auto origGenomeIndex = alienAtomicExch64(&genome->genomeIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized
 
             if (origGenomeIndex == VALUE_NOT_SET_UINT64) {
-                auto newGenome = newHeap.getTypedSubArray<Genome>(1);
-                *newGenome = *genome;
-
-                auto newGenes = newHeap.getTypedSubArray<Gene>(genome->numGenes);
-                newGenome->genes = newGenes;
-
-                for (int i = 0, j = genome->numGenes; i < j; ++i) {
-                    auto const& gene = &genome->genes[i];
-                    auto newGene = &newGenes[i];
-                    *newGene = *gene;
-
-                    auto newNodes = newHeap.getTypedSubArray<Node>(gene->numNodes);
-                    newGene->nodes = newNodes;
-
-                    for (int k = 0, l = gene->numNodes; k < l; ++k) {
-                        auto const& node = &gene->nodes[k];
-                        auto newNode = &newNodes[k];
-                        *newNode = *node;
-
-                        // Copy dependent node data for memory cell type
-                        if (node->cellType == CellType_Memory) {
-                            copyAndAssignNewHeapData(
-                                reinterpret_cast<uint8_t*&>(newNode->cellTypeData.memory.signalEntries),
-                                reinterpret_cast<uint8_t*&>(node->cellTypeData.memory.signalEntries),
-                                sizeof(SignalEntryGenome) * newNode->cellTypeData.memory.numSignalEntries,
-                                newHeap);
-                        }
-                    }
-                }
+                auto newGenome = copyGenomeToHeap(genome, newHeap);
 
                 auto newGenomeIndex = static_cast<uint64_t>(reinterpret_cast<uint8_t*>(newGenome) - newHeap.getArray());
                 alienAtomicExch64(&genome->genomeIndex, newGenomeIndex);
@@ -213,6 +224,20 @@ __global__ void cudacudaCleanupGenomesStep2(Array<Object*> cells, Heap newHeap)
         if (object->type == ObjectType_Cell) {
             object->typeData.cell.creature->genome = &newHeap.atType<Genome>(object->typeData.cell.creature->genome->genomeIndex);
         }
+    }
+}
+
+__global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, Heap newHeap)
+{
+    auto const partition = calcSystemThreadPartition(spawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto& spawningPoint = spawningPoints.at(index);
+        auto newSpawningPoint = newHeap.getTypedSubArray<SpawningPoint>(1);
+        *newSpawningPoint = *spawningPoint;
+        for (int i = 0; i < newSpawningPoint->numGenomes; ++i) {
+            newSpawningPoint->genomes[i].genome = copyGenomeToHeap(spawningPoint->genomes[i].genome, newHeap);
+        }
+        spawningPoint = newSpawningPoint;
     }
 }
 

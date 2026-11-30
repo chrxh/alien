@@ -146,6 +146,7 @@ McpToolResult McpSelectionTools::getSelection() const
         {"objects_including_clusters", selection.numClusterCells},
         {"creatures", selection.numCreatures},
         {"energy_particles", selection.numEnergyParticles},
+        {"spawning_points", selection.numSpawningPoints},
         {"center", boost::json::array{selection.centerPosX, selection.centerPosY}},
         {"velocity", boost::json::array{selection.centerVelX, selection.centerVelY}},
     };
@@ -160,9 +161,10 @@ McpToolResult McpSelectionTools::deleteSelection(boost::json::object const& argu
     _context->onSelectionChanged();
     return {
         .text = std::format(
-            "Deleted {} objects and {} energy particles.",
+            "Deleted {} objects, {} energy particles and {} spawning points.",
             StringHelper::format(static_cast<uint64_t>(includeClusters ? selection.numClusterCells : selection.numObjects)),
-            StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)))};
+            StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)),
+            StringHelper::format(static_cast<uint64_t>(selection.numSpawningPoints)))};
 }
 
 McpToolResult McpSelectionTools::fixSelection(boost::json::object const& arguments) const
@@ -246,7 +248,7 @@ SelectionShallowData McpSelectionTools::getNonEmptySelection() const
 {
     _SimulationFacade::get()->updateSelection();
     auto result = _SimulationFacade::get()->getSelectionShallowData();
-    if (result.numObjects == 0 && result.numEnergyParticles == 0) {
+    if (result.numObjects == 0 && result.numEnergyParticles == 0 && result.numSpawningPoints == 0) {
         throw std::invalid_argument("Nothing is selected. Select an area with select_area first.");
     }
     return result;
@@ -255,9 +257,10 @@ SelectionShallowData McpSelectionTools::getNonEmptySelection() const
 std::string McpSelectionTools::describeSelection(SelectionShallowData const& selection) const
 {
     auto result = std::format(
-        "Selected {} objects and {} energy particles.",
+        "Selected {} objects, {} energy particles and {} spawning points.",
         StringHelper::format(static_cast<uint64_t>(selection.numObjects)),
-        StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)));
+        StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)),
+        StringHelper::format(static_cast<uint64_t>(selection.numSpawningPoints)));
     if (selection.numClusterCells > selection.numObjects) {
         result += std::format(
             " With include_clusters, {} objects of connected cell networks are affected.",

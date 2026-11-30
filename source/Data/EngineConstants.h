@@ -23,6 +23,9 @@ auto constexpr TIMESTEPS_PER_CELL_FUNCTION = 6;
 auto constexpr MAX_LAYERS = 20;
 auto constexpr MAX_SOURCES = 40;
 
+auto constexpr MAX_SPAWNING_POINTS = 1000;
+auto constexpr MAX_SPAWNING_POINT_GENOMES = 20;
+
 auto constexpr MAX_HISTOGRAM_SLOTS = 20;
 
 auto constexpr TRIGGER_THRESHOLD = 0.1f;

@@ -112,6 +112,7 @@ void SimulationKernelsService::launchTimestepKernels(
 
     // Energy flow
     launchKernel(KERNEL(cudaNextTimestep_energyFlow), LaunchConfig{numBlocks, 32}, _stream, data);
+    launchKernel(KERNEL(cudaNextTimestep_spawningPoints), LaunchConfig{1, 64}, _stream, data);
 
     // Cell state transitions and front angle updates (run every timestep)
     launchKernel(KERNEL(cudaNextTimestep_cellState_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
@@ -403,6 +404,16 @@ void SimulationKernelsService::calcTimestepForPreview(
         // Wait for the graph to complete before garbage collection
         CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     }
+}
+
+void SimulationKernelsService::takeUpGenomesBySpawningPoints(
+    SettingsForSimulation const& settings,
+    SimulationData const& data,
+    SimulationStatistics const& statistics)
+{
+    auto const& launchSettings = settings.kernelLaunchSettings;
+    launchKernelOnDefaultStream(KERNEL(cudaSelectGenomesForUptakeBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 64}, data, statistics);
+    launchKernelOnDefaultStream(KERNEL(cudaTakeUpGenomesBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data);
 }
 
 void SimulationKernelsService::prepareForSimulationParametersChanges(SettingsForSimulation const& settings, SimulationData const& data)

@@ -78,6 +78,7 @@ add_library(EngineKernels
     SimulationStatistics.cu
     SimulationStatistics.cuh
     SolidGrid.cuh
+    SpawningPointProcessor.cuh
     StatisticsKernels.cu
     StatisticsKernels.cuh
     TestKernels.cu

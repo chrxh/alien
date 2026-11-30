@@ -253,8 +253,22 @@ TOs _SimulationCudaFacade::getOverlayData(int2 const& rectUpperLeft, int2 const&
     return to;
 }
 
+namespace
+{
+    void logDroppedSpawningPoints(uint64_t numSpawningPoints)
+    {
+        if (numSpawningPoints > MAX_SPAWNING_POINTS) {
+            log(Priority::Important,
+                std::to_string(numSpawningPoints - MAX_SPAWNING_POINTS) + " spawning points are dropped because at most " + std::to_string(MAX_SPAWNING_POINTS)
+                    + " are supported");
+        }
+    }
+}
+
 void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 {
+    logDroppedSpawningPoints(_cudaSimulationData->entities.spawningPoints.getNumEntries_host() + *to.numSpawningPoints);
+
     auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
     copyDataTOtoGpu(cudaTO, to);
 
@@ -269,6 +283,8 @@ void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 
 void _SimulationCudaFacade::setSimulationData(TOs const& to)
 {
+    logDroppedSpawningPoints(*to.numSpawningPoints);
+
     auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
     copyDataTOtoGpu(cudaTO, to);
 
@@ -329,6 +345,9 @@ void _SimulationCudaFacade::changeInspectedSimulationData(TOs const& changeTO)
 {
     auto cudaTO = _cudaTOProvider->provideDataTO(changeTO.capacities);
     copyDataTOtoGpu(cudaTO, changeTO);
+
+    auto sizeDelta = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
+    resizeArraysIfNecessary(sizeDelta);
 
     EditKernelsService::get().changeSimulationData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO);
     syncAndCheck();
@@ -472,6 +491,17 @@ void _SimulationCudaFacade::updateStatistics()
         _statisticsEntry = statisticsEntry;
     }
     StatisticsService::get().addDataPoint(_statisticsHistory, statisticsEntry, getCurrentTimestep());
+}
+
+void _SimulationCudaFacade::takeUpGenomesBySpawningPointsIfDue()
+{
+    auto interval = _settings.simulationParameters.spawningPointGenomeUptakeInterval.value;
+    if (interval <= 0 || interval == Infinity<int>::value || getCurrentTimestep() % interval >= EvolutionStatisticsUpdateInterval) {
+        return;
+    }
+    SimulationKernelsService::get().takeUpGenomesBySpawningPoints(_settings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics);
+    syncAndCheck();
+    resizeArraysIfNecessary();
 }
 
 StatisticsHistory const& _SimulationCudaFacade::getStatisticsHistory() const
@@ -855,6 +885,7 @@ void _SimulationCudaFacade::copyDataTOtoGpu(TOs const& cudaTO, TOs const& to)
 {
     copyToDevice(cudaTO.numObjects, to.numObjects);
     copyToDevice(cudaTO.numEnergyParticles, to.numEnergyParticles);
+    copyToDevice(cudaTO.numSpawningPoints, to.numSpawningPoints);
     copyToDevice(cudaTO.numGenomes, to.numGenomes);
     copyToDevice(cudaTO.numCreatures, to.numCreatures);
     copyToDevice(cudaTO.numGenes, to.numGenes);
@@ -863,6 +894,7 @@ void _SimulationCudaFacade::copyDataTOtoGpu(TOs const& cudaTO, TOs const& to)
 
     copyToDevice(cudaTO.objects, to.objects, *to.numObjects);
     copyToDevice(cudaTO.energyParticles, to.energyParticles, *to.numEnergyParticles);
+    copyToDevice(cudaTO.spawningPoints, to.spawningPoints, *to.numSpawningPoints);
     copyToDevice(cudaTO.genomes, to.genomes, *to.numGenomes);
     copyToDevice(cudaTO.creatures, to.creatures, *to.numCreatures);
     copyToDevice(cudaTO.genes, to.genes, *to.numGenes);
@@ -874,6 +906,7 @@ void _SimulationCudaFacade::copyDataTOtoHost(TOs const& to, TOs const& cudaTO)
 {
     copyToHost(to.numObjects, cudaTO.numObjects);
     copyToHost(to.numEnergyParticles, cudaTO.numEnergyParticles);
+    copyToHost(to.numSpawningPoints, cudaTO.numSpawningPoints);
     copyToHost(to.numGenomes, cudaTO.numGenomes);
     copyToHost(to.numCreatures, cudaTO.numCreatures);
     copyToHost(to.numGenes, cudaTO.numGenes);
@@ -882,6 +915,7 @@ void _SimulationCudaFacade::copyDataTOtoHost(TOs const& to, TOs const& cudaTO)
 
     copyToHost(to.objects, cudaTO.objects, *to.numObjects);
     copyToHost(to.energyParticles, cudaTO.energyParticles, *to.numEnergyParticles);
+    copyToHost(to.spawningPoints, cudaTO.spawningPoints, *to.numSpawningPoints);
     copyToHost(to.genomes, cudaTO.genomes, *to.numGenomes);
     copyToHost(to.creatures, cudaTO.creatures, *to.numCreatures);
     copyToHost(to.genes, cudaTO.genes, *to.numGenes);
@@ -894,6 +928,7 @@ void _SimulationCudaFacade::testOnly_zeroTransferData()
     auto cudaTO = _cudaTOProvider->provideDataTO(estimateCapacityNeededForTO());
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.objects, 0, sizeof(ObjectTO) * cudaTO.capacities.objects));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.energyParticles, 0, sizeof(EnergyTO) * cudaTO.capacities.energyParticles));
+    CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.spawningPoints, 0, sizeof(SpawningPointTO) * cudaTO.capacities.spawningPoints));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.creatures, 0, sizeof(CreatureTO) * cudaTO.capacities.creatures));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.genomes, 0, sizeof(GenomeTO) * cudaTO.capacities.genomes));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(cudaTO.genes, 0, sizeof(GeneTO) * cudaTO.capacities.genes));
@@ -935,6 +970,7 @@ void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool force
         }
         if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
             updateStatistics();
+            takeUpGenomesBySpawningPointsIfDue();
         }
     }
     if (forceUpdateStatistics) {

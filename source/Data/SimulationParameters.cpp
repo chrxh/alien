@@ -627,6 +627,15 @@ ParametersSpec const& SimulationParameters::getSpec()
                                      "existing connections of objects within this distance. In this case, the construction is postponed."),
                 }),
             ParameterGroupSpec()
+                .name("Spawning points")
+                .parameters({
+                    ParameterSpec()
+                        .name("Genome uptake interval")
+                        .reference(IntSpec().member(&SimulationParameters::spawningPointGenomeUptakeInterval).min(100).max(1e7).logarithmic(true).infinity(true))
+                        .description("Number of time steps after which each spawning point with a genome collection takes up the genome of the most "
+                                     "frequent lineage that passes its color filter and is not yet in its collection."),
+                }),
+            ParameterGroupSpec()
                 .name("Mutations")
                 .parameters({
                     ParameterSpec()

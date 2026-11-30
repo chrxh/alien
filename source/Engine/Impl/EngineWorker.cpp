@@ -220,6 +220,15 @@ void EngineWorker::changeParticle(EnergyDesc const& changedParticle)
     _simulationCudaFacade->changeInspectedSimulationData(dataTO);
 }
 
+void EngineWorker::changeSpawningPoint(SpawningPointDesc const& changedSpawningPoint)
+{
+    EngineWorkerGuard access(this);
+
+    auto dataTO = DescConverterService::get().convertDescriptionToTO(changedSpawningPoint);
+
+    _simulationCudaFacade->changeInspectedSimulationData(dataTO);
+}
+
 int EngineWorker::injectGenomeToSelectedCreatures(GenomeDesc const& genome)
 {
     EngineWorkerGuard access(this);

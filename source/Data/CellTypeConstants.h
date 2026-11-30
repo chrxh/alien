@@ -527,3 +527,26 @@ namespace Const
 {
     std::vector<std::string> const CommunicatorModeStrings = {"Send", "Receive"};
 }
+
+//****************************
+//* Spawning point constants *
+//****************************
+using SpawningPointMode = int;
+enum SpawningPointMode_
+{
+    SpawningPointMode_FixedGenome,
+    SpawningPointMode_GenomeCollection,
+    SpawningPointMode_Count,
+};
+
+namespace Const
+{
+    std::vector<std::string> const SpawningPointModeStrings = {"Fixed genome", "Genome collection"};
+
+    auto constexpr SpawningPointInterval_Min = 1;
+    auto constexpr SpawningPointInterval_Default = 2000;
+    auto constexpr SpawningPointMaxNumGenomes_Min = 1;
+    auto constexpr SpawningPointMaxNumGenomes_Max = MAX_SPAWNING_POINT_GENOMES;
+    auto constexpr SpawningPointMaxNumGenomes_Default = 10;
+    auto constexpr SpawningPointSeedAutoTriggerInterval = 50;
+}

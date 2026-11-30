@@ -184,6 +184,11 @@ void SelectionWidget::processSummary(ViewBounds const& bounds) const
             StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles))
             + (selection.numEnergyParticles == 1 ? " energy particle" : " energy particles"));
     }
+    if (selection.numSpawningPoints > 0) {
+        parts.emplace_back(
+            StringHelper::format(static_cast<uint64_t>(selection.numSpawningPoints))
+            + (selection.numSpawningPoints == 1 ? " spawning point" : " spawning points"));
+    }
     std::string text;
     for (auto const& part : parts) {
         text += text.empty() ? part : "  \xC2\xB7  " + part;
@@ -349,7 +354,8 @@ void SelectionWidget::processMorePopup()
     auto const& model = EditorModel::get();
     auto const& selection = model.getSelectionShallowData();
     if (_lastSelection.has_value()
-        && (_lastSelection->numObjects != selection.numObjects || _lastSelection->numEnergyParticles != selection.numEnergyParticles)) {
+        && (_lastSelection->numObjects != selection.numObjects || _lastSelection->numEnergyParticles != selection.numEnergyParticles
+            || _lastSelection->numSpawningPoints != selection.numSpawningPoints)) {
         _angle = 0;
         _angularVelocity = 0;
     }

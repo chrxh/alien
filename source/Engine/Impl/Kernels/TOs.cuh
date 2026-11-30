@@ -60,6 +60,7 @@ struct ConstructorTO
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
+    bool dieAfterOffspring;
 
     // Genome data
     uint16_t geneIndex;
@@ -506,6 +507,25 @@ struct CreatureTO
     uint64_t creatureIndexOnGpu;
 };
 
+struct SpawningPointTO
+{
+    uint64_t id;
+    float2 pos;
+    SpawningPointMode mode;
+    uint32_t interval;
+    uint16_t restrictToColors;
+    uint8_t maxNumGenomes;
+    uint8_t numGenomes;
+    uint64_t genomeArrayIndices[MAX_SPAWNING_POINT_GENOMES];
+    uint32_t lineageIds[MAX_SPAWNING_POINT_GENOMES];
+
+    // Process data
+    uint32_t timestepsSinceSpawn;
+
+    // Editing data
+    uint8_t selected;
+};
+
 struct TOs
 {
     ArraySizesForTOs capacities;
@@ -514,6 +534,8 @@ struct TOs
     ObjectTO* objects = nullptr;
     uint64_t* numEnergyParticles = nullptr;
     EnergyTO* energyParticles = nullptr;
+    uint64_t* numSpawningPoints = nullptr;
+    SpawningPointTO* spawningPoints = nullptr;
     uint64_t* numCreatures = nullptr;
     CreatureTO* creatures = nullptr;
     uint64_t* numGenomes = nullptr;

@@ -198,6 +198,15 @@ enum class EntityAttribute
     CreatureApplyMetaMutations,
     CreatureEditGenome,
 
+    // Spawning point
+    SpawningPointId,
+    SpawningPointPosition,
+    SpawningPointMode,
+    SpawningPointInterval,
+    SpawningPointMaxNumGenomes,
+    SpawningPointRestrictToColors,
+    SpawningPointGenomes,
+
     Count
 };
 

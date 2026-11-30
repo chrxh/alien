@@ -20,9 +20,9 @@ public:
 
     void reconnectObjects(ContentDesc& description, float maxDistance) const;  // For non-creatures
 
-    uint64_t getId(ExtendedObjectOrEnergyDesc const& entity) const;
-    RealVector2D getPos(ExtendedObjectOrEnergyDesc const& entity) const;
-    std::vector<ExtendedObjectOrEnergyDesc> getObjects(ContentDesc const& description) const;
+    uint64_t getId(EntityDesc const& entity) const;
+    RealVector2D getPos(EntityDesc const& entity) const;
+    std::vector<EntityDesc> getObjects(ContentDesc const& description) const;
 
     void setCenter(ContentDesc& collection, RealVector2D const& center) const;
     RealVector2D calcCenter(ContentDesc const& collection) const;

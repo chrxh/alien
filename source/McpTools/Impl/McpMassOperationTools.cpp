@@ -127,7 +127,7 @@ McpToolResult McpMassOperationTools::applyMassOperations(boost::json::object con
 
     if (restrictToSelection) {
         auto selection = _SimulationFacade::get()->getSelectionShallowData();
-        if (selection.numObjects == 0 && selection.numEnergyParticles == 0) {
+        if (selection.numObjects == 0 && selection.numEnergyParticles == 0 && selection.numSpawningPoints == 0) {
             throw std::invalid_argument("Nothing is selected. Select objects with select_area or select_at first, or set restrict_to_selection to false.");
         }
     }

@@ -44,6 +44,8 @@ public:
 
     // Copies the used slots of the lineage map into a dense array which can be read back by the host
     __inline__ __device__ void compactLineageSlot(int index);
+    __inline__ __device__ int getNumLineageStatisticsEntries() const;
+    __inline__ __device__ LineageStatisticsEntry const& getLineageStatisticsEntry(int index) const;
 
     // Accumulated lineage statistics (kept across timesteps)
     __inline__ __device__ void incCreatedCreature(uint32_t lineageId);
@@ -226,6 +228,16 @@ __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
         entry.totalAttackedEnergy = accumulatorSlot.totalAttackedEnergy;
         entry.totalMuscleActivity = accumulatorSlot.totalMuscleActivity;
     }
+}
+
+__inline__ __device__ int SimulationStatistics::getNumLineageStatisticsEntries() const
+{
+    return toInt(_control->numCompactedLineageEntries);
+}
+
+__inline__ __device__ LineageStatisticsEntry const& SimulationStatistics::getLineageStatisticsEntry(int index) const
+{
+    return _lineageStatisticsEntries[index];
 }
 
 __inline__ __device__ void SimulationStatistics::incCreatedCreature(uint32_t lineageId)

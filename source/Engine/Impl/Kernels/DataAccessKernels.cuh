@@ -29,11 +29,15 @@ __global__ void cudaGetInspectedObjectDataWithoutConnections(InspectedEntityIds 
 
 __global__ void cudaResolveConnections(SimulationData data, TOs to);
 __global__ void cudaGetParticleData(int2 rectUpperLeft, int2 rectLowerRight, SimulationData data, TOs access);
+__global__ void cudaGetSpawningPointData(int2 rectUpperLeft, int2 rectLowerRight, SimulationData data, TOs to);
+__global__ void cudaGetSelectedSpawningPointData(SimulationData data, TOs to);
+__global__ void cudaGetInspectedSpawningPointData(InspectedEntityIds ids, SimulationData data, TOs to);
 __global__ void cudaGetArraysBasedOnTO(SimulationData data, TOs to, Object** cellArray);
 
 __global__ void cudaSetGenomeDataFromTO(SimulationData data, TOs to);
 __global__ void cudaSetCreatureDataFromTO(SimulationData data, TOs to);
 __global__ void cudaSetCellAndParticleDataFromTO(SimulationData data, TOs to, Object** cellArray, bool selectNewData);
+__global__ void cudaSetSpawningPointDataFromTO(SimulationData data, TOs to, bool selectNewData);
 
 __global__ void cudaAdaptNumberGenerator(CudaNumberGenerator numberGen, TOs to);
 __global__ void cudaClearDataTO(TOs to);

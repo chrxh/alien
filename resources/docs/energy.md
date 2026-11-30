@@ -62,6 +62,12 @@ Radiation sources create fertile places where plant-like creatures can live on t
 
 With hardware ray tracing, a source also shines from its area. Its **Light color**, **Light brightness** and **Light range** set the color of the light, its brightness and how far it reaches. The objects around it cast shadows, which appear as columns of light and shadow. Its **Shadow strength** sets how much of the light the objects block. See [Generative art](generative-art.md#ray-tracing).
 
+## Spawning points
+
+A spawning point builds a new creature at its position after a set number of time steps. It is created in the genome editor with **Create spawning point** and can be selected, moved and inspected like other objects. A spawning point with a fixed genome always builds the same genome. A spawning point with a genome collection builds a randomly chosen genome of its collection. At the **Genome uptake interval** of the simulation parameters, it takes up the genome of the most frequent lineage that passes its color filter and is not yet in the collection.
+
+The energy for a creature comes from the external energy pool. When the interval has passed, the spawning point waits until the pool holds the energy for all cells of the creature, takes it and places a seed that builds the creature. The seed disappears afterwards and returns its remaining energy to the pool. A spawning point therefore uses no energy of the world, only the energy of the pool that its creatures consist of.
+
 ## The external energy pool
 
 The *Guided energy supply* parameter group controls an energy pool outside the world:

@@ -27,7 +27,7 @@ private:
     void process() override;
     void shutdown() override {}
 
-    bool inspectObjects(std::vector<ExtendedObjectOrEnergyDesc> const& entities, bool creatureMode);
+    bool inspectObjects(std::vector<EntityDesc> const& entities, bool creatureMode);
 
     std::vector<InspectionWindow> _inspectorWindows;
 };

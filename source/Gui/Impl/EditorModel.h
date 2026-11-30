@@ -48,9 +48,9 @@ public:
     void clear();
 
     bool existsInspectedEntity(uint64_t id) const;
-    ExtendedObjectOrEnergyDesc getInspectedEntity(uint64_t id) const;
-    void addInspectedEntity(ExtendedObjectOrEnergyDesc const& entity);
-    void setInspectedEntities(std::vector<ExtendedObjectOrEnergyDesc> const& inspectedEntities);
+    EntityDesc getInspectedEntity(uint64_t id) const;
+    void addInspectedEntity(EntityDesc const& entity);
+    void setInspectedEntities(std::vector<EntityDesc> const& inspectedEntities);
     bool areEntitiesInspected() const;
 
     void setDefaultColorCode(int value);
@@ -73,7 +73,7 @@ public:
 private:
     SelectionShallowData _selectionShallowData;
 
-    std::unordered_map<uint64_t, ExtendedObjectOrEnergyDesc> _inspectedEntityById;
+    std::unordered_map<uint64_t, EntityDesc> _inspectedEntityById;
 
     int _defaultColorCode = 0;
 

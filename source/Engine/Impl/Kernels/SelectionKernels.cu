@@ -19,6 +19,14 @@ __global__ void cudaRemoveSelection(SimulationData data, bool onlyClusterSelecti
             particle->selected = 0;
         }
     }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (!onlyClusterSelection || spawningPoint->selected == 2) {
+            spawningPoint->selected = 0;
+        }
+    }
 }
 
 __global__ void cudaSwapSelection(float2 pos, float radius, SimulationData data)
@@ -42,6 +50,14 @@ __global__ void cudaSwapSelection(float2 pos, float radius, SimulationData data)
             particle->selected = 1 - particle->selected;
         }
     }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (data.world.getDistance(pos, spawningPoint->pos) < radius) {
+            spawningPoint->selected = 1 - spawningPoint->selected;
+        }
+    }
 }
 
 __global__ void cudaExistsSelection(PointSelectionData pointData, SimulationData data, int* result)
@@ -60,6 +76,14 @@ __global__ void cudaExistsSelection(PointSelectionData pointData, SimulationData
     for (int index = energyPartition.startIndex; index <= energyPartition.endIndex; index += energyPartition.step) {
         auto const& particle = data.entities.energies.at(index);
         if (1 == particle->selected && data.world.getDistance(pointData.pos, particle->pos) < pointData.radius) {
+            atomicExch(result, 1);
+        }
+    }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (1 == spawningPoint->selected && data.world.getDistance(pointData.pos, spawningPoint->pos) < pointData.radius) {
             atomicExch(result, 1);
         }
     }
@@ -88,6 +112,12 @@ __global__ void cudaSetSelectionAtPoint(float2 pos, float radius, SimulationData
             particle->selected = 0;
         }
     }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        spawningPoint->selected = data.world.getDistance(pos, spawningPoint->pos) < radius ? 1 : 0;
+    }
 }
 
 __global__ void cudaSetSelectionInArea(AreaSelectionData selectionData, SimulationData data)
@@ -113,6 +143,16 @@ __global__ void cudaSetSelectionInArea(AreaSelectionData selectionData, Simulati
         } else {
             particle->selected = 0;
         }
+    }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        auto isInArea =
+            Math::isInBetweenModulo(toFloat(selectionData.startPos.x), toFloat(selectionData.endPos.x), spawningPoint->pos.x, toFloat(data.world.getSize().x))
+            && Math::isInBetweenModulo(
+                toFloat(selectionData.startPos.y), toFloat(selectionData.endPos.y), spawningPoint->pos.y, toFloat(data.world.getSize().y));
+        spawningPoint->selected = isInArea ? 1 : 0;
     }
 }
 

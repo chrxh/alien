@@ -20,6 +20,9 @@ public:
     __inline__ __device__ void changeObjectFromTO(TOs const& to, ObjectTO const& objectTO, Object* object);
     __inline__ __device__ void changeCreatureFromTO(CreatureTO const& creatureTO, Creature* creature);
     __inline__ __device__ void changeEnergyFromTO(EnergyTO const& particleTO, Energy* particle);
+    __inline__ __device__ SpawningPoint* createSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO);
+    __inline__ __device__ void changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint);
+    __inline__ __device__ Object* createSpawnedSeed(float2 const& pos, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
 
     __inline__ __device__ Energy* createEnergy(float energy, float2 const& pos, float2 const& vel, int color);
     __inline__ __device__ Object* createFreeCell(float energy, float2 const& pos, float2 const& vel);
@@ -614,6 +617,7 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
             cell->constructor.separation = cellTO.constructor.separation;
             cell->constructor.numBranches = cellTO.constructor.numBranches;
             cell->constructor.numConcatenations = cellTO.constructor.numConcatenations;
+            cell->constructor.dieAfterOffspring = cellTO.constructor.dieAfterOffspring;
             cell->constructor.geneIndex = cellTO.constructor.geneIndex;
             cell->constructor.lastConstructedCellId = cellTO.constructor.lastConstructedCellId;
             cell->constructor.currentOffspring = cellTO.constructor.currentOffspring;
@@ -643,6 +647,132 @@ __inline__ __device__ void EntityFactory::changeEnergyFromTO(EnergyTO const& par
     particle->energy = particleTO.energy;
     particle->pos = particleTO.pos;
     particle->color = particleTO.color;
+}
+
+__inline__ __device__ SpawningPoint* EntityFactory::createSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO)
+{
+    auto spawningPointPointer = _data->entities.spawningPoints.getNewElement();
+    auto spawningPoint = _data->entities.heap.getTypedSubArray<SpawningPoint>(1);
+    *spawningPointPointer = spawningPoint;
+
+    spawningPoint->id = spawningPointTO.id;
+    spawningPoint->selected = 0;
+    spawningPoint->timestepsSinceSpawn = spawningPointTO.timestepsSinceSpawn;
+    changeSpawningPointFromTO(to, spawningPointTO, spawningPoint);
+    return spawningPoint;
+}
+
+__inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint)
+{
+    spawningPoint->pos = spawningPointTO.pos;
+    _world.correctPosition(spawningPoint->pos);
+    spawningPoint->mode = spawningPointTO.mode;
+    spawningPoint->interval = max(1u, spawningPointTO.interval);
+    spawningPoint->restrictToColors = spawningPointTO.restrictToColors;
+    spawningPoint->maxNumGenomes = min(max(spawningPointTO.maxNumGenomes, static_cast<uint8_t>(1)), static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
+    spawningPoint->numGenomes = min(spawningPointTO.numGenomes, static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
+    for (int i = 0; i < spawningPoint->numGenomes; ++i) {
+        auto const& genomeTO = to.genomes[spawningPointTO.genomeArrayIndices[i]];
+        spawningPoint->genomes[i].genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
+        spawningPoint->genomes[i].lineageId = spawningPointTO.lineageIds[i];
+    }
+    spawningPoint->pendingGenomeIndex = -1;
+    spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
+    spawningPoint->uptakeLineageId = 0;
+}
+
+__inline__ __device__ Object* EntityFactory::createSpawnedSeed(float2 const& pos, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
+{
+    auto creature = createEmptyCreature();
+    creature->ancestorId = VALUE_NOT_SET_UINT64;
+    creature->generation = 0;
+    creature->numCells = 1;
+    creature->genome = genome;
+    creature->mutationState = MutationState_Mutated;
+    creature->lineageId = lineageId;
+    creature->accumulatedMutations = 0;
+    creature->accumulatedMutationsInLineage = 0;
+    creature->headUpdateId = 0;
+    creature->nextConstructionId = 0;
+    creature->creatureState = CreatureState_HostConfirmed;
+    creature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
+    creature->creatureIndex = VALUE_NOT_SET_UINT64;
+
+    auto object = _data->entities.heap.getTypedSubArray<Object>(1);
+    auto objectPointer = _data->entities.objects.getNewElement();
+    *objectPointer = object;
+    object->id = _data->primaryNumberGen.createEntityId();
+    object->pos = pos;
+    object->vel = {0, 0};
+    object->stiffness = 1.0f;
+    object->color = color;
+    object->flags = 0;
+    object->setStatic(true);
+    object->numConnections = 0;
+    object->type = ObjectType_Cell;
+    object->selected = 0;
+    object->locked = 0;
+    object->density = 1.0f;
+
+    auto& cell = object->typeData.cell;
+    cell.usableEnergy = 0.0f;
+    cell.rawEnergy = 0.0f;
+    cell.frontAngle = VALUE_NOT_SET_FLOAT;
+    cell.age = 0;
+    cell.cellState = CellState_Ready;
+    cell.activationTime = 0;
+    cell.headUpdateId = 0;
+    cell.concatenationIndex = 0;
+    cell.nodeIndex = 0;
+    cell.geneIndex = 0;
+    cell.constructionId = 0;
+    cell.branchIndex = 0;
+    cell.lastUpdate = 0;
+    cell.headCell = true;
+    cell.creature = creature;
+    for (int i = 0; i < STANDARD_NEURONS_PER_CELL; ++i) {
+        cell.neuralActivity.signals[i] = 0.0f;
+    }
+    for (int i = 0; i < MEMORY_NEURONS_PER_CELL; ++i) {
+        cell.neuralActivity.memory[i] = 0.0f;
+        cell.futureNeuralActivity.memory[i] = 0.0f;
+    }
+    cell.neuralNetwork = _data->entities.heap.getTypedSubArray<NeuralNet>(1);
+    for (int i = 0; i < NEURAL_NET_OUTPUTS * NEURAL_NET_INPUTS; ++i) {
+        cell.neuralNetwork->weights[i] = NeuralNetWeight(0);
+    }
+    for (int i = 0; i < NEURAL_NET_OUTPUTS; ++i) {
+        cell.neuralNetwork->biases[i] = 0.0f;
+        cell.neuralNetwork->activationFunctions[i] = ActivationFunction_Identity;
+    }
+    for (int i = 0; i < MAX_OBJECT_CONNECTIONS; ++i) {
+        cell.neuralNetwork->connectionWeights[i] = 0.0f;
+    }
+    cell.highlightIntensity = 0;
+    cell.event = CellEvent_No;
+    cell.eventCounter = 0;
+    cell.eventPos = {0, 0};
+    cell.initRenderingData();
+
+    cell.cellType = CellType_Base;
+    cell.constructorAvailable = true;
+    auto& constructor = cell.constructor;
+    constructor.autoTriggerInterval = Const::SpawningPointSeedAutoTriggerInterval;
+    constructor.constructionAngle = 0.0f;
+    constructor.provideEnergy = ProvideEnergy_TransitiveCells;
+    constructor.reservedEnergy = reservedEnergy;
+    constructor.separation = true;
+    constructor.numBranches = 1;
+    constructor.numConcatenations = 1;
+    constructor.dieAfterOffspring = true;
+    constructor.geneIndex = 0;
+    constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
+    constructor.currentOffspring = 0;
+    constructor.offspring = nullptr;
+    constructor.energyNeeded = false;
+    constructor.readyToConstruct = false;
+
+    return object;
 }
 
 template <typename T>
@@ -732,6 +862,14 @@ __inline__ __device__ Genome* EntityFactory::cloneGenome(Genome* genome)
         for (int j = 0, numNodes = gene->numNodes; j < numNodes; ++j) {
             auto node = &gene->nodes[j];
             newNodes[j] = *node;
+            if (node->cellType == CellType_Memory) {
+                auto const& memory = node->cellTypeData.memory;
+                auto newSignalEntries = _data->entities.heap.getTypedSubArray<SignalEntryGenome>(memory.numSignalEntries);
+                for (int k = 0; k < memory.numSignalEntries; ++k) {
+                    newSignalEntries[k] = memory.signalEntries[k];
+                }
+                newNodes[j].cellTypeData.memory.signalEntries = newSignalEntries;
+            }
         }
         newGenes[i].nodes = newNodes;
     }
@@ -1014,6 +1152,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         constructor.separation = nodeConstructor.separation;
         constructor.numBranches = nodeConstructor.numBranches;
         constructor.numConcatenations = nodeConstructor.numConcatenations;
+        constructor.dieAfterOffspring = false;
         constructor.geneIndex = nodeConstructor.geneIndex;
         constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
         constructor.currentOffspring = 0;

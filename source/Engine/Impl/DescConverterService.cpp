@@ -151,8 +151,19 @@ ContentDesc DescConverterService::convertTOtoDescription(TOs const& to) const
 {
     ContentDesc result;
 
+    std::unordered_set<uint64_t> spawningPointGenomeIndices;
+    for (int i = 0; i < *to.numSpawningPoints; ++i) {
+        auto const& spawningPointTO = to.spawningPoints[i];
+        for (int j = 0; j < spawningPointTO.numGenomes; ++j) {
+            spawningPointGenomeIndices.insert(spawningPointTO.genomeArrayIndices[j]);
+        }
+    }
+
     // Genomes
     for (int i = 0; i < *to.numGenomes; ++i) {
+        if (spawningPointGenomeIndices.contains(i)) {
+            continue;
+        }
         auto genome = createGenomeDesc(to, i);
         result._genomes.emplace_back(genome);
     }
@@ -184,6 +195,10 @@ ContentDesc DescConverterService::convertTOtoDescription(TOs const& to) const
     // Particles
     for (int i = 0; i < *to.numEnergyParticles; ++i) {
         result._energies.emplace_back(createEnergyDesc(to, i));
+    }
+
+    for (int i = 0; i < *to.numSpawningPoints; ++i) {
+        result._spawningPoints.emplace_back(createSpawningPointDesc(to, i));
     }
 
     return result;
@@ -219,8 +234,12 @@ TOs DescConverterService::convertDescriptionToTO(ContentDesc const& description)
     for (auto const& energyParticle : description._energies) {
         addParticle(particleTOs, energyParticle);
     }
+    std::vector<SpawningPointTO> spawningPointTOs;
+    for (auto const& spawningPoint : description._spawningPoints) {
+        convertSpawningPointToTO(spawningPointTOs, genomeTOs, geneTOs, nodeTOs, heap, spawningPoint);
+    }
 
-    return provideDataTO(creatureTOs, genomeTOs, geneTOs, nodeTOs, objectTOs, particleTOs, heap);
+    return provideDataTO(creatureTOs, genomeTOs, geneTOs, nodeTOs, objectTOs, particleTOs, heap, spawningPointTOs);
 }
 
 TOs DescConverterService::convertDescriptionToTO(ExtendedObjectDesc const& extendedObject) const
@@ -256,6 +275,18 @@ TOs DescConverterService::convertDescriptionToTO(EnergyDesc const& particle) con
     addParticle(particleTOs, particle);
 
     return provideDataTO({}, {}, {}, {}, {}, particleTOs, heap);
+}
+
+TOs DescConverterService::convertDescriptionToTO(SpawningPointDesc const& spawningPoint) const
+{
+    std::vector<GenomeTO> genomeTOs;
+    std::vector<GeneTO> geneTOs;
+    std::vector<NodeTO> nodeTOs;
+    std::vector<uint8_t> heap;
+    std::vector<SpawningPointTO> spawningPointTOs;
+    convertSpawningPointToTO(spawningPointTOs, genomeTOs, geneTOs, nodeTOs, heap, spawningPoint);
+
+    return provideDataTO({}, genomeTOs, geneTOs, nodeTOs, {}, {}, heap, spawningPointTOs);
 }
 
 TOs DescConverterService::convertDescriptionToTO(GenomeDesc const& genome) const
@@ -599,6 +630,7 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
             constructor._separation = objectTO.typeData.cell.constructor.separation;
             constructor._numBranches = objectTO.typeData.cell.constructor.numBranches;
             constructor._numConcatenations = objectTO.typeData.cell.constructor.numConcatenations;
+            constructor._dieAfterOffspring = objectTO.typeData.cell.constructor.dieAfterOffspring;
             constructor._geneIndex = objectTO.typeData.cell.constructor.geneIndex;
             constructor._lastConstructedCellId = objectTO.typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64
                 ? std::make_optional(objectTO.typeData.cell.constructor.lastConstructedCellId)
@@ -957,6 +989,26 @@ EnergyDesc DescConverterService::createEnergyDesc(TOs const& to, int particleInd
         .vel({energyParticle.vel.x, energyParticle.vel.y})
         .energy(energyParticle.energy)
         .color(energyParticle.color);
+}
+
+SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, int spawningPointIndex) const
+{
+    auto const& spawningPointTO = to.spawningPoints[spawningPointIndex];
+    auto result = SpawningPointDesc()
+                      .id(spawningPointTO.id)
+                      .pos({spawningPointTO.pos.x, spawningPointTO.pos.y})
+                      .mode(spawningPointTO.mode)
+                      .interval(toInt(spawningPointTO.interval))
+                      .restrictToColors(spawningPointTO.restrictToColors)
+                      .maxNumGenomes(spawningPointTO.maxNumGenomes)
+                      .timestepsSinceSpawn(toInt(spawningPointTO.timestepsSinceSpawn));
+    for (int i = 0; i < spawningPointTO.numGenomes; ++i) {
+        auto lineageId = spawningPointTO.lineageIds[i];
+        NumberGenerator::get().adaptMaxLineageId(lineageId);
+        result._genomes.emplace_back(
+            SpawningPointGenomeDesc().genome(createGenomeDesc(to, toInt(spawningPointTO.genomeArrayIndices[i]))).lineageId(toInt(lineageId)));
+    }
+    return result;
 }
 
 void DescConverterService::convertGenomeToTO(
@@ -1569,6 +1621,7 @@ void DescConverterService::convertObjectToTO(
             constructorTO.separation = constructorDesc._separation;
             constructorTO.numBranches = static_cast<uint8_t>(constructorDesc._numBranches);
             constructorTO.numConcatenations = constructorDesc._numConcatenations;
+            constructorTO.dieAfterOffspring = constructorDesc._dieAfterOffspring;
             constructorTO.geneIndex = static_cast<uint16_t>(constructorDesc._geneIndex);
             constructorTO.lastConstructedCellId = constructorDesc._lastConstructedCellId.value_or(VALUE_NOT_SET_UINT64);
             constructorTO.currentOffspring = static_cast<uint16_t>(constructorDesc._currentOffspring);
@@ -1600,6 +1653,40 @@ void DescConverterService::addParticle(std::vector<EnergyTO>& particleTOs, Energ
     particleTO.color = particleDesc._color;
 }
 
+void DescConverterService::convertSpawningPointToTO(
+    std::vector<SpawningPointTO>& spawningPointTOs,
+    std::vector<GenomeTO>& genomeTOs,
+    std::vector<GeneTO>& geneTOs,
+    std::vector<NodeTO>& nodeTOs,
+    std::vector<uint8_t>& heap,
+    SpawningPointDesc const& spawningPoint) const
+{
+    SpawningPointTO spawningPointTO{};
+    spawningPointTO.id = spawningPoint._id;
+    NumberGenerator::get().adaptMaxEntityId(spawningPointTO.id);
+    spawningPointTO.pos = {spawningPoint._pos.x, spawningPoint._pos.y};
+    spawningPointTO.mode = spawningPoint._mode;
+    spawningPointTO.interval = static_cast<uint32_t>(std::max(Const::SpawningPointInterval_Min, spawningPoint._interval));
+    spawningPointTO.restrictToColors = static_cast<uint16_t>(spawningPoint._restrictToColors);
+    spawningPointTO.maxNumGenomes =
+        static_cast<uint8_t>(std::clamp(spawningPoint._maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max));
+    spawningPointTO.timestepsSinceSpawn = static_cast<uint32_t>(std::max(0, spawningPoint._timestepsSinceSpawn));
+
+    for (auto const& entry : spawningPoint._genomes) {
+        if (spawningPointTO.numGenomes == MAX_SPAWNING_POINT_GENOMES) {
+            break;
+        }
+        auto index = spawningPointTO.numGenomes++;
+        std::unordered_map<uint64_t, uint64_t> genomeTOIndexById;
+        convertGenomeToTO(genomeTOs, geneTOs, nodeTOs, heap, entry._genome, genomeTOIndexById);
+        spawningPointTO.genomeArrayIndices[index] = genomeTOs.size() - 1;
+        spawningPointTO.lineageIds[index] = static_cast<uint32_t>(entry._lineageId);
+        NumberGenerator::get().adaptMaxLineageId(spawningPointTO.lineageIds[index]);
+    }
+
+    spawningPointTOs.emplace_back(spawningPointTO);
+}
+
 void DescConverterService::setConnections(
     std::vector<ObjectTO>& objectTOs,
     ObjectDesc const& cellToAdd,
@@ -1623,7 +1710,8 @@ TOs DescConverterService::provideDataTO(
     std::vector<NodeTO> const& nodeTOs,
     std::vector<ObjectTO> const& objectTOs,
     std::vector<EnergyTO> const& particleTOs,
-    std::vector<uint8_t> const& heap) const
+    std::vector<uint8_t> const& heap,
+    std::vector<SpawningPointTO> const& spawningPointTOs) const
 {
     TOs result = _collectionTOProvider->provideDataTO(
         {.creatures = creatureTOs.size(),
@@ -1632,7 +1720,8 @@ TOs DescConverterService::provideDataTO(
          .nodes = nodeTOs.size(),
          .objects = objectTOs.size(),
          .energyParticles = particleTOs.size(),
-         .heap = heap.size()});
+         .heap = heap.size(),
+         .spawningPoints = spawningPointTOs.size()});
 
     *result.numCreatures = creatureTOs.size();
     *result.numGenomes = genomeTOs.size();
@@ -1640,6 +1729,7 @@ TOs DescConverterService::provideDataTO(
     *result.numNodes = nodeTOs.size();
     *result.numObjects = objectTOs.size();
     *result.numEnergyParticles = particleTOs.size();
+    *result.numSpawningPoints = spawningPointTOs.size();
     *result.heapSize = heap.size();
 
     std::memcpy(result.creatures, creatureTOs.data(), creatureTOs.size() * sizeof(CreatureTO));
@@ -1648,6 +1738,7 @@ TOs DescConverterService::provideDataTO(
     std::memcpy(result.nodes, nodeTOs.data(), nodeTOs.size() * sizeof(NodeTO));
     std::memcpy(result.objects, objectTOs.data(), objectTOs.size() * sizeof(ObjectTO));
     std::memcpy(result.energyParticles, particleTOs.data(), particleTOs.size() * sizeof(EnergyTO));
+    std::memcpy(result.spawningPoints, spawningPointTOs.data(), spawningPointTOs.size() * sizeof(SpawningPointTO));
     std::memcpy(result.heap, heap.data(), heap.size());
 
     return result;

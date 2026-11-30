@@ -378,6 +378,26 @@ TEST_F(SerializerServiceTests, singleEnergyParticle)
     testSerializationAndDeserialization(data);
 }
 
+TEST_F(SerializerServiceTests, spawningPoints)
+{
+    ContentDesc data;
+    data._spawningPoints.emplace_back(
+        SpawningPointDesc()
+            .pos({12.0f, 34.0f})
+            .mode(SpawningPointMode_GenomeCollection)
+            .interval(123)
+            .restrictToColors(0b101)
+            .maxNumGenomes(7)
+            .timestepsSinceSpawn(45)
+            .genomes({
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(3)})})).lineageId(3),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second")).lineageId(5),
+            }));
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({1.0f, 2.0f}));
+
+    testSerializationAndDeserialization(data);
+}
+
 using ObjectParameter = DescTestDataFactory::ObjectParameter;
 class SerializerServiceTests_AllCellTypes
     : public SerializerServiceTests
