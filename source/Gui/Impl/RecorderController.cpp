@@ -333,6 +333,9 @@ void RecorderController::startRecording(std::filesystem::path const& filename)
     if (_waypoints.size() < 2) {
         throw AlienException("The camera path needs at least two waypoints.");
     }
+    if (_flightLooped) {
+        throw AlienException("A looped camera flight cannot be recorded.");
+    }
 
     // H.264 requires an even width and height
     auto viewSize = Viewport::get().getViewSize();

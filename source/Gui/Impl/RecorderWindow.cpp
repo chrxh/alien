@@ -138,7 +138,7 @@ void RecorderWindow::processToolbar()
                                                  .name("Record video")
                                                  .tooltip("Flies the camera along the path and records the simulation without the user interface as MP4 video. "
                                                           "The video has the size of the view. The recording continues while ALIEN is minimized.")
-                                                 .disabled(busy || !hasPath)
+                                                 .disabled(busy || !hasPath || controller.isFlightLooped())
                                                  .action([&] { onRecordVideo(); })),
          AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
                                                  .icon(ICON_FA_STOP)
@@ -328,7 +328,7 @@ void RecorderWindow::processSettings()
                         .textWidth(RightColumnWidth)
                         .defaultValue(&RecorderController::DefaultFlightLooped)
                         .tooltip("The camera flies back from the last waypoint to the first one within the duration of the first waypoint, and Play "
-                                 "repeats the flight until it is stopped. A video contains one round."),
+                                 "repeats the flight until it is stopped. A looped flight cannot be recorded as video."),
                     &flightLooped)) {
                 controller.setFlightLooped(flightLooped);
             }
@@ -359,10 +359,12 @@ void RecorderWindow::processStatusBar()
         auto numWaypoints = controller.getWaypoints().size();
         statusItems.emplace_back(std::to_string(numWaypoints) + (numWaypoints == 1 ? " waypoint" : " waypoints"));
         if (numWaypoints >= 2) {
-            updateVideoInfo();
             statusItems.emplace_back(StringHelper::format(controller.createPath().getDuration(), 1) + " s");
-            statusItems.emplace_back(formatCount(_videoInfo->numFrames) + " frames");
-            statusItems.emplace_back(StringHelper::format(_videoInfo->numTimesteps) + " time steps");
+            if (!controller.isFlightLooped()) {
+                updateVideoInfo();
+                statusItems.emplace_back(formatCount(_videoInfo->numFrames) + " frames");
+                statusItems.emplace_back(StringHelper::format(_videoInfo->numTimesteps) + " time steps");
+            }
         }
     }
 
@@ -428,8 +430,7 @@ void RecorderWindow::updateVideoInfo()
 {
     auto& controller = RecorderController::get();
     auto isUpToDate = _videoInfo && _videoInfo->waypoints == controller.getWaypoints() && _videoInfo->smoothing == controller.getSmoothing()
-        && _videoInfo->flightLooped == controller.isFlightLooped() && _videoInfo->fps == controller.getFps()
-        && _videoInfo->timestepsPerSecond == controller.getTimestepsPerSecond();
+        && _videoInfo->fps == controller.getFps() && _videoInfo->timestepsPerSecond == controller.getTimestepsPerSecond();
 
     // While a value is edited, the previous key figures are kept, so that typing or dragging does not recalculate a long schedule each frame
     if (isUpToDate || (_videoInfo && ImGui::IsAnyItemActive())) {
@@ -439,7 +440,6 @@ void RecorderWindow::updateVideoInfo()
     _videoInfo = VideoInfo{
         .waypoints = controller.getWaypoints(),
         .smoothing = controller.getSmoothing(),
-        .flightLooped = controller.isFlightLooped(),
         .fps = controller.getFps(),
         .timestepsPerSecond = controller.getTimestepsPerSecond(),
         .numFrames = schedule.getNumFrames(),
