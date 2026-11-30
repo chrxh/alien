@@ -324,7 +324,12 @@ void RecorderController::startPlayback()
     if (_playback->simulationStarted) {
         simulationFacade->runSimulation();
     }
-    OverlayController::get().setStatus("Playing...");
+    // A looped flight runs until it is stopped, so its status fades out like a message
+    if (_flightLooped) {
+        OverlayController::get().showMessage("Playing...");
+    } else {
+        OverlayController::get().setStatus("Playing...");
+    }
 }
 
 void RecorderController::startRecording(std::filesystem::path const& filename)
@@ -473,6 +478,7 @@ void RecorderController::processPlayback()
     auto time = _playback->time + std::chrono::duration<double>(now - _playback->lastTimepoint).count();
     _playback->lastTimepoint = now;
     if (path.isLooped()) {
+        OverlayController::get().setStatus(std::nullopt);
         time = std::fmod(time, toDouble(path.getDuration()));
     } else if (time >= path.getDuration()) {
         applyCameraState(path.getState(path.getDuration()));

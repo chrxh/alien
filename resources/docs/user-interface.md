@@ -119,7 +119,7 @@ Flies the camera along waypoints and records the flight as a video. **Add waypoi
 
 The **Time-lapse** of a waypoint speeds up the simulation in the video, but the camera moves as fast as without time-lapse. At 1x, the simulation in the video runs with the **Time steps per second at 1x** from the settings, at 10x with ten times as many. The time-lapse changes smoothly on the way to the next waypoint, so a video can start at normal speed and become faster and faster. Between two frames, ALIEN calculates exactly the time steps the video needs, so the video runs smoothly even if the recording takes longer than the video lasts.
 
-During the flight, the view and the video show the current time-lapse as *temporal* factor and the zoom as *spatial* factor in the lower right corner, for example *temporal: 2.5x*. Switch off **Show time-lapse and zoom** to hide them. The message overlay shows *Playing...* during **Play** and *Recording...* during a recording. It does not appear in the video. **Stop** ends a recording early and keeps the frames recorded so far.
+During the flight, the view and the video show the current time-lapse as *temporal* factor and the zoom as *spatial* factor in the lower right corner, for example *temporal: 2.5x*. Switch off **Show time-lapse and zoom** to hide them. The message overlay shows *Playing...* during **Play**, for a looped flight only briefly at the start, and *Recording...* during a recording. It does not appear in the video. **Stop** ends a recording early and keeps the frames recorded so far.
 
 ## Dialogs
 
