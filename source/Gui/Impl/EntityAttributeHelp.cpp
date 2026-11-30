@@ -394,16 +394,14 @@ namespace
         {EntityAttribute::SpawningPointId, "Unique 64 bit id of the spawning point."},
         {EntityAttribute::SpawningPointPosition, "Position of the spawning point in world coordinates. New creatures are built here."},
         {EntityAttribute::SpawningPointMode,
-         "Fixed genome: the spawning point always builds the same genome.\nGenome collection: the spawning point collects the genomes of frequent "
-         "lineages and builds a randomly chosen one."},
+         "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
         {EntityAttribute::SpawningPointInterval,
          "Number of time steps between two creatures. The energy for a creature is taken from the external energy pool. If the pool does not "
          "contain enough energy, the spawning point waits."},
-        {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the collection. A new genome replaces the oldest one when the collection is full."},
-        {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are taken into the collection."},
+        {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
+        {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},
         {EntityAttribute::SpawningPointGenomes,
-         "Genomes from which the spawning point builds creatures. Injector cells cannot change them. The collection takes up the genome of the most "
-         "frequent lineage that is not yet included at the interval given in the simulation parameters."},
+         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes."},
     });
 
     constexpr bool isComplete()

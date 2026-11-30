@@ -22,7 +22,7 @@ private:
     void onCreateSpawningPoint();
 
     GenomeDesc _genome;
-    int _mode = SpawningPointMode_FixedGenome;
+    int _mode = SpawningPointMode_Fixed;
     int _interval = Const::SpawningPointInterval_Default;
     int _maxNumGenomes = Const::SpawningPointMaxNumGenomes_Default;
     int _restrictToColors = Const::RestrictToColors_Default;

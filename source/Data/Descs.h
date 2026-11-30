@@ -614,7 +614,7 @@ struct SpawningPointDesc
     uint64_t _id = 0;
     SpawningPointDesc id(uint64_t id);
     MEMBER(SpawningPointDesc, RealVector2D, pos, RealVector2D());
-    MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_FixedGenome);
+    MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_Fixed);
     MEMBER(SpawningPointDesc, int, interval, Const::SpawningPointInterval_Default);
     MEMBER(SpawningPointDesc, int, restrictToColors, Const::RestrictToColors_Default);
     MEMBER(SpawningPointDesc, int, maxNumGenomes, Const::SpawningPointMaxNumGenomes_Default);

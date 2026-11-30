@@ -534,14 +534,14 @@ namespace Const
 using SpawningPointMode = int;
 enum SpawningPointMode_
 {
-    SpawningPointMode_FixedGenome,
-    SpawningPointMode_GenomeCollection,
+    SpawningPointMode_Fixed,
+    SpawningPointMode_Collecting,
     SpawningPointMode_Count,
 };
 
 namespace Const
 {
-    std::vector<std::string> const SpawningPointModeStrings = {"Fixed genome", "Genome collection"};
+    std::vector<std::string> const SpawningPointModeStrings = {"Fixed", "Collecting"};
 
     auto constexpr SpawningPointInterval_Min = 1;
     auto constexpr SpawningPointInterval_Default = 2000;

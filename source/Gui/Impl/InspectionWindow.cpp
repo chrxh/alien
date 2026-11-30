@@ -490,15 +490,12 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                 .values(Const::SpawningPointModeStrings)
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMode));
-            if (AlienGui::Combo(modeParameters, spawningPoint._mode) && spawningPoint._mode == SpawningPointMode_FixedGenome
-                && spawningPoint._genomes.size() > 1) {
-                spawningPoint._genomes.resize(1);
-            }
+            AlienGui::Combo(modeParameters, spawningPoint._mode);
             AlienGui::InputInt(
                 AlienGui::InputIntParameters().name("Interval").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
                 spawningPoint._interval);
             spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
-            if (spawningPoint._mode == SpawningPointMode_GenomeCollection) {
+            if (spawningPoint._mode == SpawningPointMode_Collecting) {
                 AlienGui::InputInt(
                     AlienGui::InputIntParameters()
                         .name("Max genomes")
@@ -532,8 +529,7 @@ namespace
 
 void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawningPoint)
 {
-    auto isCollection = spawningPoint._mode == SpawningPointMode_GenomeCollection;
-    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name(isCollection ? "Genome collection" : "Genome").rank(AlienGui::TreeNodeRank::High))) {
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Genomes").rank(AlienGui::TreeNodeRank::High))) {
         std::optional<int> removedIndex;
         if (ImGui::BeginTable("##SpawningPointGenomes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
             ImGui::TableSetupColumn("Genome", ImGuiTableColumnFlags_WidthStretch);
@@ -551,11 +547,9 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
                 if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_EDIT).tooltip("Open the genome in the genome editor"))) {
                     GenomeEditorWindow::get().openTab(entry._genome, false, true, entry._lineageId);
                 }
-                if (isCollection) {
-                    ImGui::SameLine();
-                    if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_TRASH).tooltip("Remove the genome from the collection"))) {
-                        removedIndex = toInt(index);
-                    }
+                ImGui::SameLine();
+                if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_TRASH).tooltip("Remove the genome from the list"))) {
+                    removedIndex = toInt(index);
                 }
                 ImGui::PopID();
             }
@@ -565,33 +559,24 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
             spawningPoint._genomes.erase(spawningPoint._genomes.begin() + removedIndex.value());
         }
 
-        if (isCollection) {
-            auto isFull = toInt(spawningPoint._genomes.size()) >= spawningPoint._maxNumGenomes;
-            ImGui::BeginDisabled(isFull);
-            if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
-                                           .buttonText(ICON_FA_PLUS "  Add current genome")
-                                           .transparentBackground(false)
-                                           .tooltip("Add the genome of the selected genome editor tab to the collection"))) {
-                spawningPoint._genomes.emplace_back(createSpawningPointGenomeFromEditor());
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            ImGui::BeginDisabled(spawningPoint._genomes.empty());
-            if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
-                                           .buttonText(ICON_FA_BROOM "  Clear")
-                                           .transparentBackground(false)
-                                           .tooltip("Remove all genomes from the collection"))) {
-                spawningPoint._genomes.clear();
-            }
-            ImGui::EndDisabled();
-        } else {
-            if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
-                                           .buttonText(ICON_FA_EXCHANGE_ALT "  Use current genome")
-                                           .transparentBackground(false)
-                                           .tooltip("Replace the genome by the genome of the selected genome editor tab"))) {
-                spawningPoint._genomes = {createSpawningPointGenomeFromEditor()};
-            }
+        auto maxNumGenomes = spawningPoint._mode == SpawningPointMode_Collecting ? spawningPoint._maxNumGenomes : Const::SpawningPointMaxNumGenomes_Max;
+        ImGui::BeginDisabled(toInt(spawningPoint._genomes.size()) >= maxNumGenomes);
+        if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
+                                       .buttonText(ICON_FA_PLUS "  Add current genome")
+                                       .transparentBackground(false)
+                                       .tooltip("Add the genome of the selected genome editor tab to the list"))) {
+            spawningPoint._genomes.emplace_back(createSpawningPointGenomeFromEditor());
         }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(spawningPoint._genomes.empty());
+        if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
+                                       .buttonText(ICON_FA_BROOM "  Clear")
+                                       .transparentBackground(false)
+                                       .tooltip("Remove all genomes from the list"))) {
+            spawningPoint._genomes.clear();
+        }
+        ImGui::EndDisabled();
         AlienGui::HelpMarker(EntityAttributeHelp::get(EntityAttribute::SpawningPointGenomes));
     }
     AlienGui::EndTreeNode();

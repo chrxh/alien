@@ -384,7 +384,7 @@ TEST_F(SerializerServiceTests, spawningPoints)
     data._spawningPoints.emplace_back(
         SpawningPointDesc()
             .pos({12.0f, 34.0f})
-            .mode(SpawningPointMode_GenomeCollection)
+            .mode(SpawningPointMode_Collecting)
             .interval(123)
             .restrictToColors(0b101)
             .maxNumGenomes(7)

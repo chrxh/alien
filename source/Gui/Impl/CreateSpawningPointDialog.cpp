@@ -46,7 +46,7 @@ void CreateSpawningPointDialog::processIntern()
         _interval);
     _interval = std::max(Const::SpawningPointInterval_Min, _interval);
 
-    ImGui::BeginDisabled(_mode != SpawningPointMode_GenomeCollection);
+    ImGui::BeginDisabled(_mode != SpawningPointMode_Collecting);
     AlienGui::InputInt(
         AlienGui::InputIntParameters().name("Max genomes").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
         _maxNumGenomes);

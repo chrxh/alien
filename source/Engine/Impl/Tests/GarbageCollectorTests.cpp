@@ -80,7 +80,7 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
         SpawningPointDesc().pos({100.0f, 100.0f}).genomes({SpawningPointGenomeDesc().genome(genome).lineageId(2)}),
         SpawningPointDesc()
             .pos({200.0f, 100.0f})
-            .mode(SpawningPointMode_GenomeCollection)
+            .mode(SpawningPointMode_Collecting)
             .genomes({
                 SpawningPointGenomeDesc().genome(genome).lineageId(3),
                 SpawningPointGenomeDesc().genome(GenomeDesc().name("Other").genes({GeneDesc().nodes({NodeDesc()})})).lineageId(4),

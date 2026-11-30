@@ -49,7 +49,7 @@ __inline__ __device__ void SpawningPointProcessor::selectGenomesForUptake(Simula
         }
         __syncthreads();
 
-        if (spawningPoint->mode == SpawningPointMode_GenomeCollection) {
+        if (spawningPoint->mode == SpawningPointMode_Collecting) {
             for (int lineageIndex = threadIdx.x; lineageIndex < numLineages; lineageIndex += blockDim.x) {
                 auto const& lineage = statistics.getLineageStatisticsEntry(lineageIndex);
                 if (lineage.numCreatures == 0 || lineage.representativeCellId == 0) {
@@ -107,8 +107,7 @@ __inline__ __device__ void SpawningPointProcessor::processSpawningPoint(Simulati
     }
 
     if (!spawningPoint->hasPendingGenome()) {
-        spawningPoint->pendingGenomeIndex =
-            spawningPoint->mode == SpawningPointMode_FixedGenome ? 0 : data.primaryNumberGen.random(spawningPoint->numGenomes - 1);
+        spawningPoint->pendingGenomeIndex = data.primaryNumberGen.random(spawningPoint->numGenomes - 1);
     }
     auto const& entry = spawningPoint->genomes[spawningPoint->pendingGenomeIndex];
     auto genome = entry.genome;
