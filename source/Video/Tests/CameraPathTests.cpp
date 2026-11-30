@@ -73,6 +73,48 @@ TEST_F(CameraPathTests, smoothing_keepsFirstAndLastWaypoint)
     EXPECT_LT(path.getState(1.0).center.y, 80.0f);
 }
 
+TEST_F(CameraPathTests, looped_returnsToFirstWaypoint)
+{
+    CameraPath path(
+        {
+            {.center = {100.0f, 200.0f}, .zoom = 1.0f, .duration = 4.0f},
+            {.center = {300.0f, 200.0f}, .zoom = 4.0f, .duration = 2.0f},
+            {.center = {300.0f, 0.0f}, .zoom = 2.0f, .duration = 3.0f},
+        },
+        0,
+        true);
+
+    EXPECT_TRUE(path.isLooped());
+    EXPECT_FLOAT_EQ(9.0f, path.getDuration());
+
+    auto halfwayBack = path.getState(7.0);
+    EXPECT_FLOAT_EQ(200.0f, halfwayBack.center.x);
+    EXPECT_FLOAT_EQ(100.0f, halfwayBack.center.y);
+    EXPECT_NEAR(std::sqrt(2.0f), halfwayBack.zoom, 1.0e-5f);
+
+    auto end = path.getState(9.0);
+    EXPECT_FLOAT_EQ(100.0f, end.center.x);
+    EXPECT_FLOAT_EQ(200.0f, end.center.y);
+    EXPECT_NEAR(1.0f, end.zoom, 1.0e-5f);
+}
+
+TEST_F(CameraPathTests, looped_smoothing_keepsVelocityAtStart)
+{
+    CameraPath path(
+        {
+            {.center = {0.0f, 0.0f}, .duration = 1.0f},
+            {.center = {50.0f, 80.0f}, .duration = 1.0f},
+            {.center = {100.0f, 0.0f}, .duration = 1.0f},
+        },
+        0.5f,
+        true);
+
+    auto stepSize = 0.01;
+    auto velocityBeforeEnd = (path.getState(3.0).center.x - path.getState(3.0 - stepSize).center.x) / stepSize;
+    auto velocityAfterStart = (path.getState(stepSize).center.x - path.getState(0).center.x) / stepSize;
+    EXPECT_NEAR(velocityBeforeEnd, velocityAfterStart, 5.0);
+}
+
 TEST_F(CameraPathTests, tooShortDurations_areExtended)
 {
     CameraPath path({{.center = {0.0f, 0.0f}}, {.center = {10.0f, 0.0f}, .duration = 0.0f}}, 0);

@@ -25,7 +25,7 @@
 namespace
 {
     auto constexpr RightColumnWidth = 280.0f;
-    auto constexpr DefaultSettingsHeight = 222.0f;
+    auto constexpr DefaultSettingsHeight = 248.0f;
     auto constexpr RowHeight = 23.0f;
     auto constexpr DefaultDuration = 5.0f;
 
@@ -138,7 +138,7 @@ void RecorderWindow::processToolbar()
                                                  .name("Record video")
                                                  .tooltip("Flies the camera along the path and records the simulation without the user interface as MP4 video. "
                                                           "The video has the size of the view. The recording continues while ALIEN is minimized.")
-                                                 .disabled(busy || !hasPath)
+                                                 .disabled(busy || !hasPath || controller.isFlightLooped())
                                                  .action([&] { onRecordVideo(); })),
          AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
                                                  .icon(ICON_FA_STOP)
@@ -197,7 +197,7 @@ void RecorderWindow::processWaypointTable()
 
             // The duration leads from the previous waypoint to this one
             ImGui::TableNextColumn();
-            if (row > 0) {
+            if (row > 0 || controller.isFlightLooped()) {
                 changed |= inputCell("##duration", waypoint.duration, "%.1f s", selectRow);
             } else {
                 AlienGui::Text(AlienGui::TextParameters().text("Start").style(AlienGui::TextStyle::Decent));
@@ -260,7 +260,8 @@ void RecorderWindow::processSettings()
                         .format("%.2f s")
                         .defaultValue(&RecorderController::DefaultSmoothing)
                         .tooltip("The path through the waypoints is smoothed with a Gaussian kernel. Its width is given in seconds. The larger it is, "
-                                 "the more the path cuts the corners at the waypoints. The first and the last waypoint are always reached."),
+                                 "the more the path cuts the corners at the waypoints. The first and the last waypoint are always reached unless the "
+                                 "flight loops."),
                     &smoothing)) {
                 controller.setSmoothing(smoothing);
             }
@@ -320,6 +321,18 @@ void RecorderWindow::processSettings()
                 controller.setSimulationStartedWithFlight(simulationStarted);
             }
 
+            auto flightLooped = controller.isFlightLooped();
+            if (AlienGui::Checkbox(
+                    AlienGui::CheckboxParameters()
+                        .name("Loop flight")
+                        .textWidth(RightColumnWidth)
+                        .defaultValue(&RecorderController::DefaultFlightLooped)
+                        .tooltip("The camera flies back from the last waypoint to the first one within the duration of the first waypoint, and Play "
+                                 "repeats the flight until it is stopped. A looped flight cannot be recorded as video."),
+                    &flightLooped)) {
+                controller.setFlightLooped(flightLooped);
+            }
+
             ImGui::EndDisabled();
         }
         ImGui::EndChild();
@@ -346,10 +359,12 @@ void RecorderWindow::processStatusBar()
         auto numWaypoints = controller.getWaypoints().size();
         statusItems.emplace_back(std::to_string(numWaypoints) + (numWaypoints == 1 ? " waypoint" : " waypoints"));
         if (numWaypoints >= 2) {
-            updateVideoInfo();
             statusItems.emplace_back(StringHelper::format(controller.createPath().getDuration(), 1) + " s");
-            statusItems.emplace_back(formatCount(_videoInfo->numFrames) + " frames");
-            statusItems.emplace_back(StringHelper::format(_videoInfo->numTimesteps) + " time steps");
+            if (!controller.isFlightLooped()) {
+                updateVideoInfo();
+                statusItems.emplace_back(formatCount(_videoInfo->numFrames) + " frames");
+                statusItems.emplace_back(StringHelper::format(_videoInfo->numTimesteps) + " time steps");
+            }
         }
     }
 

@@ -28,6 +28,13 @@ TEST_F(RecordingScheduleTests, framesCoverWholePath)
     EXPECT_FLOAT_EQ(100.0f, schedule.getCameraState(300).center.x);
 }
 
+TEST_F(RecordingScheduleTests, durationWithoutExactFloatRepresentation_keepsLastFrame)
+{
+    RecordingSchedule schedule(createPath(10.2f, 1.0f, 1.0f), 30, 60.0);
+
+    EXPECT_EQ(307, schedule.getNumFrames());
+}
+
 TEST_F(RecordingScheduleTests, normalSpeed)
 {
     RecordingSchedule schedule(createPath(10.0f, 1.0f, 1.0f), 30, 60.0);

@@ -33,6 +33,7 @@ public:
     static auto constexpr DefaultTimestepsPerSecond = 60;
     static auto constexpr DefaultTimeLapseAndZoomShown = true;
     static auto constexpr DefaultSimulationStartedWithFlight = true;
+    static auto constexpr DefaultFlightLooped = false;
 
     std::vector<CameraWaypoint> const& getWaypoints() const;
     void setWaypoints(std::vector<CameraWaypoint> const& waypoints);
@@ -59,6 +60,9 @@ public:
     // A paused simulation runs during the playback and the recording and is paused again afterwards
     bool isSimulationStartedWithFlight() const;
     void setSimulationStartedWithFlight(bool value);
+
+    bool isFlightLooped() const;
+    void setFlightLooped(bool value);
 
     // A camera flight file contains the waypoints and the settings in JSON format
     bool saveFlight(std::filesystem::path const& filename) const;
@@ -121,11 +125,12 @@ private:
     int _timestepsPerSecond = DefaultTimestepsPerSecond;
     bool _timeLapseAndZoomShown = DefaultTimeLapseAndZoomShown;
     bool _simulationStartedWithFlight = DefaultSimulationStartedWithFlight;
+    bool _flightLooped = DefaultFlightLooped;
 
     struct Playback
     {
-        std::chrono::steady_clock::time_point start;
-        float time = 0;
+        std::chrono::steady_clock::time_point lastTimepoint;
+        double time = 0;
         bool simulationStarted = false;
     };
     std::optional<Playback> _playback;

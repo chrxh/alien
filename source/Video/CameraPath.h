@@ -35,13 +35,15 @@ public:
     static auto constexpr MinDuration = 0.1f;
 
     // Needs at least one waypoint. The smoothing is the standard deviation of the kernel in seconds.
-    CameraPath(std::vector<CameraWaypoint> const& waypoints, float smoothing);
+    CameraPath(std::vector<CameraWaypoint> const& waypoints, float smoothing, bool looped = false);
 
+    bool isLooped() const;
     float getDuration() const;
     CameraState getState(double time) const;
 
 private:
-    static SmoothCurve createCurve(std::vector<CameraWaypoint> const& waypoints, float smoothing);
+    static SmoothCurve createCurve(std::vector<CameraWaypoint> const& waypoints, float smoothing, bool looped);
 
     SmoothCurve _curve;
+    bool _looped = false;
 };

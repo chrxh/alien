@@ -91,6 +91,7 @@ namespace
         int timestepsPerSecond = RecorderController::DefaultTimestepsPerSecond;
         bool timeLapseAndZoomShown = RecorderController::DefaultTimeLapseAndZoomShown;
         bool simulationStartedWithFlight = RecorderController::DefaultSimulationStartedWithFlight;
+        bool flightLooped = RecorderController::DefaultFlightLooped;
     };
 
     void encodeDecode(boost::property_tree::ptree& tree, CameraWaypoint& waypoint, ParserTask task)
@@ -113,6 +114,7 @@ namespace
         JsonParser::encodeDecode(tree, flight.timestepsPerSecond, defaultFlight.timestepsPerSecond, "time steps per second at 1x", task);
         JsonParser::encodeDecode(tree, flight.timeLapseAndZoomShown, defaultFlight.timeLapseAndZoomShown, "show time-lapse and zoom", task);
         JsonParser::encodeDecode(tree, flight.simulationStartedWithFlight, defaultFlight.simulationStartedWithFlight, "run simulation during flight", task);
+        JsonParser::encodeDecode(tree, flight.flightLooped, defaultFlight.flightLooped, "loop flight", task);
 
         if (task == ParserTask::Encode) {
             boost::property_tree::ptree waypointsTree;
@@ -213,6 +215,16 @@ void RecorderController::setSimulationStartedWithFlight(bool value)
     _simulationStartedWithFlight = value;
 }
 
+bool RecorderController::isFlightLooped() const
+{
+    return _flightLooped;
+}
+
+void RecorderController::setFlightLooped(bool value)
+{
+    _flightLooped = value;
+}
+
 bool RecorderController::saveFlight(std::filesystem::path const& filename) const
 {
     CameraFlight flight{
@@ -223,6 +235,7 @@ bool RecorderController::saveFlight(std::filesystem::path const& filename) const
         .timestepsPerSecond = _timestepsPerSecond,
         .timeLapseAndZoomShown = _timeLapseAndZoomShown,
         .simulationStartedWithFlight = _simulationStartedWithFlight,
+        .flightLooped = _flightLooped,
     };
     try {
         boost::property_tree::ptree tree;
@@ -262,6 +275,7 @@ bool RecorderController::loadFlight(std::filesystem::path const& filename)
     setTimestepsPerSecond(flight.timestepsPerSecond);
     setTimeLapseAndZoomShown(flight.timeLapseAndZoomShown);
     setSimulationStartedWithFlight(flight.simulationStartedWithFlight);
+    setFlightLooped(flight.flightLooped);
     return true;
 }
 
@@ -277,7 +291,7 @@ void RecorderController::moveViewToWaypoint(CameraWaypoint const& waypoint) cons
 
 CameraPath RecorderController::createPath() const
 {
-    return CameraPath(_waypoints, _smoothing);
+    return CameraPath(_waypoints, _smoothing, _flightLooped);
 }
 
 RecordingSchedule RecorderController::createRecordingSchedule() const
@@ -304,13 +318,18 @@ void RecorderController::startPlayback()
 
     auto simulationFacade = _SimulationFacade::get();
     _playback = Playback{
-        .start = std::chrono::steady_clock::now(),
+        .lastTimepoint = std::chrono::steady_clock::now(),
         .simulationStarted = _simulationStartedWithFlight && !simulationFacade->isSimulationRunning(),
     };
     if (_playback->simulationStarted) {
         simulationFacade->runSimulation();
     }
-    OverlayController::get().setStatus("Playing...");
+    // A looped flight runs until it is stopped, so its status fades out like a message
+    if (_flightLooped) {
+        OverlayController::get().showMessage("Playing...");
+    } else {
+        OverlayController::get().setStatus("Playing...");
+    }
 }
 
 void RecorderController::startRecording(std::filesystem::path const& filename)
@@ -318,6 +337,9 @@ void RecorderController::startRecording(std::filesystem::path const& filename)
     stop();
     if (_waypoints.size() < 2) {
         throw AlienException("The camera path needs at least two waypoints.");
+    }
+    if (_flightLooped) {
+        throw AlienException("A looped camera flight cannot be recorded.");
     }
 
     // H.264 requires an even width and height
@@ -361,7 +383,7 @@ std::optional<float> RecorderController::getPlaybackTime() const
     if (!_playback) {
         return std::nullopt;
     }
-    return _playback->time;
+    return toFloat(_playback->time);
 }
 
 std::optional<RecorderController::RecordingProgress> RecorderController::getRecordingProgress() const
@@ -398,6 +420,7 @@ void RecorderController::init()
     setTimestepsPerSecond(settings.getValue("controllers.recorder.time steps per second", _timestepsPerSecond));
     setTimeLapseAndZoomShown(settings.getValue("controllers.recorder.show time-lapse and zoom", _timeLapseAndZoomShown));
     setSimulationStartedWithFlight(settings.getValue("controllers.recorder.start simulation", _simulationStartedWithFlight));
+    setFlightLooped(settings.getValue("controllers.recorder.loop flight", _flightLooped));
 
     std::vector<CameraWaypoint> waypoints;
     auto numWaypoints = settings.getValue("controllers.recorder.number of waypoints", 0);
@@ -430,6 +453,7 @@ void RecorderController::shutdown()
     settings.setValue("controllers.recorder.time steps per second", _timestepsPerSecond);
     settings.setValue("controllers.recorder.show time-lapse and zoom", _timeLapseAndZoomShown);
     settings.setValue("controllers.recorder.start simulation", _simulationStartedWithFlight);
+    settings.setValue("controllers.recorder.loop flight", _flightLooped);
 
     settings.setValue("controllers.recorder.number of waypoints", toInt(_waypoints.size()));
     for (int index = 0; index < toInt(_waypoints.size()); ++index) {
@@ -450,8 +474,13 @@ void RecorderController::processPlayback()
         return;
     }
     auto path = createPath();
-    auto time = std::chrono::duration<float>(std::chrono::steady_clock::now() - _playback->start).count();
-    if (time >= path.getDuration()) {
+    auto now = std::chrono::steady_clock::now();
+    auto time = _playback->time + std::chrono::duration<double>(now - _playback->lastTimepoint).count();
+    _playback->lastTimepoint = now;
+    if (path.isLooped()) {
+        OverlayController::get().setStatus(std::nullopt);
+        time = std::fmod(time, toDouble(path.getDuration()));
+    } else if (time >= path.getDuration()) {
         applyCameraState(path.getState(path.getDuration()));
         stop();
         return;
