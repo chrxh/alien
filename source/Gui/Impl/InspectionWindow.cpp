@@ -23,6 +23,7 @@
 #include "EditorModel.h"
 #include "EntityAttributeHelp.h"
 #include "GenomeEditorWindow.h"
+#include "GenomeTabWidget.h"
 #include "NeuralNetEditorWidget.h"
 #include "SignalsBufferDialog.h"
 #include "StyleService.h"
@@ -519,11 +520,22 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
 
 namespace
 {
-    SpawningPointGenomeDesc createSpawningPointGenomeFromEditor()
+    int getLineageIdForGenome(std::vector<SpawningPointGenomeDesc> const& entries, GenomeDesc const& genome)
+    {
+        for (auto const& entry : entries) {
+            if (_GenomeTabWidget::normalizeForEditor(entry._genome).equalWithoutId(genome)) {
+                return entry._lineageId;
+            }
+        }
+        return toInt(NumberGenerator::get().createLineageId());
+    }
+
+    SpawningPointGenomeDesc createSpawningPointGenomeFromEditor(std::vector<SpawningPointGenomeDesc> const& entries)
     {
         auto genome = GenomeEditorWindow::get().getCurrentGenome();
+        auto lineageId = getLineageIdForGenome(entries, genome);
         genome._id = NumberGenerator::get().createEntityId();
-        return SpawningPointGenomeDesc().genome(genome).lineageId(toInt(NumberGenerator::get().createLineageId()));
+        return SpawningPointGenomeDesc().genome(genome).lineageId(lineageId);
     }
 }
 
@@ -565,7 +577,7 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
                                        .buttonText(ICON_FA_PLUS "  Add current genome")
                                        .transparentBackground(false)
                                        .tooltip("Add the genome of the selected genome editor tab to the list"))) {
-            spawningPoint._genomes.emplace_back(createSpawningPointGenomeFromEditor());
+            spawningPoint._genomes.emplace_back(createSpawningPointGenomeFromEditor(spawningPoint._genomes));
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
