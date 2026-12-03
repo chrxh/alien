@@ -59,6 +59,8 @@ The following parameters can be overridden by layers: background color, friction
 | Borderless rendering | off | Repeats the world like tiles in the view instead of showing black space around it. |
 | Grid lines | off | Draws a grid that adapts to the zoom level. |
 | Mark reference domain | on | Draws a frame around the world. |
+| Spawning point color | light green | Color of the highlighted area of the spawning points. A selected spawning point is shown brighter. |
+| Spawning point radius | 1.25 | Radius of the highlighted area of the spawning points. |
 | Show radiation center | on | For radiation sources: highlights their area. |
 | Light color | white | For radiation sources: the color of their light and of their highlighted area. |
 | Light brightness | 0.25 | For radiation sources with hardware ray tracing: the brightness of the light close to the area of the source. The light forms columns of light and shadow in a faint haze. At 0, the source does not shine. |

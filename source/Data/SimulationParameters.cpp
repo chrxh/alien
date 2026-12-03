@@ -137,6 +137,14 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .description("This option draws a frame around the reference domain of the world. It is helpful with borderless rendering, where the "
                                      "world is repeated periodically in the view port."),
                     ParameterSpec()
+                        .name("Spawning point color")
+                        .reference(ColorSpec().member(&SimulationParameters::spawningPointColor))
+                        .description("Color of the highlighted area of the spawning points. A selected spawning point is shown brighter."),
+                    ParameterSpec()
+                        .name("Spawning point radius")
+                        .reference(FloatSpec().member(&SimulationParameters::spawningPointRadius).min(0.0f).max(10.0f))
+                        .description("Radius of the highlighted area of the spawning points."),
+                    ParameterSpec()
                         .name("Show radiation center")
                         .reference(BoolSpec().member(&SimulationParameters::sourceShowRadiationCenter))
                         .description("If activated, the area of the radiation source is highlighted in the background."),

@@ -101,13 +101,16 @@ using _Char64SourceMember = SourceParameter<Char64> SimulationParameters::*;
 using Char64SourceMember = std::shared_ptr<_Char64SourceMember>;
 using Char64MemberVariant = std::variant<std::monostate, Char64Member, Char64LayerMember, Char64SourceMember>;
 
+using _FloatColorRGBMember = BaseParameter<FloatColorRGB> SimulationParameters::*;
+using FloatColorRGBMember = std::shared_ptr<_FloatColorRGBMember>;
 using _FloatColorRGBBaseLayerMember = BaseLayerParameter<FloatColorRGB> SimulationParameters::*;
 using FloatColorRGBBaseLayerMember = std::shared_ptr<_FloatColorRGBBaseLayerMember>;
 using _ColorVectorRGBMember = BaseParameter<ColorVector<FloatColorRGB>> SimulationParameters::*;
 using ColorVectorRGBMember = std::shared_ptr<_ColorVectorRGBMember>;
 using _FloatColorRGBSourceMember = SourceParameter<FloatColorRGB> SimulationParameters::*;
 using FloatColorRGBSourceMember = std::shared_ptr<_FloatColorRGBSourceMember>;
-using FloatColorRGBMemberVariant = std::variant<std::monostate, FloatColorRGBBaseLayerMember, ColorVectorRGBMember, FloatColorRGBSourceMember>;
+using FloatColorRGBMemberVariant =
+    std::variant<std::monostate, FloatColorRGBMember, FloatColorRGBBaseLayerMember, ColorVectorRGBMember, FloatColorRGBSourceMember>;
 
 using _ColorTransitionRulesBaseLayerMember = BaseLayerParameter<ColorVector<ColorTransitionRule>> SimulationParameters::*;
 using ColorTransitionRulesBaseLayerMember = std::shared_ptr<_ColorTransitionRulesBaseLayerMember>;
@@ -218,6 +221,7 @@ struct AlternativeSpec
 
 struct ColorSpec
 {
+    SETTER_SHARED_PTR(ColorSpec, FloatColorRGBMember, member);
     SETTER_SHARED_PTR(ColorSpec, FloatColorRGBBaseLayerMember, member);
     SETTER_SHARED_PTR(ColorSpec, ColorVectorRGBMember, member);
     SETTER_SHARED_PTR(ColorSpec, FloatColorRGBSourceMember, member);

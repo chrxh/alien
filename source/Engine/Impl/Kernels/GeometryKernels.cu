@@ -9,7 +9,6 @@ namespace
     // The radiation center shows the light color of its source darkened, so that it stays in the background
     __device__ float constexpr RadiationCenterBrightness = 0.45f;
 
-    __device__ float constexpr SpawningPointRadius = 2.5f;
     __device__ float constexpr SpawningPointBrightness = 0.6f;
     __device__ float constexpr SelectedSpawningPointBrightness = 1.0f;
 
@@ -769,10 +768,12 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
         }
     }
 
+    auto const& spawningPointColor = cudaSimulationParameters.spawningPointColor.value;
+    auto spawningPointRadius = cudaSimulationParameters.spawningPointRadius.value;
     for (int i = 0, numSpawningPoints = toInt(data.entities.spawningPoints.getNumEntries()); i < numSpawningPoints; ++i) {
         auto const& spawningPoint = data.entities.spawningPoints.at(i);
         auto brightness = spawningPoint->selected != 0 ? SelectedSpawningPointBrightness : SpawningPointBrightness;
-        float3 color = {0.55f * brightness, 1.0f * brightness, 0.65f * brightness};
+        float3 color = {spawningPointColor.r * brightness, spawningPointColor.g * brightness, spawningPointColor.b * brightness};
         float offsets[5][2] = {
             {0.0f, 0.0f},
             {static_cast<float>(worldSize.x), 0.0f},
@@ -788,9 +789,9 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
                 locationData[*numLocations].color[1] = color.y;
                 locationData[*numLocations].color[2] = color.z;
                 locationData[*numLocations].shapeType = 0;
-                locationData[*numLocations].dimension1 = SpawningPointRadius;
+                locationData[*numLocations].dimension1 = spawningPointRadius;
                 locationData[*numLocations].dimension2 = 0.0f;
-                locationData[*numLocations].fadeoutRadius = SpawningPointRadius / 2;
+                locationData[*numLocations].fadeoutRadius = spawningPointRadius / 2;
                 locationData[*numLocations].opacity = 1.0f;
                 locationData[*numLocations].fieldType = ForceField_None;
                 locationData[*numLocations].fieldParam1 = 0.0f;
