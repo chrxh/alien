@@ -46,19 +46,22 @@ void CreateSpawningPointDialog::processIntern()
         _interval);
     _interval = std::max(Const::SpawningPointInterval_Min, _interval);
 
-    ImGui::BeginDisabled(_mode != SpawningPointMode_Collecting);
-    AlienGui::InputInt(
-        AlienGui::InputIntParameters().name("Max genomes").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
-        _maxNumGenomes);
-    _maxNumGenomes = std::clamp(_maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max);
-    AlienGui::ColorCheckboxes(
-        AlienGui::ColorCheckboxesParameters()
-            .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
-            .name("Color filter")
-            .textWidth(TextWidth)
-            .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointRestrictToColors)),
-        _restrictToColors);
-    ImGui::EndDisabled();
+    if (_mode == SpawningPointMode_Collecting) {
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters()
+                .name("Max genomes")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
+            _maxNumGenomes);
+        _maxNumGenomes = std::clamp(_maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max);
+        AlienGui::ColorCheckboxes(
+            AlienGui::ColorCheckboxesParameters()
+                .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
+                .name("Color filter")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointRestrictToColors)),
+            _restrictToColors);
+    }
 
     ImGui::Dummy({0, ImGui::GetContentRegionAvail().y - scale(50.0f)});
     AlienGui::Separator();
