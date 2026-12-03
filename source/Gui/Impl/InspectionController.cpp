@@ -49,6 +49,11 @@ bool InspectionController::isCreatureInspectionPossible() const
     return EditorModel::get().getSelectionShallowData().numCreatures > 0;
 }
 
+bool InspectionController::isSpawningPointInspectionPossible() const
+{
+    return EditorModel::get().getSelectionShallowData().numSpawningPoints > 0;
+}
+
 void InspectionController::onInspectSelectedObjects()
 {
     ContentDesc selectedData = _SimulationFacade::get()->getSelectedSimulationData(false);
@@ -168,6 +173,18 @@ void InspectionController::onInspectSelectedCreatures()
         std::string message = "Too many creatures are selected for inspection. A maximum of ";
         message += std::to_string(Const::MaxInspectedObjects);
         message += " creatures are allowed.";
+        showMessage("Inspection not possible", message);
+    }
+}
+
+void InspectionController::onInspectSelectedSpawningPoints()
+{
+    ContentDesc selectedData = _SimulationFacade::get()->getSelectedSimulationData(false);
+    std::vector<EntityDesc> spawningPoints(selectedData._spawningPoints.begin(), selectedData._spawningPoints.end());
+    if (!inspectObjects(spawningPoints, false)) {
+        std::string message = "Too many spawning points are selected for inspection. A maximum of ";
+        message += std::to_string(Const::MaxInspectedObjects);
+        message += " spawning points are allowed.";
         showMessage("Inspection not possible", message);
     }
 }

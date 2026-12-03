@@ -56,6 +56,7 @@ Apart from **Alt+E**, these shortcuts work only in edit mode.
 | Alt+N | Inspect the selected objects |
 | Alt+F | Open the genomes of the selected creatures in the genome editor |
 | Alt+P | Inspect the selected creatures |
+| Alt+S | Inspect the selected spawning points |
 | Esc | Close all inspection windows or, if none is open, clear the selection |
 | Ctrl+C | Copy the selection |
 | Ctrl+V | Paste |

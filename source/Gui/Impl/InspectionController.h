@@ -18,9 +18,11 @@ public:
     bool isObjectInspectionPossible() const;
     bool isGenomeInspectionPossible() const;
     bool isCreatureInspectionPossible() const;
+    bool isSpawningPointInspectionPossible() const;
     void onInspectSelectedObjects();
     void onInspectSelectedGenomes();
     void onInspectSelectedCreatures();
+    void onInspectSelectedSpawningPoints();
 
 private:
     void init() override {}

@@ -346,6 +346,9 @@ void SelectionWidget::processInspectPopup()
     if (ImGui::Selectable("Creatures (ALT+P)", false, controller.isCreatureInspectionPossible() ? 0 : ImGuiSelectableFlags_Disabled)) {
         controller.onInspectSelectedCreatures();
     }
+    if (ImGui::Selectable("Spawning points (ALT+S)", false, controller.isSpawningPointInspectionPossible() ? 0 : ImGuiSelectableFlags_Disabled)) {
+        controller.onInspectSelectedSpawningPoints();
+    }
     ImGui::EndPopup();
 }
 
