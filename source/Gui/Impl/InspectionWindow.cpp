@@ -497,10 +497,37 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMode));
             AlienGui::Combo(modeParameters, spawningPoint._mode);
+            AlienGui::Checkbox(
+                AlienGui::CheckboxParameters()
+                    .name("Separation")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
+                &spawningPoint._separation);
+            if (spawningPoint._separation) {
+                AlienGui::InputInt(
+                    AlienGui::InputIntParameters()
+                        .name("Interval")
+                        .textWidth(TextWidth)
+                        .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
+                    spawningPoint._interval);
+                spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
+            } else {
+                AlienGui::InputInt(
+                    AlienGui::InputIntParameters()
+                        .name("Concatenations")
+                        .infinity(true)
+                        .textWidth(TextWidth)
+                        .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
+                    spawningPoint._numConcatenations);
+                spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
+            }
             AlienGui::InputInt(
-                AlienGui::InputIntParameters().name("Interval").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
-                spawningPoint._interval);
-            spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
+                AlienGui::InputIntParameters()
+                    .name("Auto trigger interval")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointAutoTriggerInterval)),
+                spawningPoint._autoTriggerInterval);
+            spawningPoint._autoTriggerInterval = std::max(Const::SpawningPointAutoTriggerInterval_Min, spawningPoint._autoTriggerInterval);
             if (spawningPoint._mode == SpawningPointMode_Collecting) {
                 AlienGui::InputInt(
                     AlienGui::InputIntParameters()

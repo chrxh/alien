@@ -27,7 +27,7 @@ void CreateSpawningPointDialog::open(GenomeDesc const& genome)
 }
 
 CreateSpawningPointDialog::CreateSpawningPointDialog()
-    : AlienDialog("Create spawning point", {460.0f, 280.0f})
+    : AlienDialog("Create spawning point", {460.0f, 340.0f})
 {}
 
 void CreateSpawningPointDialog::processIntern()
@@ -41,10 +41,31 @@ void CreateSpawningPointDialog::processIntern()
         .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMode));
     AlienGui::Switcher(modeParameters, &_mode);
 
+    AlienGui::Checkbox(
+        AlienGui::CheckboxParameters().name("Separation").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
+        &_separation);
+    if (_separation) {
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters().name("Interval").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
+            _interval);
+        _interval = std::max(Const::SpawningPointInterval_Min, _interval);
+    } else {
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters()
+                .name("Concatenations")
+                .infinity(true)
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
+            _numConcatenations);
+        _numConcatenations = std::max(1, _numConcatenations);
+    }
     AlienGui::InputInt(
-        AlienGui::InputIntParameters().name("Interval").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
-        _interval);
-    _interval = std::max(Const::SpawningPointInterval_Min, _interval);
+        AlienGui::InputIntParameters()
+            .name("Auto trigger interval")
+            .textWidth(TextWidth)
+            .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointAutoTriggerInterval)),
+        _autoTriggerInterval);
+    _autoTriggerInterval = std::max(Const::SpawningPointAutoTriggerInterval_Min, _autoTriggerInterval);
 
     if (_mode == SpawningPointMode_Collecting) {
         AlienGui::InputInt(
@@ -86,7 +107,10 @@ void CreateSpawningPointDialog::onCreateSpawningPoint()
     content._spawningPoints.emplace_back(SpawningPointDesc()
                                              .pos(Viewport::get().getCenterInWorldPos())
                                              .mode(_mode)
+                                             .separation(_separation)
                                              .interval(_interval)
+                                             .numConcatenations(_numConcatenations)
+                                             .autoTriggerInterval(_autoTriggerInterval)
                                              .maxNumGenomes(_maxNumGenomes)
                                              .restrictToColors(_restrictToColors)
                                              .genomes({SpawningPointGenomeDesc().genome(genome).lineageId(toInt(NumberGenerator::get().createLineageId()))}));

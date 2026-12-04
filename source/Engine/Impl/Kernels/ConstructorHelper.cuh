@@ -17,6 +17,7 @@ public:
     __inline__ __device__ static void
     getConstructorIndices(uint16_t& currentNodeIndex, uint32_t& currentConcatenation, uint8_t& currentBranch, Object* constructorCell, Genome const& genome);
     __inline__ __device__ static Object* getLastConstructedCell(Object* constructorCell);
+    __inline__ __device__ static bool hasLostConstruction(Object* constructorCell);
     __inline__ __device__ static void confirmOffspring(Object* constructorCell);
 };
 
@@ -121,6 +122,11 @@ __inline__ __device__ Object* ConstructorHelper::getLastConstructedCell(Object* 
         }
     }
     return nullptr;
+}
+
+__inline__ __device__ bool ConstructorHelper::hasLostConstruction(Object* constructorCell)
+{
+    return constructorCell->typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64 && getLastConstructedCell(constructorCell) == nullptr;
 }
 
 __inline__ __device__ void ConstructorHelper::confirmOffspring(Object* constructorCell)

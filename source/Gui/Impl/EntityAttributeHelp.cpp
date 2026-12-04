@@ -395,9 +395,15 @@ namespace
         {EntityAttribute::SpawningPointPosition, "Position of the spawning point in world coordinates. New creatures are built here."},
         {EntityAttribute::SpawningPointMode,
          "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
+        {EntityAttribute::SpawningPointSeparation,
+         "If enabled, the spawning point builds a new creature after each interval and releases it when it is finished. If disabled, one creature "
+         "grows attached to a cell at the spawning point and is built again from a random genome of the list as soon as it gets separated."},
         {EntityAttribute::SpawningPointInterval,
          "Number of time steps between two creatures. The energy for a creature is taken from the external energy pool. If the pool does not "
          "contain enough energy, the spawning point waits."},
+        {EntityAttribute::SpawningPointNumConcatenations,
+         "How often the gene is built in a row, each attached to the previous one. The energy for each cell is taken from the external energy pool."},
+        {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
         {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
         {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},
         {EntityAttribute::SpawningPointColor, "Color of the circle that marks the spawning point in the world."},

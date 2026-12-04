@@ -202,7 +202,10 @@ boost::json::object McpInspectionTools::createInspectionResult(
                 {"id", std::to_string(spawningPoint._id)},
                 {"position", toJson(spawningPoint._pos)},
                 {"mode", Const::SpawningPointModeStrings.at(spawningPoint._mode)},
+                {"separation", spawningPoint._separation},
                 {"interval", spawningPoint._interval},
+                {"num_concatenations", spawningPoint._numConcatenations},
+                {"auto_trigger_interval", spawningPoint._autoTriggerInterval},
                 {"num_genomes", spawningPoint._genomes.size()},
             });
             continue;

@@ -571,6 +571,7 @@ namespace
                 cellTO.constructor.numBranches = cell.constructor.numBranches;
                 cellTO.constructor.numConcatenations = cell.constructor.numConcatenations;
                 cellTO.constructor.dieAfterOffspring = cell.constructor.dieAfterOffspring;
+                cellTO.constructor.boundToSpawningPoint = cell.constructor.boundToSpawningPoint;
                 cellTO.constructor.geneIndex = cell.constructor.geneIndex;
                 cellTO.constructor.lastConstructedCellId = cell.constructor.lastConstructedCellId;
                 cellTO.constructor.currentOffspring = cell.constructor.currentOffspring;
@@ -607,7 +608,10 @@ namespace
         spawningPointTO.id = spawningPoint->id;
         spawningPointTO.pos = spawningPoint->pos;
         spawningPointTO.mode = spawningPoint->mode;
+        spawningPointTO.separation = spawningPoint->separation;
         spawningPointTO.interval = spawningPoint->interval;
+        spawningPointTO.numConcatenations = spawningPoint->numConcatenations;
+        spawningPointTO.autoTriggerInterval = spawningPoint->autoTriggerInterval;
         spawningPointTO.restrictToColors = spawningPoint->restrictToColors;
         spawningPointTO.maxNumGenomes = spawningPoint->maxNumGenomes;
         spawningPointTO.numGenomes = spawningPoint->numGenomes;

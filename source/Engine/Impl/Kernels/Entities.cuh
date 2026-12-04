@@ -81,6 +81,7 @@ struct Constructor
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
     bool dieAfterOffspring;
+    bool boundToSpawningPoint;
 
     // Genome data
     uint16_t geneIndex;
@@ -779,7 +780,10 @@ struct SpawningPoint
     uint64_t id;
     float2 pos;
     SpawningPointMode mode;
-    uint32_t interval;
+    bool separation;
+    uint32_t interval;      // For separation = true
+    int numConcatenations;  // For separation = false
+    uint32_t autoTriggerInterval;
     uint16_t restrictToColors;
     uint8_t maxNumGenomes;
     uint8_t numGenomes;
@@ -797,6 +801,7 @@ struct SpawningPoint
     int pendingGenomeIndex;
     uint64_t uptakeCellId;
     uint32_t uptakeLineageId;
+    int hasBoundConstructor;
 
     __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && pendingGenomeIndex < numGenomes; }
 };

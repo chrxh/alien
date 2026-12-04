@@ -22,7 +22,7 @@ public:
     __inline__ __device__ void changeEnergyFromTO(EnergyTO const& particleTO, Energy* particle);
     __inline__ __device__ SpawningPoint* createSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO);
     __inline__ __device__ void changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint);
-    __inline__ __device__ Object* createSpawnedSeed(float2 const& pos, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
+    __inline__ __device__ Object* createSpawnedSeed(SpawningPoint const* spawningPoint, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
 
     __inline__ __device__ Energy* createEnergy(float energy, float2 const& pos, float2 const& vel, int color);
     __inline__ __device__ Object* createFreeCell(float energy, float2 const& pos, float2 const& vel);
@@ -618,6 +618,7 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
             cell->constructor.numBranches = cellTO.constructor.numBranches;
             cell->constructor.numConcatenations = cellTO.constructor.numConcatenations;
             cell->constructor.dieAfterOffspring = cellTO.constructor.dieAfterOffspring;
+            cell->constructor.boundToSpawningPoint = cellTO.constructor.boundToSpawningPoint;
             cell->constructor.geneIndex = cellTO.constructor.geneIndex;
             cell->constructor.lastConstructedCellId = cellTO.constructor.lastConstructedCellId;
             cell->constructor.currentOffspring = cellTO.constructor.currentOffspring;
@@ -667,7 +668,10 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->pos = spawningPointTO.pos;
     _world.correctPosition(spawningPoint->pos);
     spawningPoint->mode = spawningPointTO.mode;
+    spawningPoint->separation = spawningPointTO.separation;
     spawningPoint->interval = max(1u, spawningPointTO.interval);
+    spawningPoint->numConcatenations = max(1, spawningPointTO.numConcatenations);
+    spawningPoint->autoTriggerInterval = max(1u, spawningPointTO.autoTriggerInterval);
     spawningPoint->restrictToColors = spawningPointTO.restrictToColors;
     spawningPoint->maxNumGenomes = min(max(spawningPointTO.maxNumGenomes, static_cast<uint8_t>(1)), static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
     spawningPoint->numGenomes = min(spawningPointTO.numGenomes, static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
@@ -681,9 +685,11 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->pendingGenomeIndex = -1;
     spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
     spawningPoint->uptakeLineageId = 0;
+    spawningPoint->hasBoundConstructor = 0;
 }
 
-__inline__ __device__ Object* EntityFactory::createSpawnedSeed(float2 const& pos, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
+__inline__ __device__ Object*
+EntityFactory::createSpawnedSeed(SpawningPoint const* spawningPoint, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
 {
     auto creature = createEmptyCreature();
     creature->ancestorId = VALUE_NOT_SET_UINT64;
@@ -704,7 +710,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(float2 const& pos
     auto objectPointer = _data->entities.objects.getNewElement();
     *objectPointer = object;
     object->id = _data->primaryNumberGen.createEntityId();
-    object->pos = pos;
+    object->pos = spawningPoint->pos;
     object->vel = {0, 0};
     object->stiffness = 1.0f;
     object->color = color;
@@ -759,14 +765,15 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(float2 const& pos
     cell.cellType = CellType_Base;
     cell.constructorAvailable = true;
     auto& constructor = cell.constructor;
-    constructor.autoTriggerInterval = Const::SpawningPointSeedAutoTriggerInterval;
+    constructor.autoTriggerInterval = spawningPoint->autoTriggerInterval;
     constructor.constructionAngle = 0.0f;
     constructor.provideEnergy = ProvideEnergy_TransitiveCells;
     constructor.reservedEnergy = reservedEnergy;
-    constructor.separation = true;
+    constructor.separation = spawningPoint->separation;
     constructor.numBranches = 1;
-    constructor.numConcatenations = 1;
-    constructor.dieAfterOffspring = true;
+    constructor.numConcatenations = spawningPoint->separation ? 1 : spawningPoint->numConcatenations;
+    constructor.dieAfterOffspring = spawningPoint->separation;
+    constructor.boundToSpawningPoint = !spawningPoint->separation;
     constructor.geneIndex = 0;
     constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
     constructor.currentOffspring = 0;
@@ -1155,6 +1162,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         constructor.numBranches = nodeConstructor.numBranches;
         constructor.numConcatenations = nodeConstructor.numConcatenations;
         constructor.dieAfterOffspring = false;
+        constructor.boundToSpawningPoint = false;
         constructor.geneIndex = nodeConstructor.geneIndex;
         constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
         constructor.currentOffspring = 0;

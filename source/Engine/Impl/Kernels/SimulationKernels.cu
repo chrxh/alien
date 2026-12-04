@@ -123,6 +123,11 @@ __global__ void cudaNextTimestep_spawningPoints(SimulationData data)
     SpawningPointProcessor::process(data);
 }
 
+__global__ void cudaNextTimestep_spawningPoints_createBoundConstructors(SimulationData data)
+{
+    SpawningPointProcessor::createMissingBoundConstructors(data);
+}
+
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)
 {
     CellProcessor::aging(data);

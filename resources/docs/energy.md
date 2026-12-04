@@ -68,6 +68,8 @@ A spawning point builds a new creature at its position after a set number of tim
 
 The energy for a creature comes from the external energy pool. When the interval has passed, the spawning point waits until the pool holds the energy for all cells of the creature, takes it and places a seed that builds the creature. The seed disappears afterwards and returns its remaining energy to the pool. A spawning point therefore uses no energy of the world, only the energy of the pool that its creatures consist of.
 
+Without **Separation**, the spawning point keeps a static constructor cell at its position, and a single creature grows attached to it like a plant on its root. **Concatenations** sets how often the gene is built in a row. The constructor cell takes the energy for each new cell from the pool. If the creature gets separated, for example because a cell was eaten, it builds a new creature from a randomly chosen genome of the list. The constructor cell disappears together with its spawning point and is placed again when it is missing. In both cases, **Auto trigger interval** sets the number of time steps between two cells of a creature.
+
 ## The external energy pool
 
 The *Guided energy supply* parameter group controls an energy pool outside the world:

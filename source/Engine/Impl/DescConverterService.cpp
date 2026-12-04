@@ -631,6 +631,7 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
             constructor._numBranches = objectTO.typeData.cell.constructor.numBranches;
             constructor._numConcatenations = objectTO.typeData.cell.constructor.numConcatenations;
             constructor._dieAfterOffspring = objectTO.typeData.cell.constructor.dieAfterOffspring;
+            constructor._boundToSpawningPoint = objectTO.typeData.cell.constructor.boundToSpawningPoint;
             constructor._geneIndex = objectTO.typeData.cell.constructor.geneIndex;
             constructor._lastConstructedCellId = objectTO.typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64
                 ? std::make_optional(objectTO.typeData.cell.constructor.lastConstructedCellId)
@@ -998,7 +999,10 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
                       .id(spawningPointTO.id)
                       .pos({spawningPointTO.pos.x, spawningPointTO.pos.y})
                       .mode(spawningPointTO.mode)
+                      .separation(spawningPointTO.separation)
                       .interval(toInt(spawningPointTO.interval))
+                      .numConcatenations(spawningPointTO.numConcatenations)
+                      .autoTriggerInterval(toInt(spawningPointTO.autoTriggerInterval))
                       .restrictToColors(spawningPointTO.restrictToColors)
                       .maxNumGenomes(spawningPointTO.maxNumGenomes)
                       .color({spawningPointTO.color.x, spawningPointTO.color.y, spawningPointTO.color.z})
@@ -1624,6 +1628,7 @@ void DescConverterService::convertObjectToTO(
             constructorTO.numBranches = static_cast<uint8_t>(constructorDesc._numBranches);
             constructorTO.numConcatenations = constructorDesc._numConcatenations;
             constructorTO.dieAfterOffspring = constructorDesc._dieAfterOffspring;
+            constructorTO.boundToSpawningPoint = constructorDesc._boundToSpawningPoint;
             constructorTO.geneIndex = static_cast<uint16_t>(constructorDesc._geneIndex);
             constructorTO.lastConstructedCellId = constructorDesc._lastConstructedCellId.value_or(VALUE_NOT_SET_UINT64);
             constructorTO.currentOffspring = static_cast<uint16_t>(constructorDesc._currentOffspring);
@@ -1668,7 +1673,10 @@ void DescConverterService::convertSpawningPointToTO(
     NumberGenerator::get().adaptMaxEntityId(spawningPointTO.id);
     spawningPointTO.pos = {spawningPoint._pos.x, spawningPoint._pos.y};
     spawningPointTO.mode = spawningPoint._mode;
+    spawningPointTO.separation = spawningPoint._separation;
     spawningPointTO.interval = static_cast<uint32_t>(std::max(Const::SpawningPointInterval_Min, spawningPoint._interval));
+    spawningPointTO.numConcatenations = std::max(1, spawningPoint._numConcatenations);
+    spawningPointTO.autoTriggerInterval = static_cast<uint32_t>(std::max(Const::SpawningPointAutoTriggerInterval_Min, spawningPoint._autoTriggerInterval));
     spawningPointTO.restrictToColors = static_cast<uint16_t>(spawningPoint._restrictToColors);
     spawningPointTO.maxNumGenomes =
         static_cast<uint8_t>(std::clamp(spawningPoint._maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max));

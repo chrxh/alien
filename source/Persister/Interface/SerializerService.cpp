@@ -1044,6 +1044,9 @@ namespace
     auto constexpr Id_SpawningPoint_ColorG = SerializationKey(9, "colorG");
     auto constexpr Id_SpawningPoint_ColorB = SerializationKey(10, "colorB");
     auto constexpr Id_SpawningPoint_Radius = SerializationKey(11, "radius");
+    auto constexpr Id_SpawningPoint_Separation = SerializationKey(12, "separation");
+    auto constexpr Id_SpawningPoint_NumConcatenations = SerializationKey(13, "numConcatenations");
+    auto constexpr Id_SpawningPoint_AutoTriggerInterval = SerializationKey(14, "autoTriggerInterval");
 
     auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
 
@@ -1105,6 +1108,7 @@ namespace
     auto constexpr Id_Constructor_NumBranches = SerializationKey(12, "numBranches");
     auto constexpr Id_Constructor_NumConcatenations = SerializationKey(13, "numConcatenations");
     auto constexpr Id_Constructor_DieAfterOffspring = SerializationKey(14, "dieAfterOffspring");
+    auto constexpr Id_Constructor_BoundToSpawningPoint = SerializationKey(15, "boundToSpawningPoint");
 
     auto constexpr Id_Defender_Mode = SerializationKey(0, "mode");
 
@@ -1353,6 +1357,7 @@ namespace cereal
         scope.addMember(Id_Constructor_NumBranches, data._numBranches, defaultObject._numBranches);
         scope.addMember(Id_Constructor_NumConcatenations, data._numConcatenations, defaultObject._numConcatenations);
         scope.addMember(Id_Constructor_DieAfterOffspring, data._dieAfterOffspring, defaultObject._dieAfterOffspring);
+        scope.addMember(Id_Constructor_BoundToSpawningPoint, data._boundToSpawningPoint, defaultObject._boundToSpawningPoint);
     }
     SPLIT_SERIALIZATION(ConstructorDesc)
 
@@ -1894,7 +1899,10 @@ namespace cereal
         scope.addMember(Id_SpawningPoint_Id, data._id, defaultObject._id);
         scope.addMember(Id_SpawningPoint_Pos, data._pos, defaultObject._pos);
         scope.addMember(Id_SpawningPoint_Mode, data._mode, defaultObject._mode);
+        scope.addMember(Id_SpawningPoint_Separation, data._separation, defaultObject._separation);
         scope.addMember(Id_SpawningPoint_Interval, data._interval, defaultObject._interval);
+        scope.addMember(Id_SpawningPoint_NumConcatenations, data._numConcatenations, defaultObject._numConcatenations);
+        scope.addMember(Id_SpawningPoint_AutoTriggerInterval, data._autoTriggerInterval, defaultObject._autoTriggerInterval);
         scope.addMember(Id_SpawningPoint_RestrictToColors, data._restrictToColors, defaultObject._restrictToColors);
         scope.addMember(Id_SpawningPoint_MaxNumGenomes, data._maxNumGenomes, defaultObject._maxNumGenomes);
         scope.addMember(Id_SpawningPoint_ColorR, data._color.r, defaultObject._color.r);
