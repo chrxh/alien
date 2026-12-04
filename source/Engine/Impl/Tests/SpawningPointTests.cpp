@@ -396,24 +396,6 @@ TEST_F(SpawningPointTests, withoutSeparation_switchToSeparationRemovesBoundConst
     EXPECT_TRUE(getBoundConstructors(actualData).empty());
 }
 
-TEST_F(SpawningPointTests, withoutSeparation_boundConstructorFollowsSpawningPointAfterGarbageCollection)
-{
-    auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1);
-    auto data = ContentDesc()
-                    .addCreature({createBoundConstructor(spawningPoint._id)}, CreatureDesc().lineageId(1), createGenome("Genome", 3))
-                    .spawningPoints({spawningPoint});
-
-    _simulationFacade->setSimulationData(data);
-    _simulationFacade->testOnly_cleanupAfterDataManipulation();
-    _simulationFacade->changeSpawningPoint(spawningPoint.numConcatenations(5));
-    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
-    auto actualData = _simulationFacade->getSimulationData();
-
-    auto boundConstructors = getBoundConstructors(actualData);
-    ASSERT_EQ(1, boundConstructors.size());
-    EXPECT_EQ(5, boundConstructors.front().getCellRef()._constructor->_numConcatenations);
-}
-
 TEST_F(SpawningPointTests, withoutSeparation_removeSpawningPointRemovesBoundConstructor)
 {
     setExternalEnergy(1000.0f);

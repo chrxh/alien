@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 #include <Base/NumberGenerator.h>
@@ -101,6 +103,40 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
     EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+}
+
+TEST_P(GarbageCollectorTests_AllCleanupActions, boundConstructorFollowsSpawningPoint)
+{
+    auto cleanupAction = GetParam();
+
+    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc()})});
+    auto spawningPoint = SpawningPointDesc().pos({100.0f, 100.0f}).separation(false).genomes({SpawningPointGenomeDesc().genome(genome).lineageId(1)});
+    auto boundConstructor = ObjectDesc()
+                                .pos({100.0f, 100.0f})
+                                .isStatic(true)
+                                .type(CellDesc().usableEnergy(0).headCell(true).constructor(
+                                    ConstructorDesc().provideEnergy(ProvideEnergy_TransitiveCells).spawningPointId(spawningPoint._id)));
+    auto data = ContentDesc().addCreature({boundConstructor}, CreatureDesc().lineageId(1), genome).spawningPoints({spawningPoint});
+    _simulationFacade->setSimulationData(data);
+
+    switch (cleanupAction) {
+    case CleanupAction::CleanupAfterTimestep:
+        _simulationFacade->testOnly_cleanupAfterTimestep();
+        break;
+    case CleanupAction::CleanupAfterDataManipulation:
+        _simulationFacade->testOnly_cleanupAfterDataManipulation();
+        break;
+    case CleanupAction::ResizeArrays:
+        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        break;
+    }
+    _simulationFacade->changeSpawningPoint(spawningPoint.numConcatenations(5));
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualBoundConstructor = std::ranges::find_if(actualData._objects, [&](auto const& object) { return object._id == boundConstructor._id; });
+    ASSERT_NE(actualData._objects.end(), actualBoundConstructor);
+    EXPECT_EQ(5, actualBoundConstructor->getCellRef()._constructor->_numConcatenations);
 }
 
 TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_memoryCellsWithMemoryNodes)
