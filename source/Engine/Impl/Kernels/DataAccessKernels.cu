@@ -570,7 +570,8 @@ namespace
                 cellTO.constructor.separation = cell.constructor.separation;
                 cellTO.constructor.numBranches = cell.constructor.numBranches;
                 cellTO.constructor.numConcatenations = cell.constructor.numConcatenations;
-                cellTO.constructor.spawnedSeed = cell.constructor.spawnedSeed;
+                cellTO.constructor.spawningPointId = cell.constructor.spawningPointId;
+                cellTO.constructor.spawningPointIndex = VALUE_NOT_SET_UINT64;
                 cellTO.constructor.geneIndex = cell.constructor.geneIndex;
                 cellTO.constructor.lastConstructedCellId = cell.constructor.lastConstructedCellId;
                 cellTO.constructor.currentOffspring = cell.constructor.currentOffspring;
@@ -623,6 +624,7 @@ namespace
         spawningPointTO.color = spawningPoint->color;
         spawningPointTO.radius = spawningPoint->radius;
         spawningPointTO.timestepsSinceSpawn = spawningPoint->timestepsSinceSpawn;
+        spawningPointTO.spawningPointIndexOnGpu = VALUE_NOT_SET_UINT64;
         spawningPointTO.selected = spawningPoint->selected;
     }
 
@@ -1123,7 +1125,7 @@ __global__ void cudaSetSpawningPointDataFromTO(SimulationData data, TOs to, bool
         if (spawningPoints.getNumEntries() >= spawningPoints.getCapacity()) {
             break;
         }
-        auto spawningPoint = factory.createSpawningPointFromTO(to, to.spawningPoints[index]);
+        auto spawningPoint = factory.createSpawningPointFromTO(to, index);
         if (selectNewData) {
             spawningPoint->selected = 1;
         }

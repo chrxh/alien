@@ -88,7 +88,7 @@ ObjectDesc DescTestDataFactory::createNonDefaultObjectDesc(ObjectParameter objec
                                        .separation(true)
                                        .numBranches(4)
                                        .numConcatenations(6)
-                                       .spawnedSeed(true)
+                                       .spawningPointId(7)
                                        .currentOffspring(3))
                       .lastUpdate(7)
                       .concatenationIndex(3)

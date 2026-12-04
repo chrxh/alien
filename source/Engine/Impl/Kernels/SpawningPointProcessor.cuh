@@ -125,17 +125,15 @@ __inline__ __device__ void SpawningPointProcessor::takeUpGenomes(SimulationData&
 
 __inline__ __device__ SpawningPoint* SpawningPointProcessor::tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor)
 {
-    auto& spawningPoints = data.entities.spawningPoints;
-    for (int index = 0, numSpawningPoints = toInt(spawningPoints.getNumEntries()); index < numSpawningPoints; ++index) {
-        auto spawningPoint = spawningPoints.at(index);
-        if (spawningPoint->separation || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
-            continue;
-        }
-        if (atomicCAS(&spawningPoint->hasBoundConstructor, 0, 1) == 0) {
-            return spawningPoint;
-        }
+    auto spawningPoint = boundConstructor->typeData.cell.constructor.spawningPoint;
+    if (spawningPoint == nullptr || spawningPoint->separation
+        || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
+        return nullptr;
     }
-    return nullptr;
+    if (atomicCAS(&spawningPoint->hasBoundConstructor, 0, 1) != 0) {
+        return nullptr;
+    }
+    return spawningPoint;
 }
 
 __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData& data, SpawningPoint* spawningPoint, Object* boundConstructor)
@@ -191,7 +189,8 @@ __inline__ __device__ void SpawningPointProcessor::processSpawningPoint(Simulati
     }
 
     auto color = getGenomeColor(genome);
-    auto energy = toFloat(genome->genes[0].transitiveNumCells) * cudaSimulationParameters.normalCellEnergy.value[color] * (1.0f + RoundingErrorMargin);
+    auto numCells = min(static_cast<uint64_t>(genome->genes[0].transitiveNumCells) * spawningPoint->numConcatenations, ConstructorHelper::MaxNumCellsToSupply);
+    auto energy = toFloat(numCells) * cudaSimulationParameters.normalCellEnergy.value[color] * (1.0f + RoundingErrorMargin);
     if (!tryTakeExternalEnergy(data, energy)) {
         return;
     }

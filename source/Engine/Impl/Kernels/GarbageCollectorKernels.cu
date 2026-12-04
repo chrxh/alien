@@ -49,7 +49,11 @@ __global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap)
             }
             if (object->type == ObjectType_Cell) {
                 if (object->typeData.cell.constructorAvailable) {
-                    object->typeData.cell.constructor.offspring = nullptr;
+                    auto& constructor = object->typeData.cell.constructor;
+                    constructor.offspring = nullptr;
+                    if (constructor.spawningPoint != nullptr) {
+                        constructor.spawningPoint = constructor.spawningPoint->relocatedTo;
+                    }
                 }
             }
         }
@@ -234,9 +238,11 @@ __global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, 
         auto& spawningPoint = spawningPoints.at(index);
         auto newSpawningPoint = newHeap.getTypedSubArray<SpawningPoint>(1);
         *newSpawningPoint = *spawningPoint;
+        newSpawningPoint->relocatedTo = nullptr;
         for (int i = 0; i < newSpawningPoint->numGenomes; ++i) {
             newSpawningPoint->genomes[i].genome = copyGenomeToHeap(spawningPoint->genomes[i].genome, newHeap);
         }
+        spawningPoint->relocatedTo = newSpawningPoint;
         spawningPoint = newSpawningPoint;
     }
 }

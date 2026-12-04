@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ranges>
 #include <span>
 
 #include <boost/range/adaptor/indexed.hpp>
@@ -224,9 +225,14 @@ TOs DescConverterService::convertDescriptionToTO(ContentDesc const& description)
         convertCreatureToTO(creatureTOs, creature, genomeTOIndexById, creatureTOIndexById);
     }
 
+    std::unordered_map<uint64_t, uint64_t> spawningPointTOIndexById;
+    for (auto const& [index, spawningPoint] : std::views::enumerate(description._spawningPoints)) {
+        spawningPointTOIndexById.emplace(spawningPoint._id, static_cast<uint64_t>(index));
+    }
+
     std::unordered_map<uint64_t, uint64_t> objectIndexTOById;
     for (auto const& object : description._objects) {
-        convertObjectToTO(objectTOs, heap, objectIndexTOById, object, creatureTOIndexById);
+        convertObjectToTO(objectTOs, heap, objectIndexTOById, object, creatureTOIndexById, spawningPointTOIndexById);
     }
     for (auto const& object : description._objects) {
         setConnections(objectTOs, object, objectIndexTOById);
@@ -263,7 +269,7 @@ TOs DescConverterService::convertDescriptionToTO(ExtendedObjectDesc const& exten
     }
 
     std::unordered_map<uint64_t, uint64_t> objectIndexTOById;
-    convertObjectToTO(objectTOs, heap, objectIndexTOById, extendedObject.object, creatureTOIndexById);
+    convertObjectToTO(objectTOs, heap, objectIndexTOById, extendedObject.object, creatureTOIndexById, {});
 
     return provideDataTO(creatureTOs, genomeTOs, geneTOs, nodeTOs, objectTOs, {}, heap);
 }
@@ -630,7 +636,8 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
             constructor._separation = objectTO.typeData.cell.constructor.separation;
             constructor._numBranches = objectTO.typeData.cell.constructor.numBranches;
             constructor._numConcatenations = objectTO.typeData.cell.constructor.numConcatenations;
-            constructor._spawnedSeed = objectTO.typeData.cell.constructor.spawnedSeed;
+            auto spawningPointId = objectTO.typeData.cell.constructor.spawningPointId;
+            constructor._spawningPointId = spawningPointId != VALUE_NOT_SET_UINT64 ? std::make_optional(spawningPointId) : std::nullopt;
             constructor._geneIndex = objectTO.typeData.cell.constructor.geneIndex;
             constructor._lastConstructedCellId = objectTO.typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64
                 ? std::make_optional(objectTO.typeData.cell.constructor.lastConstructedCellId)
@@ -1345,7 +1352,8 @@ void DescConverterService::convertObjectToTO(
     std::vector<uint8_t>& heap,
     std::unordered_map<uint64_t, uint64_t>& objectTOIndexById,
     ObjectDesc const& objectDesc,
-    std::unordered_map<uint64_t, uint64_t> const& creatureTOIndexById) const
+    std::unordered_map<uint64_t, uint64_t> const& creatureTOIndexById,
+    std::unordered_map<uint64_t, uint64_t> const& spawningPointTOIndexById) const
 {
     auto objectIndex = objectTOs.size();
     objectTOs.resize(objectIndex + 1);
@@ -1626,7 +1634,11 @@ void DescConverterService::convertObjectToTO(
             constructorTO.separation = constructorDesc._separation;
             constructorTO.numBranches = static_cast<uint8_t>(constructorDesc._numBranches);
             constructorTO.numConcatenations = constructorDesc._numConcatenations;
-            constructorTO.spawnedSeed = constructorDesc._spawnedSeed;
+            constructorTO.spawningPointId = constructorDesc._spawningPointId.value_or(VALUE_NOT_SET_UINT64);
+            constructorTO.spawningPointIndex = VALUE_NOT_SET_UINT64;
+            if (auto findResult = spawningPointTOIndexById.find(constructorTO.spawningPointId); findResult != spawningPointTOIndexById.end()) {
+                constructorTO.spawningPointIndex = findResult->second;
+            }
             constructorTO.geneIndex = static_cast<uint16_t>(constructorDesc._geneIndex);
             constructorTO.lastConstructedCellId = constructorDesc._lastConstructedCellId.value_or(VALUE_NOT_SET_UINT64);
             constructorTO.currentOffspring = static_cast<uint16_t>(constructorDesc._currentOffspring);
@@ -1681,6 +1693,7 @@ void DescConverterService::convertSpawningPointToTO(
     spawningPointTO.color = {spawningPoint._color.r, spawningPoint._color.g, spawningPoint._color.b};
     spawningPointTO.radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
     spawningPointTO.timestepsSinceSpawn = static_cast<uint32_t>(std::max(0, spawningPoint._timestepsSinceSpawn));
+    spawningPointTO.spawningPointIndexOnGpu = VALUE_NOT_SET_UINT64;
 
     for (auto const& entry : spawningPoint._genomes) {
         if (spawningPointTO.numGenomes == MAX_SPAWNING_POINT_GENOMES) {

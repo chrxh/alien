@@ -108,8 +108,8 @@ void DataAccessKernelsService::addData(KernelLaunchSettings const& launchSetting
     launchKernelOnDefaultStream(KERNEL(cudaGetArraysBasedOnTO), LaunchConfig{1, 1}, data, to, _cudaCellArray);
     launchKernelOnDefaultStream(KERNEL(cudaSetGenomeDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaSetCreatureDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
-    launchKernelOnDefaultStream(KERNEL(cudaSetCellAndParticleDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to, _cudaCellArray, selectData);
     launchKernelOnDefaultStream(KERNEL(cudaSetSpawningPointDataFromTO), LaunchConfig{1, 1}, data, to, selectData);
+    launchKernelOnDefaultStream(KERNEL(cudaSetCellAndParticleDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to, _cudaCellArray, selectData);
     GarbageCollectorKernelsService::get().cleanupAfterDataManipulation(launchSettings, data);
     if (selectData) {
         SelectionKernelsService::get().rolloutSelection(launchSettings, data);

@@ -187,6 +187,23 @@ TEST_F(DataTransferTests, spawningPoints)
     EXPECT_TRUE(actualData._genomes.empty());
 }
 
+TEST_F(DataTransferTests, spawningPointWithBoundConstructor)
+{
+    auto spawningPoint = SpawningPointDesc().pos({50.0f, 60.0f}).separation(false).genomes({SpawningPointGenomeDesc().genome(GenomeDesc()).lineageId(1)});
+    auto data = ContentDesc()
+                    .addCreature(
+                        {ObjectDesc().pos({50.0f, 60.0f}).isStatic(true).type(CellDesc().constructor(ConstructorDesc().spawningPointId(spawningPoint._id)))},
+                        CreatureDesc(),
+                        GenomeDesc())
+                    .spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_zeroTransferData();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(compare(data, actualData));
+}
+
 TEST_F(DataTransferTests, setSimulationData_keepIdsStable)
 {
     auto data = ContentDesc()

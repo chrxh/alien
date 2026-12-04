@@ -511,16 +511,18 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
                     spawningPoint._interval);
                 spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
-            } else {
-                AlienGui::InputInt(
-                    AlienGui::InputIntParameters()
-                        .name("Concatenations")
-                        .infinity(true)
-                        .textWidth(TextWidth)
-                        .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
-                    spawningPoint._numConcatenations);
-                spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
+                if (spawningPoint._numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
+                    spawningPoint._numConcatenations = 1;
+                }
             }
+            AlienGui::InputInt(
+                AlienGui::InputIntParameters()
+                    .name("Concatenations")
+                    .infinity(!spawningPoint._separation)
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
+                spawningPoint._numConcatenations);
+            spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
             AlienGui::InputInt(
                 AlienGui::InputIntParameters()
                     .name("Auto trigger interval")

@@ -54,7 +54,8 @@ private:
         std::vector<uint8_t>& heap,
         std::unordered_map<uint64_t, uint64_t>& objectTOIndexById,
         ObjectDesc const& cellToAdd,
-        std::unordered_map<uint64_t, uint64_t> const& creatureTOIndexById) const;
+        std::unordered_map<uint64_t, uint64_t> const& creatureTOIndexById,
+        std::unordered_map<uint64_t, uint64_t> const& spawningPointTOIndexById) const;
     void addParticle(std::vector<EnergyTO>& particleTOs, EnergyDesc const& particleDesc) const;
     void convertSpawningPointToTO(
         std::vector<SpawningPointTO>& spawningPointTOs,

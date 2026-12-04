@@ -1107,7 +1107,7 @@ namespace
     auto constexpr Id_Constructor_Separation = SerializationKey(11, "separation");
     auto constexpr Id_Constructor_NumBranches = SerializationKey(12, "numBranches");
     auto constexpr Id_Constructor_NumConcatenations = SerializationKey(13, "numConcatenations");
-    auto constexpr Id_Constructor_SpawnedSeed = SerializationKey(14, "spawnedSeed");
+    auto constexpr Id_Constructor_SpawningPointId = SerializationKey(16, "spawningPointId");
 
     auto constexpr Id_Defender_Mode = SerializationKey(0, "mode");
 
@@ -1355,7 +1355,7 @@ namespace cereal
         scope.addMember(Id_Constructor_Separation, data._separation, defaultObject._separation);
         scope.addMember(Id_Constructor_NumBranches, data._numBranches, defaultObject._numBranches);
         scope.addMember(Id_Constructor_NumConcatenations, data._numConcatenations, defaultObject._numConcatenations);
-        scope.addMember(Id_Constructor_SpawnedSeed, data._spawnedSeed, defaultObject._spawnedSeed);
+        scope.addMember(Id_Constructor_SpawningPointId, data._spawningPointId, defaultObject._spawningPointId);
     }
     SPLIT_SERIALIZATION(ConstructorDesc)
 

@@ -70,7 +70,7 @@ struct ConstructorDesc
     MEMBER(ConstructorDesc, bool, separation, false);
     MEMBER(ConstructorDesc, int, numBranches, 1);        // For separation = false
     MEMBER(ConstructorDesc, int, numConcatenations, 1);  // std::numeric_limits<int>::max() for infinite concatenations
-    MEMBER(ConstructorDesc, bool, spawnedSeed, false);   // Placed by a spawning point
+    MEMBER(ConstructorDesc, std::optional<uint64_t>, spawningPointId, std::nullopt);
 
     // Genome data
     MEMBER(ConstructorDesc, int, geneIndex, 0);
@@ -617,7 +617,7 @@ struct SpawningPointDesc
     MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_Fixed);
     MEMBER(SpawningPointDesc, bool, separation, true);
     MEMBER(SpawningPointDesc, int, interval, Const::SpawningPointInterval_Default);  // For separation = true
-    MEMBER(SpawningPointDesc, int, numConcatenations, 1);                            // For separation = false
+    MEMBER(SpawningPointDesc, int, numConcatenations, 1);                            // Infinite only for separation = false
     MEMBER(SpawningPointDesc, int, autoTriggerInterval, Const::SpawningPointAutoTriggerInterval_Default);
     MEMBER(SpawningPointDesc, int, restrictToColors, Const::RestrictToColors_Default);
     MEMBER(SpawningPointDesc, int, maxNumGenomes, Const::SpawningPointMaxNumGenomes_Default);

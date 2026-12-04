@@ -402,7 +402,8 @@ namespace
          "Number of time steps between two creatures. The energy for a creature is taken from the external energy pool. If the pool does not "
          "contain enough energy, the spawning point waits."},
         {EntityAttribute::SpawningPointNumConcatenations,
-         "How often the gene is built in a row, each attached to the previous one. The energy for each cell is taken from the external energy pool."},
+         "How often the gene is built in a row, each attached to the previous one. With separation, the creature is released after the last "
+         "repetition. Infinitely many repetitions are only possible without separation."},
         {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
         {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
         {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},

@@ -551,10 +551,28 @@ void ContentDesc::assignNewEntityIds()
         energyParticle._id = NumberGenerator::get().createEntityId();
     }
 
+    // Generate new spawning point ids
+    std::unordered_map<uint64_t, uint64_t> oldToNewSpawningPointId;
     for (auto& spawningPoint : _spawningPoints) {
-        spawningPoint._id = NumberGenerator::get().createEntityId();
+        auto newId = NumberGenerator::get().createEntityId();
+        oldToNewSpawningPointId.emplace(spawningPoint._id, newId);
+        spawningPoint._id = newId;
         for (auto& entry : spawningPoint._genomes) {
             entry._genome._id = NumberGenerator::get().createEntityId();
+        }
+    }
+
+    // Assign new spawning point ids to constructors
+    for (auto& object : _objects) {
+        if (object.getObjectType() != ObjectType_Cell) {
+            continue;
+        }
+        auto& constructor = object.getCellRef()._constructor;
+        if (!constructor.has_value() || !constructor->_spawningPointId.has_value()) {
+            continue;
+        }
+        if (auto findResult = oldToNewSpawningPointId.find(constructor->_spawningPointId.value()); findResult != oldToNewSpawningPointId.end()) {
+            constructor->_spawningPointId = findResult->second;
         }
     }
 }

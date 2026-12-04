@@ -60,7 +60,8 @@ struct ConstructorTO
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
-    bool spawnedSeed;
+    uint64_t spawningPointId;     // VALUE_NOT_SET_UINT64 if not placed by a spawning point
+    uint64_t spawningPointIndex;  // Index in TOs::spawningPoints, VALUE_NOT_SET_UINT64 if not contained
 
     // Genome data
     uint16_t geneIndex;
@@ -513,8 +514,8 @@ struct SpawningPointTO
     float2 pos;
     SpawningPointMode mode;
     bool separation;
-    uint32_t interval;      // For separation = true
-    int numConcatenations;  // For separation = false
+    uint32_t interval;  // For separation = true
+    int numConcatenations;
     uint32_t autoTriggerInterval;
     uint16_t restrictToColors;
     uint8_t maxNumGenomes;
@@ -529,6 +530,9 @@ struct SpawningPointTO
 
     // Editing data
     uint8_t selected;
+
+    // Temporary data
+    uint64_t spawningPointIndexOnGpu;
 };
 
 struct TOs
