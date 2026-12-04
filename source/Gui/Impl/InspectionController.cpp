@@ -1,5 +1,6 @@
 #include "InspectionController.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -17,11 +18,13 @@
 #include "GenomeEditorWindow.h"
 #include "InspectionWindow.h"
 #include "OverlayController.h"
+#include "StyleService.h"
 #include "Viewport.h"
 
 namespace
 {
     auto constexpr MaxInspectedGenomes = 20;
+    auto constexpr WindowCascadeOffset = 40.0f;
 }
 
 bool InspectionController::areInspectionWindowsActive() const
@@ -306,6 +309,11 @@ bool InspectionController::inspectObjects(std::vector<EntityDesc> const& entitie
     auto factorX = maxDistanceFromCenter == 0 ? 1.0f : viewSize.x / maxDistanceFromCenter / 3.8f;
     auto factorY = maxDistanceFromCenter == 0 ? 1.0f : viewSize.y / maxDistanceFromCenter / 3.4f;
 
+    std::vector<RealVector2D> windowPositions;
+    for (auto const& inspectorWindow : _inspectorWindows) {
+        windowPositions.emplace_back(inspectorWindow->getInitialPos());
+    }
+    auto cascadeOffset = scale(WindowCascadeOffset);
     for (auto const& entity : newEntities) {
         auto id = DescEditService::get().getId(entity);
         EditorModel::get().addInspectedEntity(entity);
@@ -314,7 +322,12 @@ bool InspectionController::inspectObjects(std::vector<EntityDesc> const& entitie
         auto windowPosY = (entityPos.y - center.y) * factorY + center.y;
         windowPosX = std::min(std::max(windowPosX, 0.0f), toFloat(viewSize.x) - 300.0f) + 40.0f;
         windowPosY = std::min(std::max(windowPosY, 0.0f), toFloat(viewSize.y) - 500.0f) + 40.0f;
-        _inspectorWindows.emplace_back(std::make_shared<_InspectionWindow>(id, RealVector2D{windowPosX, windowPosY}, creatureMode));
+        auto windowPos = RealVector2D{windowPosX, windowPosY};
+        while (std::ranges::any_of(windowPositions, [&](auto const& pos) { return Math::length(pos - windowPos) < cascadeOffset / 2; })) {
+            windowPos += RealVector2D{cascadeOffset, cascadeOffset};
+        }
+        windowPositions.emplace_back(windowPos);
+        _inspectorWindows.emplace_back(std::make_shared<_InspectionWindow>(id, windowPos, creatureMode));
     }
     return true;
 }

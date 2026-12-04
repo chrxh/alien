@@ -309,6 +309,11 @@ uint64_t _InspectionWindow::getId() const
     return _entityId;
 }
 
+RealVector2D _InspectionWindow::getInitialPos() const
+{
+    return _initialPos;
+}
+
 bool _InspectionWindow::isExtendedObject() const
 {
     auto entity = EditorModel::get().getInspectedEntity(_entityId);

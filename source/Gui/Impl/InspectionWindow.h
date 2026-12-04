@@ -20,6 +20,7 @@ public:
 
     bool isClosed() const;
     uint64_t getId() const;
+    RealVector2D getInitialPos() const;
 
 private:
     bool isExtendedObject() const;
