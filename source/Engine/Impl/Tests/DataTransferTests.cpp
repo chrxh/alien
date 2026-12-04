@@ -153,6 +153,40 @@ TEST_F(DataTransferTests, multipleCells_genome_multipleGenes_multipleNodes)
     EXPECT_TRUE(compare(data, actualData));
 }
 
+TEST_F(DataTransferTests, spawningPoints)
+{
+    auto data = ContentDesc().spawningPoints({
+        SpawningPointDesc()
+            .pos({50.0f, 60.0f})
+            .mode(SpawningPointMode_Collecting)
+            .separation(false)
+            .interval(321)
+            .numConcatenations(4)
+            .autoTriggerInterval(77)
+            .restrictToColors(0b110)
+            .maxNumGenomes(5)
+            .color({0.2f, 0.4f, 0.6f})
+            .radius(3.5f)
+            .timestepsSinceSpawn(12)
+            .genomes({
+                SpawningPointGenomeDesc()
+                    .genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc(), NodeDesc()})}))
+                    .lineageId(4),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second").genes({GeneDesc().nodes({NodeDesc().color(1), NodeDesc()})})).lineageId(9),
+            }),
+        SpawningPointDesc()
+            .pos({70.0f, 80.0f})
+            .genomes({SpawningPointGenomeDesc().genome(GenomeDesc().name("Third").genes({GeneDesc().nodes({NodeDesc()})})).lineageId(1)}),
+    });
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_zeroTransferData();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(compare(data, actualData));
+    EXPECT_TRUE(actualData._genomes.empty());
+}
+
 TEST_F(DataTransferTests, setSimulationData_keepIdsStable)
 {
     auto data = ContentDesc()
