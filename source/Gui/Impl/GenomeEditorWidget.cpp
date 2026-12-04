@@ -34,7 +34,7 @@ namespace
     auto constexpr HeaderMinRightColumnWidth = 190.0f;  // Has to hold the longest label and the help marker
     auto constexpr HeaderMaxLeftColumnWidth = 200.0f;
 
-    auto constexpr StructureTableMinWidth = 400.0f;
+    auto constexpr StructureTableMinWidth = 460.0f;
     auto constexpr StretchColumnsToVisibleWidth = 0.0f;
 
     auto constexpr ColorChipSize = 9.0f;
@@ -156,9 +156,10 @@ void _GenomeEditorWidget::processStructureTree()
 
         auto isWideEnough = ImGui::GetContentRegionAvail().x >= scale(StructureTableMinWidth);
         auto innerWidth = isWideEnough ? StretchColumnsToVisibleWidth : scale(StructureTableMinWidth);
-        if (ImGui::BeginTable("Structure list", 4, flags, ImVec2(-1, -1), innerWidth)) {
+        if (ImGui::BeginTable("Structure list", 5, flags, ImVec2(-1, -1), innerWidth)) {
             ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_NoHide | ImGuiTableColumnFlags_WidthStretch, 150.0f);
             ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 130.0f);
+            ImGui::TableSetupColumn("Restart", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableSetupColumn("References", ImGuiTableColumnFlags_WidthStretch, 75.0f);
             ImGui::TableSetupColumn("Referenced by", ImGuiTableColumnFlags_WidthStretch, 90.0f);
             ImGui::TableSetupScrollFreeze(0, 1);
@@ -255,11 +256,14 @@ void _GenomeEditorWidget::processGeneNode(
     }
     AlienGui::Text(std::to_string(gene._nodes.size()) + "-" + Const::ConstructorShapeStrings.at(gene._shape));
 
-    // Column 2: referenced genes
+    // Column 2: restart construction -- only nodes have it
+    ImGui::TableNextColumn();
+
+    // Column 3: referenced genes
     ImGui::TableNextColumn();
     AlienGui::Text(StringHelper::join(GenomeDescAccessService::get().getReferences(gene)));
 
-    // Column 3: referencing genes
+    // Column 4: referencing genes
     ImGui::TableNextColumn();
     AlienGui::Text(StringHelper::join(GenomeDescAccessService::get().getReferencedBy(_editData->genome, geneIndex)));
 
@@ -324,7 +328,13 @@ void _GenomeEditorWidget::processNodeLeaf(
         ImGui::PopStyleColor();
     }
 
-    // Column 2: the gene this node constructs
+    // Column 2: restart construction
+    ImGui::TableNextColumn();
+    if (node._restartConstruction) {
+        AlienGui::Text(ICON_FA_CHECK);
+    }
+
+    // Column 3: the gene this node constructs
     ImGui::TableNextColumn();
     if (node._constructor.has_value()) {
         auto constructedGeneIndex = node._constructor->_geneIndex;
@@ -336,7 +346,7 @@ void _GenomeEditorWidget::processNodeLeaf(
         AlienGui::Text(text);
     }
 
-    // Column 3: referencing genes -- only genes have them
+    // Column 4: referencing genes -- only genes have them
     ImGui::TableNextColumn();
 
     ImGui::PopID();
