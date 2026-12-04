@@ -154,9 +154,9 @@ void _GenomeEditorWidget::processStructureTree()
         if (ImGui::BeginTable("Structure list", 5, flags, ImVec2(-1, -1))) {
             ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_NoHide);
             ImGui::TableSetupColumn("Type");
-            ImGui::TableSetupColumn("Restart");
             ImGui::TableSetupColumn("References");
             ImGui::TableSetupColumn("Referenced by");
+            ImGui::TableSetupColumn("Restart");
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableHeadersRow();
 
@@ -251,16 +251,16 @@ void _GenomeEditorWidget::processGeneNode(
     }
     AlienGui::Text(std::to_string(gene._nodes.size()) + "-" + Const::ConstructorShapeStrings.at(gene._shape));
 
-    // Column 2: restart construction -- only nodes have it
-    ImGui::TableNextColumn();
-
-    // Column 3: referenced genes
+    // Column 2: referenced genes
     ImGui::TableNextColumn();
     AlienGui::Text(StringHelper::join(GenomeDescAccessService::get().getReferences(gene)));
 
-    // Column 4: referencing genes
+    // Column 3: referencing genes
     ImGui::TableNextColumn();
     AlienGui::Text(StringHelper::join(GenomeDescAccessService::get().getReferencedBy(_editData->genome, geneIndex)));
+
+    // Column 4: restart construction -- only nodes have it
+    ImGui::TableNextColumn();
 
     if (isOpen) {
         for (auto const& [index, node] : gene._nodes | boost::adaptors::indexed(0)) {
@@ -323,13 +323,7 @@ void _GenomeEditorWidget::processNodeLeaf(
         ImGui::PopStyleColor();
     }
 
-    // Column 2: restart construction
-    ImGui::TableNextColumn();
-    if (node._restartConstruction) {
-        AlienGui::Text(ICON_FA_CHECK);
-    }
-
-    // Column 3: the gene this node constructs
+    // Column 2: the gene this node constructs
     ImGui::TableNextColumn();
     if (node._constructor.has_value()) {
         auto constructedGeneIndex = node._constructor->_geneIndex;
@@ -341,8 +335,14 @@ void _GenomeEditorWidget::processNodeLeaf(
         AlienGui::Text(text);
     }
 
-    // Column 4: referencing genes -- only genes have them
+    // Column 3: referencing genes -- only genes have them
     ImGui::TableNextColumn();
+
+    // Column 4: restart construction
+    ImGui::TableNextColumn();
+    if (node._restartConstruction) {
+        AlienGui::Text(ICON_FA_CHECK);
+    }
 
     ImGui::PopID();
 }
