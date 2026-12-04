@@ -617,6 +617,8 @@ namespace
             spawningPointTO.genomeArrayIndices[i] = createGenomeTO(entry.genome, to);
             spawningPointTO.lineageIds[i] = entry.lineageId;
         }
+        spawningPointTO.color = spawningPoint->color;
+        spawningPointTO.radius = spawningPoint->radius;
         spawningPointTO.timestepsSinceSpawn = spawningPoint->timestepsSinceSpawn;
         spawningPointTO.selected = spawningPoint->selected;
     }

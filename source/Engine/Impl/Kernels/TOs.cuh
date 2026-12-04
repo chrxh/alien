@@ -518,6 +518,8 @@ struct SpawningPointTO
     uint8_t numGenomes;
     uint64_t genomeArrayIndices[MAX_SPAWNING_POINT_GENOMES];
     uint32_t lineageIds[MAX_SPAWNING_POINT_GENOMES];
+    float3 color;
+    float radius;
 
     // Process data
     uint32_t timestepsSinceSpawn;

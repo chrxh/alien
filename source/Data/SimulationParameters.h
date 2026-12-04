@@ -41,8 +41,6 @@ struct SimulationParameters
     BaseParameter<bool> borderlessRendering = {false};
     BaseParameter<bool> gridLines = {false};
     BaseParameter<bool> markReferenceDomain = {true};
-    BaseParameter<FloatColorRGB> spawningPointColor = {{0.55f, 1.0f, 0.65f}};
-    BaseParameter<float> spawningPointRadius = {1.25f};
     SourceParameter<bool> sourceShowRadiationCenter = {true};
     SourceParameter<FloatColorRGB> sourceLightColor = {{{1.0f, 1.0f, 1.0f}}};
     SourceParameter<float> sourceLightBrightness = {{0.25f}};

@@ -1001,6 +1001,8 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
                       .interval(toInt(spawningPointTO.interval))
                       .restrictToColors(spawningPointTO.restrictToColors)
                       .maxNumGenomes(spawningPointTO.maxNumGenomes)
+                      .color({spawningPointTO.color.x, spawningPointTO.color.y, spawningPointTO.color.z})
+                      .radius(spawningPointTO.radius)
                       .timestepsSinceSpawn(toInt(spawningPointTO.timestepsSinceSpawn));
     for (int i = 0; i < spawningPointTO.numGenomes; ++i) {
         auto lineageId = spawningPointTO.lineageIds[i];
@@ -1670,6 +1672,8 @@ void DescConverterService::convertSpawningPointToTO(
     spawningPointTO.restrictToColors = static_cast<uint16_t>(spawningPoint._restrictToColors);
     spawningPointTO.maxNumGenomes =
         static_cast<uint8_t>(std::clamp(spawningPoint._maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max));
+    spawningPointTO.color = {spawningPoint._color.r, spawningPoint._color.g, spawningPoint._color.b};
+    spawningPointTO.radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
     spawningPointTO.timestepsSinceSpawn = static_cast<uint32_t>(std::max(0, spawningPoint._timestepsSinceSpawn));
 
     for (auto const& entry : spawningPoint._genomes) {

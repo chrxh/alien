@@ -784,6 +784,8 @@ struct SpawningPoint
     uint8_t maxNumGenomes;
     uint8_t numGenomes;
     SpawningPointGenome genomes[MAX_SPAWNING_POINT_GENOMES];
+    float3 color;
+    float radius;
 
     // Process data
     uint32_t timestepsSinceSpawn;

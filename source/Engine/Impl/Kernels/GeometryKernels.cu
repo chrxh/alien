@@ -768,12 +768,10 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
         }
     }
 
-    auto const& spawningPointColor = cudaSimulationParameters.spawningPointColor.value;
-    auto spawningPointRadius = cudaSimulationParameters.spawningPointRadius.value;
     for (int i = 0, numSpawningPoints = toInt(data.entities.spawningPoints.getNumEntries()); i < numSpawningPoints; ++i) {
         auto const& spawningPoint = data.entities.spawningPoints.at(i);
         auto brightness = spawningPoint->selected != 0 ? SelectedSpawningPointBrightness : SpawningPointBrightness;
-        float3 color = {spawningPointColor.r * brightness, spawningPointColor.g * brightness, spawningPointColor.b * brightness};
+        float3 color = {spawningPoint->color.x * brightness, spawningPoint->color.y * brightness, spawningPoint->color.z * brightness};
         float offsets[5][2] = {
             {0.0f, 0.0f},
             {static_cast<float>(worldSize.x), 0.0f},
@@ -789,9 +787,9 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
                 locationData[*numLocations].color[1] = color.y;
                 locationData[*numLocations].color[2] = color.z;
                 locationData[*numLocations].shapeType = 0;
-                locationData[*numLocations].dimension1 = spawningPointRadius;
+                locationData[*numLocations].dimension1 = spawningPoint->radius;
                 locationData[*numLocations].dimension2 = 0.0f;
-                locationData[*numLocations].fadeoutRadius = spawningPointRadius / 2;
+                locationData[*numLocations].fadeoutRadius = spawningPoint->radius / 2;
                 locationData[*numLocations].opacity = 1.0f;
                 locationData[*numLocations].fieldType = ForceField_None;
                 locationData[*numLocations].fieldParam1 = 0.0f;

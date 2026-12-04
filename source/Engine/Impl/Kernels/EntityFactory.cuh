@@ -676,6 +676,8 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
         spawningPoint->genomes[i].genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
         spawningPoint->genomes[i].lineageId = spawningPointTO.lineageIds[i];
     }
+    spawningPoint->color = spawningPointTO.color;
+    spawningPoint->radius = spawningPointTO.radius;
     spawningPoint->pendingGenomeIndex = -1;
     spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
     spawningPoint->uptakeLineageId = 0;

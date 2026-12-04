@@ -388,6 +388,8 @@ TEST_F(SerializerServiceTests, spawningPoints)
             .interval(123)
             .restrictToColors(0b101)
             .maxNumGenomes(7)
+            .color({0.1f, 0.3f, 0.5f})
+            .radius(2.5f)
             .timestepsSinceSpawn(45)
             .genomes({
                 SpawningPointGenomeDesc().genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(3)})})).lineageId(3),

@@ -205,6 +205,8 @@ enum class EntityAttribute
     SpawningPointInterval,
     SpawningPointMaxNumGenomes,
     SpawningPointRestrictToColors,
+    SpawningPointColor,
+    SpawningPointRadius,
     SpawningPointGenomes,
 
     Count

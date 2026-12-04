@@ -1040,6 +1040,10 @@ namespace
     auto constexpr Id_SpawningPoint_MaxNumGenomes = SerializationKey(5, "maxNumGenomes");
     auto constexpr Id_SpawningPoint_Genomes = SerializationKey(6, "genomes");
     auto constexpr Id_SpawningPoint_TimestepsSinceSpawn = SerializationKey(7, "timestepsSinceSpawn");
+    auto constexpr Id_SpawningPoint_ColorR = SerializationKey(8, "colorR");
+    auto constexpr Id_SpawningPoint_ColorG = SerializationKey(9, "colorG");
+    auto constexpr Id_SpawningPoint_ColorB = SerializationKey(10, "colorB");
+    auto constexpr Id_SpawningPoint_Radius = SerializationKey(11, "radius");
 
     auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
 
@@ -1893,6 +1897,10 @@ namespace cereal
         scope.addMember(Id_SpawningPoint_Interval, data._interval, defaultObject._interval);
         scope.addMember(Id_SpawningPoint_RestrictToColors, data._restrictToColors, defaultObject._restrictToColors);
         scope.addMember(Id_SpawningPoint_MaxNumGenomes, data._maxNumGenomes, defaultObject._maxNumGenomes);
+        scope.addMember(Id_SpawningPoint_ColorR, data._color.r, defaultObject._color.r);
+        scope.addMember(Id_SpawningPoint_ColorG, data._color.g, defaultObject._color.g);
+        scope.addMember(Id_SpawningPoint_ColorB, data._color.b, defaultObject._color.b);
+        scope.addMember(Id_SpawningPoint_Radius, data._radius, defaultObject._radius);
         scope.addMember(Id_SpawningPoint_TimestepsSinceSpawn, data._timestepsSinceSpawn, defaultObject._timestepsSinceSpawn);
         scope.addDesc(Id_SpawningPoint_Genomes, data._genomes);
     }

@@ -223,9 +223,6 @@ ValueRef<FloatColorRGB> SpecificationEvaluationService::getRef(FloatColorRGBMemb
 {
     auto locationType = LocationAccessService::get().getLocationType(orderNumber, parameters);
 
-    if (locationType == LocationType::Base && std::holds_alternative<FloatColorRGBMember>(member)) {
-        return ValueRef{.value = &(parameters.**std::get<FloatColorRGBMember>(member)).value};
-    }
     if (locationType == LocationType::Base && std::holds_alternative<ColorVectorRGBMember>(member)) {
         return ValueRef{.value = (parameters.**std::get<ColorVectorRGBMember>(member)).value.values, .colorDependence = ColorDependence::ColorVector};
     }
@@ -322,8 +319,7 @@ bool SpecificationEvaluationService::isVisible(ParameterSpec const& parameterSpe
             }
         } else if (std::holds_alternative<ColorSpec>(parameterSpec._reference)) {
             auto const& colorPickerSpec = std::get<ColorSpec>(parameterSpec._reference);
-            if (std::holds_alternative<FloatColorRGBMember>(colorPickerSpec._member)
-                || std::holds_alternative<FloatColorRGBBaseLayerMember>(colorPickerSpec._member)
+            if (std::holds_alternative<FloatColorRGBBaseLayerMember>(colorPickerSpec._member)
                 || std::holds_alternative<ColorVectorRGBMember>(colorPickerSpec._member)) {
                 return true;
             }

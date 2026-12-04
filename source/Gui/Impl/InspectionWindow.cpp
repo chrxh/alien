@@ -513,6 +513,14 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointRestrictToColors)),
                     spawningPoint._restrictToColors);
             }
+            AlienGui::ColorButton(
+                AlienGui::ColorButtonParameters().name("Color").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
+                spawningPoint._color);
+            AlienGui::InputFloat(
+                AlienGui::InputFloatParameters().name("Radius").format("%.2f").step(0.25f).textWidth(TextWidth).tooltip(
+                    EntityAttributeHelp::get(EntityAttribute::SpawningPointRadius)),
+                spawningPoint._radius);
+            spawningPoint._radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
         });
     }
     AlienGui::EndTreeNode();
