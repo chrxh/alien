@@ -148,8 +148,8 @@ void _GenomeEditorWidget::processStructureTree()
 
         auto const& customizationColors = _SimulationFacade::get()->getSimulationParameters().customizationColors.value;
 
-        static ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable | ImGuiTableFlags_RowBg
-            | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX;
+        static ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable
+            | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX;
 
         if (ImGui::BeginTable("Structure list", 5, flags, ImVec2(-1, -1))) {
             ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_NoHide);
