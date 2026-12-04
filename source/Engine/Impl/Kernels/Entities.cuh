@@ -80,8 +80,7 @@ struct Constructor
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
-    bool dieAfterOffspring;
-    bool boundToSpawningPoint;
+    bool spawnedSeed;
 
     // Genome data
     uint16_t geneIndex;
@@ -94,6 +93,9 @@ struct Constructor
     Creature* offspring;  // Must be reset if separated construction is finished
     bool energyNeeded;
     bool readyToConstruct;
+
+    __device__ __inline__ bool diesAfterOffspring() const { return spawnedSeed && separation; }
+    __device__ __inline__ bool isBoundToSpawningPoint() const { return spawnedSeed && !separation; }
 };
 
 struct DetectEnergy

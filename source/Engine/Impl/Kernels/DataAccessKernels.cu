@@ -570,8 +570,7 @@ namespace
                 cellTO.constructor.separation = cell.constructor.separation;
                 cellTO.constructor.numBranches = cell.constructor.numBranches;
                 cellTO.constructor.numConcatenations = cell.constructor.numConcatenations;
-                cellTO.constructor.dieAfterOffspring = cell.constructor.dieAfterOffspring;
-                cellTO.constructor.boundToSpawningPoint = cell.constructor.boundToSpawningPoint;
+                cellTO.constructor.spawnedSeed = cell.constructor.spawnedSeed;
                 cellTO.constructor.geneIndex = cell.constructor.geneIndex;
                 cellTO.constructor.lastConstructedCellId = cell.constructor.lastConstructedCellId;
                 cellTO.constructor.currentOffspring = cell.constructor.currentOffspring;

@@ -630,8 +630,7 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
             constructor._separation = objectTO.typeData.cell.constructor.separation;
             constructor._numBranches = objectTO.typeData.cell.constructor.numBranches;
             constructor._numConcatenations = objectTO.typeData.cell.constructor.numConcatenations;
-            constructor._dieAfterOffspring = objectTO.typeData.cell.constructor.dieAfterOffspring;
-            constructor._boundToSpawningPoint = objectTO.typeData.cell.constructor.boundToSpawningPoint;
+            constructor._spawnedSeed = objectTO.typeData.cell.constructor.spawnedSeed;
             constructor._geneIndex = objectTO.typeData.cell.constructor.geneIndex;
             constructor._lastConstructedCellId = objectTO.typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64
                 ? std::make_optional(objectTO.typeData.cell.constructor.lastConstructedCellId)
@@ -1627,8 +1626,7 @@ void DescConverterService::convertObjectToTO(
             constructorTO.separation = constructorDesc._separation;
             constructorTO.numBranches = static_cast<uint8_t>(constructorDesc._numBranches);
             constructorTO.numConcatenations = constructorDesc._numConcatenations;
-            constructorTO.dieAfterOffspring = constructorDesc._dieAfterOffspring;
-            constructorTO.boundToSpawningPoint = constructorDesc._boundToSpawningPoint;
+            constructorTO.spawnedSeed = constructorDesc._spawnedSeed;
             constructorTO.geneIndex = static_cast<uint16_t>(constructorDesc._geneIndex);
             constructorTO.lastConstructedCellId = constructorDesc._lastConstructedCellId.value_or(VALUE_NOT_SET_UINT64);
             constructorTO.currentOffspring = static_cast<uint16_t>(constructorDesc._currentOffspring);

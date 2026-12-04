@@ -60,8 +60,7 @@ struct ConstructorTO
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
-    bool dieAfterOffspring;
-    bool boundToSpawningPoint;
+    bool spawnedSeed;
 
     // Genome data
     uint16_t geneIndex;

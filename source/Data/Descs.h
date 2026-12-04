@@ -70,8 +70,7 @@ struct ConstructorDesc
     MEMBER(ConstructorDesc, bool, separation, false);
     MEMBER(ConstructorDesc, int, numBranches, 1);        // For separation = false
     MEMBER(ConstructorDesc, int, numConcatenations, 1);  // std::numeric_limits<int>::max() for infinite concatenations
-    MEMBER(ConstructorDesc, bool, dieAfterOffspring, false);
-    MEMBER(ConstructorDesc, bool, boundToSpawningPoint, false);
+    MEMBER(ConstructorDesc, bool, spawnedSeed, false);   // Placed by a spawning point
 
     // Genome data
     MEMBER(ConstructorDesc, int, geneIndex, 0);

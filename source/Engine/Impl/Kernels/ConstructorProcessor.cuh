@@ -110,7 +110,7 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
             object->typeData.cell.constructor.energyNeeded = false;
             object->typeData.cell.constructor.readyToConstruct = false;
         }
-        if (object->typeData.cell.constructor.boundToSpawningPoint) {
+        if (object->typeData.cell.constructor.isBoundToSpawningPoint()) {
             if (threadIdx.x == 0) {
                 processBoundConstructor(data, object);
             }
@@ -209,7 +209,7 @@ __inline__ __device__ void ConstructorProcessor::mutateCell(SimulationData& data
     __shared__ bool readyToConstruct;
     if (threadIdx.x == 0) {
         auto* genome = constructor.offspring != nullptr ? constructor.offspring->genome : object->typeData.cell.creature->genome;
-        auto seedFailed = constructor.dieAfterOffspring && hasSpawnedSeedFailed(object);
+        auto seedFailed = constructor.diesAfterOffspring() && hasSpawnedSeedFailed(object);
         if (seedFailed) {
             returnEnergyToExternalPoolAndDie(data, object);
         }
@@ -257,7 +257,7 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
                     constructor.provideEnergy = ProvideEnergy_CellOnly;
                 }
                 constructor.offspring = nullptr;
-                if (constructor.dieAfterOffspring) {
+                if (constructor.diesAfterOffspring()) {
                     returnEnergyToExternalPoolAndDie(data, object);
                 }
 
@@ -783,7 +783,7 @@ __inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrReque
     // The reserve is earmarked for the construction, so a host slightly below normal energy must not block it
     auto availableEnergyForConstruction = constructor.reservedEnergy + max(0.0f, hostCell.usableEnergy - normalCellEnergy);
     if (availableEnergyForConstruction < requiredEnergy) {
-        if (constructor.boundToSpawningPoint) {
+        if (constructor.isBoundToSpawningPoint()) {
             return SpawningPointProcessor::tryProvideEnergy(data, hostObject, requiredEnergy - availableEnergyForConstruction);
         }
 

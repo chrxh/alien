@@ -617,8 +617,7 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
             cell->constructor.separation = cellTO.constructor.separation;
             cell->constructor.numBranches = cellTO.constructor.numBranches;
             cell->constructor.numConcatenations = cellTO.constructor.numConcatenations;
-            cell->constructor.dieAfterOffspring = cellTO.constructor.dieAfterOffspring;
-            cell->constructor.boundToSpawningPoint = cellTO.constructor.boundToSpawningPoint;
+            cell->constructor.spawnedSeed = cellTO.constructor.spawnedSeed;
             cell->constructor.geneIndex = cellTO.constructor.geneIndex;
             cell->constructor.lastConstructedCellId = cellTO.constructor.lastConstructedCellId;
             cell->constructor.currentOffspring = cellTO.constructor.currentOffspring;
@@ -772,8 +771,7 @@ EntityFactory::createSpawnedSeed(SpawningPoint const* spawningPoint, Genome* gen
     constructor.separation = spawningPoint->separation;
     constructor.numBranches = 1;
     constructor.numConcatenations = spawningPoint->separation ? 1 : spawningPoint->numConcatenations;
-    constructor.dieAfterOffspring = spawningPoint->separation;
-    constructor.boundToSpawningPoint = !spawningPoint->separation;
+    constructor.spawnedSeed = true;
     constructor.geneIndex = 0;
     constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
     constructor.currentOffspring = 0;
@@ -1161,8 +1159,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         constructor.separation = nodeConstructor.separation;
         constructor.numBranches = nodeConstructor.numBranches;
         constructor.numConcatenations = nodeConstructor.numConcatenations;
-        constructor.dieAfterOffspring = false;
-        constructor.boundToSpawningPoint = false;
+        constructor.spawnedSeed = false;
         constructor.geneIndex = nodeConstructor.geneIndex;
         constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
         constructor.currentOffspring = 0;

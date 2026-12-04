@@ -49,19 +49,16 @@ protected:
         return ObjectDesc()
             .pos({100.0f, 100.0f})
             .isStatic(true)
-            .type(CellDesc().usableEnergy(0).headCell(true).constructor(ConstructorDesc()
-                                                                            .autoTriggerInterval(6)
-                                                                            .provideEnergy(ProvideEnergy_TransitiveCells)
-                                                                            .boundToSpawningPoint(true)
-                                                                            .reservedEnergy(reservedEnergy)));
+            .type(CellDesc().usableEnergy(0).headCell(true).constructor(
+                ConstructorDesc().autoTriggerInterval(6).provideEnergy(ProvideEnergy_TransitiveCells).spawnedSeed(true).reservedEnergy(reservedEnergy)));
     }
 
     std::vector<ObjectDesc> getBoundConstructors(ContentDesc const& data) const
     {
         std::vector<ObjectDesc> result;
         std::ranges::copy_if(data._objects, std::back_inserter(result), [](auto const& object) {
-            return object.getObjectType() == ObjectType_Cell && object.getCellRef()._constructor.has_value()
-                && object.getCellRef()._constructor->_boundToSpawningPoint;
+            return object.getObjectType() == ObjectType_Cell && object.getCellRef()._constructor.has_value() && object.getCellRef()._constructor->_spawnedSeed
+                && !object.getCellRef()._constructor->_separation;
         });
         return result;
     }
@@ -225,7 +222,7 @@ TEST_F(SpawningPointTests, seedWithLostConstructionDies)
              .pos({100.0f, 100.0f})
              .isStatic(true)
              .type(CellDesc().usableEnergy(0).headCell(true).constructor(
-                 ConstructorDesc().dieAfterOffspring(true).separation(true).reservedEnergy(200.0f).lastConstructedCellId(12345)))},
+                 ConstructorDesc().spawnedSeed(true).separation(true).reservedEnergy(200.0f).lastConstructedCellId(12345)))},
         CreatureDesc().lineageId(1),
         createGenome("Genome", 3));
 
@@ -245,7 +242,7 @@ TEST_F(SpawningPointTests, seedExceedingMaxAgeDies)
              .pos({100.0f, 100.0f})
              .isStatic(true)
              .type(CellDesc().usableEnergy(0).headCell(true).age(1000000).constructor(
-                 ConstructorDesc().dieAfterOffspring(true).separation(true).reservedEnergy(200.0f)))},
+                 ConstructorDesc().spawnedSeed(true).separation(true).reservedEnergy(200.0f)))},
         CreatureDesc().lineageId(1),
         createGenome("Genome", 3));
 
