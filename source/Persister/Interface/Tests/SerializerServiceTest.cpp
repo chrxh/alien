@@ -399,6 +399,10 @@ TEST_F(SerializerServiceTests, spawningPoints)
                 SpawningPointGenomeDesc().genome(GenomeDesc().name("Second")).lineageId(5),
             }));
     data._spawningPoints.emplace_back(SpawningPointDesc().pos({1.0f, 2.0f}));
+    data.addCreature(
+        {ObjectDesc().pos({12.0f, 34.0f}).type(CellDesc().constructor(ConstructorDesc().spawningPointId(data._spawningPoints.front()._id)))},
+        CreatureDesc(),
+        GenomeDesc());
 
     testSerializationAndDeserialization(data);
 }

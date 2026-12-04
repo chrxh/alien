@@ -67,6 +67,15 @@ protected:
         return result;
     }
 
+    std::set<uint64_t> getObjectIds(std::vector<ObjectDesc> const& objects) const
+    {
+        std::set<uint64_t> result;
+        for (auto const& object : objects) {
+            result.insert(object._id);
+        }
+        return result;
+    }
+
     void addSingleCellCreatures(ContentDesc& data, std::string const& genomeName, int lineageId, int color, int numCreatures, float posY) const
     {
         for (int i = 0; i < numCreatures; ++i) {
@@ -414,6 +423,63 @@ TEST_F(SpawningPointTests, withoutSeparation_removeSpawningPointRemovesBoundCons
     EXPECT_NEAR(1200.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
 }
 
+TEST_F(SpawningPointTests, withoutSeparation_removeSpawningPointKeepsOtherBoundConstructors)
+{
+    ContentDesc data;
+    for (auto posX : {100.0f, 200.0f, 300.0f}) {
+        auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1).pos({posX, 100.0f});
+        data.addCreature({createBoundConstructor(spawningPoint._id).pos({posX, 100.0f})}, CreatureDesc().lineageId(1), createGenome("Genome", 3));
+        data._spawningPoints.emplace_back(spawningPoint);
+    }
+    _simulationFacade->setSimulationData(data);
+
+    _simulationFacade->setSelection({90.0f, 90.0f}, {110.0f, 110.0f});
+    _simulationFacade->removeSelectedObjects(false);
+    auto boundConstructorIds = getObjectIds(getBoundConstructors(_simulationFacade->getSimulationData()));
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    ASSERT_EQ(2, actualData._spawningPoints.size());
+    ASSERT_EQ(2, boundConstructorIds.size());
+    EXPECT_EQ(boundConstructorIds, getObjectIds(getBoundConstructors(actualData)));
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_boundConstructorOfRemovedSpawningPointDiesAfterReload)
+{
+    setExternalEnergy(1000.0f);
+    auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1);
+    auto boundConstructor = createBoundConstructor(spawningPoint._id, 200.0f).pos({100.3f, 100.0f});
+    auto data = ContentDesc().addCreature({boundConstructor}, CreatureDesc().lineageId(1), createGenome("Genome", 3)).spawningPoints({spawningPoint});
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->setSelection({99.0f, 99.0f}, {100.1f, 101.0f});
+    _simulationFacade->removeSelectedObjects(false);
+
+    _simulationFacade->setSimulationData(_simulationFacade->getSimulationData());
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(actualData._objects.empty());
+    EXPECT_NEAR(1200.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_manySpawningPoints)
+{
+    ContentDesc data;
+    for (auto i : std::views::iota(0, 1500)) {
+        RealVector2D pos{20.0f + toFloat(i % 50) * 18.0f, 20.0f + toFloat(i / 50) * 18.0f};
+        auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1).pos(pos);
+        data.addCreature({createBoundConstructor(spawningPoint._id).pos(pos)}, CreatureDesc().lineageId(1), createGenome("Genome", 3));
+        data._spawningPoints.emplace_back(spawningPoint);
+    }
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1500, actualData._spawningPoints.size());
+    EXPECT_EQ(getObjectIds(data._objects), getObjectIds(getBoundConstructors(actualData)));
+}
+
 TEST_F(SpawningPointTests, withoutSeparation_copyAndPasteKeepsBoundConstructors)
 {
     auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1);
@@ -424,12 +490,14 @@ TEST_F(SpawningPointTests, withoutSeparation_copyAndPasteKeepsBoundConstructors)
 
     _simulationFacade->setSelection({90.0f, 90.0f}, {110.0f, 110.0f});
     _simulationFacade->addAndSelectSimulationData(_simulationFacade->getSelectedSimulationData(false));
+    auto boundConstructorIds = getObjectIds(getBoundConstructors(_simulationFacade->getSimulationData()));
     _simulationFacade->testOnly_calcTimestepWithCellFunctions();
     auto actualData = _simulationFacade->getSimulationData();
 
     ASSERT_EQ(2, actualData._spawningPoints.size());
     auto boundConstructors = getBoundConstructors(actualData);
     ASSERT_EQ(2, boundConstructors.size());
+    EXPECT_EQ(boundConstructorIds, getObjectIds(boundConstructors));
     std::set<uint64_t> spawningPointIds;
     for (auto const& constructor : boundConstructors) {
         spawningPointIds.insert(constructor.getCellRef()._constructor->_spawningPointId.value());

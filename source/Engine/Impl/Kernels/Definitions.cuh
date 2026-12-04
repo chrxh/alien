@@ -14,7 +14,6 @@ struct Energy;
 struct Entities;
 struct Creature;
 struct Genome;
-struct SpawningPoint;
 
 struct SimulationData;
 struct CudaGeometryBuffers;

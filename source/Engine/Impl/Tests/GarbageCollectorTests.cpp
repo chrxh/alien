@@ -98,7 +98,8 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
         _simulationFacade->testOnly_cleanupAfterDataManipulation();
         break;
     case CleanupAction::ResizeArrays:
-        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        _simulationFacade->testOnly_resizeArrays(
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
         break;
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
@@ -127,7 +128,8 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, boundConstructorFollowsSpawningP
         _simulationFacade->testOnly_cleanupAfterDataManipulation();
         break;
     case CleanupAction::ResizeArrays:
-        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        _simulationFacade->testOnly_resizeArrays(
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
         break;
     }
     _simulationFacade->changeSpawningPoint(spawningPoint.numConcatenations(5));

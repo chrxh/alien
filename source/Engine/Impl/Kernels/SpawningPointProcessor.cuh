@@ -17,7 +17,7 @@ public:
     __inline__ __device__ static bool tryProvideEnergy(SimulationData& data, Object* boundConstructor, float missingEnergy);
 
 private:
-    __inline__ __device__ static void processSpawningPoint(SimulationData& data, SpawningPoint* spawningPoint);
+    __inline__ __device__ static void processSpawningPoint(SimulationData& data, uint32_t spawningPointIndex);
     __inline__ __device__ static bool tryTakeExternalEnergy(SimulationData& data, float energy);
     __inline__ __device__ static bool hasNodes(Genome const* genome);
     __inline__ __device__ static int getGenomeColor(Genome const* genome);
@@ -37,7 +37,7 @@ __inline__ __device__ void SpawningPointProcessor::process(SimulationData& data)
     auto& spawningPoints = data.entities.spawningPoints;
     auto const partition = calcSystemThreadPartition(spawningPoints.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        processSpawningPoint(data, spawningPoints.at(index));
+        processSpawningPoint(data, static_cast<uint32_t>(index));
     }
 }
 
@@ -52,7 +52,7 @@ __inline__ __device__ void SpawningPointProcessor::createMissingBoundConstructor
             if (hasNodes(entry.genome)) {
                 EntityFactory factory;
                 factory.init(&data);
-                factory.createSpawnedSeed(spawningPoint, factory.cloneGenome(entry.genome), entry.lineageId, getGenomeColor(entry.genome), 0.0f);
+                factory.createSpawnedSeed(static_cast<uint32_t>(index), factory.cloneGenome(entry.genome), entry.lineageId, getGenomeColor(entry.genome), 0.0f);
             }
         }
         spawningPoint->hasBoundConstructor = 0;
@@ -125,9 +125,12 @@ __inline__ __device__ void SpawningPointProcessor::takeUpGenomes(SimulationData&
 
 __inline__ __device__ SpawningPoint* SpawningPointProcessor::tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor)
 {
-    auto spawningPoint = boundConstructor->typeData.cell.constructor.spawningPoint;
-    if (spawningPoint == nullptr || spawningPoint->separation
-        || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
+    auto const& constructor = boundConstructor->typeData.cell.constructor;
+    if (!constructor.hasSpawningPoint() || constructor.spawningPointIndex >= data.entities.spawningPoints.getNumEntries()) {
+        return nullptr;
+    }
+    auto spawningPoint = data.entities.spawningPoints.at(constructor.spawningPointIndex);
+    if (spawningPoint->separation || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
         return nullptr;
     }
     if (atomicCAS(&spawningPoint->hasBoundConstructor, 0, 1) != 0) {
@@ -165,8 +168,9 @@ __inline__ __device__ bool SpawningPointProcessor::tryProvideEnergy(SimulationDa
     return true;
 }
 
-__inline__ __device__ void SpawningPointProcessor::processSpawningPoint(SimulationData& data, SpawningPoint* spawningPoint)
+__inline__ __device__ void SpawningPointProcessor::processSpawningPoint(SimulationData& data, uint32_t spawningPointIndex)
 {
+    auto spawningPoint = data.entities.spawningPoints.at(spawningPointIndex);
     if (!spawningPoint->separation) {
         return;
     }
@@ -197,7 +201,7 @@ __inline__ __device__ void SpawningPointProcessor::processSpawningPoint(Simulati
 
     EntityFactory factory;
     factory.init(&data);
-    factory.createSpawnedSeed(spawningPoint, factory.cloneGenome(genome), entry.lineageId, color, energy);
+    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(genome), entry.lineageId, color, energy);
 
     spawningPoint->timestepsSinceSpawn = 0;
     spawningPoint->pendingGenomeIndex = -1;

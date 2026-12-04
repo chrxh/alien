@@ -5,7 +5,6 @@ void Entities::init()
     objects.init();
     energies.init();
     spawningPoints.init();
-    spawningPoints.resize(MAX_SPAWNING_POINTS);
     heap.init();
 }
 

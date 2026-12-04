@@ -22,9 +22,9 @@ public:
     __inline__ __device__ void changeCreatureFromTO(CreatureTO const& creatureTO, Creature* creature);
     __inline__ __device__ void changeEnergyFromTO(EnergyTO const& particleTO, Energy* particle);
     __inline__ __device__ SpawningPoint* createSpawningPointFromTO(TOs const& to, int spawningPointIndex);
-    __inline__ __device__ SpawningPoint* getSpawningPointFromTO(TOs const& to, uint64_t spawningPointIndex);
+    __inline__ __device__ uint32_t getSpawningPointIndex(TOs const& to, ConstructorTO const& constructorTO, uint32_t currentSpawningPointIndex);
     __inline__ __device__ void changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint);
-    __inline__ __device__ Object* createSpawnedSeed(SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
+    __inline__ __device__ Object* createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
 
     __inline__ __device__ Energy* createEnergy(float energy, float2 const& pos, float2 const& vel, int color);
     __inline__ __device__ Object* createFreeCell(float energy, float2 const& pos, float2 const& vel);
@@ -365,8 +365,7 @@ __inline__ __device__ Object* EntityFactory::createObjectFromTO(TOs const& to, i
 
     object->flags = 0;
     if (objectTO.type == ObjectType_Cell) {
-        object->typeData.cell.constructor.spawningPointId = VALUE_NOT_SET_UINT64;
-        object->typeData.cell.constructor.spawningPoint = nullptr;
+        object->typeData.cell.constructor.spawningPointIndex = Constructor::SpawningPointIndex_None;
     }
     changeObjectFromTO(to, objectTO, object);
     object->id = objectTO.id;
@@ -623,13 +622,7 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
             cell->constructor.separation = cellTO.constructor.separation;
             cell->constructor.numBranches = cellTO.constructor.numBranches;
             cell->constructor.numConcatenations = cellTO.constructor.numConcatenations;
-            if (cell->constructor.spawningPointId != cellTO.constructor.spawningPointId) {
-                cell->constructor.spawningPoint = nullptr;
-            }
-            if (cellTO.constructor.spawningPointIndex != VALUE_NOT_SET_UINT64) {
-                cell->constructor.spawningPoint = getSpawningPointFromTO(to, cellTO.constructor.spawningPointIndex);
-            }
-            cell->constructor.spawningPointId = cellTO.constructor.spawningPointId;
+            cell->constructor.spawningPointIndex = getSpawningPointIndex(to, cellTO.constructor, cell->constructor.spawningPointIndex);
             cell->constructor.geneIndex = cellTO.constructor.geneIndex;
             cell->constructor.lastConstructedCellId = cellTO.constructor.lastConstructedCellId;
             cell->constructor.currentOffspring = cellTO.constructor.currentOffspring;
@@ -663,27 +656,37 @@ __inline__ __device__ void EntityFactory::changeEnergyFromTO(EnergyTO const& par
 
 __inline__ __device__ SpawningPoint* EntityFactory::createSpawningPointFromTO(TOs const& to, int spawningPointIndex)
 {
-    auto spawningPointPointer = _data->entities.spawningPoints.getNewElement();
+    auto& spawningPointTO = to.spawningPoints[spawningPointIndex];
+    auto spawningPointPointer = _data->entities.spawningPoints.getNewElement(&spawningPointTO.spawningPointIndexOnGpu);
     auto spawningPoint = _data->entities.heap.getTypedSubArray<SpawningPoint>(1);
     *spawningPointPointer = spawningPoint;
 
-    auto& spawningPointTO = to.spawningPoints[spawningPointIndex];
-    spawningPointTO.spawningPointIndexOnGpu = static_cast<uint64_t>(reinterpret_cast<uint8_t*>(spawningPoint) - _data->entities.heap.getArray());
     spawningPoint->id = spawningPointTO.id;
     spawningPoint->selected = 0;
     spawningPoint->timestepsSinceSpawn = spawningPointTO.timestepsSinceSpawn;
-    spawningPoint->relocatedTo = nullptr;
     changeSpawningPointFromTO(to, spawningPointTO, spawningPoint);
     return spawningPoint;
 }
 
-__inline__ __device__ SpawningPoint* EntityFactory::getSpawningPointFromTO(TOs const& to, uint64_t spawningPointIndex)
+__inline__ __device__ uint32_t EntityFactory::getSpawningPointIndex(TOs const& to, ConstructorTO const& constructorTO, uint32_t currentSpawningPointIndex)
 {
-    auto const& spawningPointTO = to.spawningPoints[spawningPointIndex];
-    if (spawningPointTO.spawningPointIndexOnGpu == VALUE_NOT_SET_UINT64) {
-        return nullptr;
+    if (constructorTO.spawningPointId == VALUE_NOT_SET_UINT64) {
+        return Constructor::SpawningPointIndex_None;
     }
-    return &_data->entities.heap.atType<SpawningPoint>(spawningPointTO.spawningPointIndexOnGpu);
+    if (constructorTO.spawningPointIndex != VALUE_NOT_SET_UINT64) {
+        auto const& spawningPointTO = to.spawningPoints[constructorTO.spawningPointIndex];
+        if (spawningPointTO.spawningPointIndexOnGpu != VALUE_NOT_SET_UINT64) {
+            return static_cast<uint32_t>(spawningPointTO.spawningPointIndexOnGpu);
+        }
+    }
+    auto& spawningPoints = _data->entities.spawningPoints;
+    if (currentSpawningPointIndex < spawningPoints.getNumEntries()) {
+        auto currentSpawningPoint = spawningPoints.at(currentSpawningPointIndex);
+        if (currentSpawningPoint != nullptr && currentSpawningPoint->id == constructorTO.spawningPointId) {
+            return currentSpawningPointIndex;
+        }
+    }
+    return Constructor::SpawningPointIndex_Removed;
 }
 
 __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint)
@@ -714,9 +717,9 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->hasBoundConstructor = 0;
 }
 
-__inline__ __device__ Object*
-EntityFactory::createSpawnedSeed(SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
+__inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
 {
+    auto spawningPoint = _data->entities.spawningPoints.at(spawningPointIndex);
     auto creature = createEmptyCreature();
     creature->ancestorId = VALUE_NOT_SET_UINT64;
     creature->generation = 0;
@@ -798,8 +801,7 @@ EntityFactory::createSpawnedSeed(SpawningPoint* spawningPoint, Genome* genome, u
     constructor.separation = spawningPoint->separation;
     constructor.numBranches = 1;
     constructor.numConcatenations = spawningPoint->numConcatenations;
-    constructor.spawningPointId = spawningPoint->id;
-    constructor.spawningPoint = spawningPoint;
+    constructor.spawningPointIndex = spawningPointIndex;
     constructor.geneIndex = 0;
     constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
     constructor.currentOffspring = 0;
@@ -1187,8 +1189,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         constructor.separation = nodeConstructor.separation;
         constructor.numBranches = nodeConstructor.numBranches;
         constructor.numConcatenations = nodeConstructor.numConcatenations;
-        constructor.spawningPointId = VALUE_NOT_SET_UINT64;
-        constructor.spawningPoint = nullptr;
+        constructor.spawningPointIndex = Constructor::SpawningPointIndex_None;
         constructor.geneIndex = nodeConstructor.geneIndex;
         constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;
         constructor.currentOffspring = 0;

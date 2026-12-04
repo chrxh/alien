@@ -20,6 +20,9 @@ __global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap)
 __global__ void cudaCleanupDependentCellData(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupGrids(SimulationData data);
 __global__ void cudaSwapPointerArrays(SimulationData data);
+__global__ void cudaSwapSpawningPointArrays(SimulationData data);
+__global__ void cudaSetNewSpawningPointIndices(Array<SpawningPoint*> newSpawningPoints);
+__global__ void cudaRemapSpawningPointIndices(Array<Object*> cells, Array<SpawningPoint*> oldSpawningPoints);
 __global__ void cudaSwapHeaps(SimulationData data);
 __global__ void cudaCheckIfCleanupIsNecessary(SimulationData data, bool* result);
 

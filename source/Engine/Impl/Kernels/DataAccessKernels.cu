@@ -5,6 +5,8 @@
 
 namespace
 {
+    auto constexpr RemovedSpawningPointId = VALUE_NOT_SET_UINT64 - 1;  // Matches no spawning point, so the seed stays a spawned seed after loading
+
     template <typename T>
     __device__ void copyDataToHeap(T sourceSize, uint8_t* source, T& targetSize, uint64_t& targetIndex, TOs& to)
     {
@@ -315,7 +317,18 @@ namespace
         }
     }
 
-    __device__ void createObjectTO(Object* object, TOs& to, uint8_t* heap)
+    __device__ uint64_t getSpawningPointId(Array<SpawningPoint*> const& spawningPoints, Constructor const& constructor)
+    {
+        if (!constructor.isSpawnedSeed()) {
+            return VALUE_NOT_SET_UINT64;
+        }
+        if (!constructor.hasSpawningPoint() || constructor.spawningPointIndex >= spawningPoints.getNumEntries()) {
+            return RemovedSpawningPointId;
+        }
+        return spawningPoints.at(constructor.spawningPointIndex)->id;
+    }
+
+    __device__ void createObjectTO(Object* object, TOs& to, uint8_t* heap, Array<SpawningPoint*> const& spawningPoints)
     {
         auto objectTOIndex = alienAtomicAdd64(to.numObjects, static_cast<uint64_t>(1));
         if (objectTOIndex >= to.capacities.objects) {
@@ -570,7 +583,7 @@ namespace
                 cellTO.constructor.separation = cell.constructor.separation;
                 cellTO.constructor.numBranches = cell.constructor.numBranches;
                 cellTO.constructor.numConcatenations = cell.constructor.numConcatenations;
-                cellTO.constructor.spawningPointId = cell.constructor.spawningPointId;
+                cellTO.constructor.spawningPointId = getSpawningPointId(spawningPoints, cell.constructor);
                 cellTO.constructor.spawningPointIndex = VALUE_NOT_SET_UINT64;
                 cellTO.constructor.geneIndex = cell.constructor.geneIndex;
                 cellTO.constructor.lastConstructedCellId = cell.constructor.lastConstructedCellId;
@@ -709,7 +722,7 @@ __global__ void cudaGetSelectedObjectDataWithoutConnections(SimulationData data,
             object->tempValue1.as_uint64 = VALUE_NOT_SET_UINT64;
             continue;
         }
-        createObjectTO(object, to, heap);
+        createObjectTO(object, to, heap, data.entities.spawningPoints);
     }
 }
 
@@ -754,7 +767,7 @@ __global__ void cudaGetInspectedObjectDataWithoutConnections(InspectedEntityIds 
             continue;
         }
 
-        createObjectTO(object, to, heapStart);
+        createObjectTO(object, to, heapStart, data.entities.spawningPoints);
     }
 }
 
@@ -985,7 +998,7 @@ __global__ void cudaGetObjectDataWithoutConnections(int2 rectUpperLeft, int2 rec
             continue;
         }
 
-        createObjectTO(object, to, heap);
+        createObjectTO(object, to, heap, data.entities.spawningPoints);
     }
 }
 
@@ -1308,6 +1321,7 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
     if (threadIdx.x == 0 && blockIdx.x == 0) {
         arraySizes->objectArray = *to.numObjects;
         arraySizes->energyArray = *to.numEnergyParticles;
+        arraySizes->spawningPointArray = *to.numSpawningPoints;
         alienAtomicAdd64(
             &arraySizes->heap,
             *to.numObjects * (sizeof(Object) + GpuMemoryAlignmentBytes) + *to.numEnergyParticles * (sizeof(Energy) + GpuMemoryAlignmentBytes)

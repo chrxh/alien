@@ -49,11 +49,7 @@ __global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap)
             }
             if (object->type == ObjectType_Cell) {
                 if (object->typeData.cell.constructorAvailable) {
-                    auto& constructor = object->typeData.cell.constructor;
-                    constructor.offspring = nullptr;
-                    if (constructor.spawningPoint != nullptr) {
-                        constructor.spawningPoint = constructor.spawningPoint->relocatedTo;
-                    }
+                    object->typeData.cell.constructor.offspring = nullptr;
                 }
             }
         }
@@ -114,7 +110,37 @@ __global__ void cudaSwapPointerArrays(SimulationData data)
 {
     data.entities.energies.swapContent(data.tempEntities.energies);
     data.entities.objects.swapContent(data.tempEntities.objects);
+}
+
+__global__ void cudaSwapSpawningPointArrays(SimulationData data)
+{
     data.entities.spawningPoints.swapContent(data.tempEntities.spawningPoints);
+}
+
+__global__ void cudaSetNewSpawningPointIndices(Array<SpawningPoint*> newSpawningPoints)
+{
+    auto const partition = calcSystemThreadPartition(newSpawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        newSpawningPoints.at(index)->newIndex = static_cast<uint32_t>(index);
+    }
+}
+
+__global__ void cudaRemapSpawningPointIndices(Array<Object*> cells, Array<SpawningPoint*> oldSpawningPoints)
+{
+    auto const partition = calcSystemThreadPartition(cells.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& object = cells.at(index);
+        if (object->type != ObjectType_Cell || !object->typeData.cell.constructorAvailable) {
+            continue;
+        }
+        auto& constructor = object->typeData.cell.constructor;
+        if (!constructor.hasSpawningPoint()) {
+            continue;
+        }
+        auto oldSpawningPoint =
+            constructor.spawningPointIndex < oldSpawningPoints.getNumEntries() ? oldSpawningPoints.at(constructor.spawningPointIndex) : nullptr;
+        constructor.spawningPointIndex = oldSpawningPoint != nullptr ? oldSpawningPoint->newIndex : Constructor::SpawningPointIndex_Removed;
+    }
 }
 
 __global__ void cudaSwapHeaps(SimulationData data)
@@ -238,11 +264,9 @@ __global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, 
         auto& spawningPoint = spawningPoints.at(index);
         auto newSpawningPoint = newHeap.getTypedSubArray<SpawningPoint>(1);
         *newSpawningPoint = *spawningPoint;
-        newSpawningPoint->relocatedTo = nullptr;
         for (int i = 0; i < newSpawningPoint->numGenomes; ++i) {
             newSpawningPoint->genomes[i].genome = copyGenomeToHeap(spawningPoint->genomes[i].genome, newHeap);
         }
-        spawningPoint->relocatedTo = newSpawningPoint;
         spawningPoint = newSpawningPoint;
     }
 }

@@ -532,7 +532,7 @@ struct SpawningPointTO
     uint8_t selected;
 
     // Temporary data
-    uint64_t spawningPointIndexOnGpu;
+    uint64_t spawningPointIndexOnGpu;  // Index in Entities::spawningPoints
 };
 
 struct TOs

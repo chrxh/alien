@@ -80,7 +80,7 @@ struct Constructor
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
-    uint64_t spawningPointId;  // VALUE_NOT_SET_UINT64 if not placed by a spawning point
+    uint32_t spawningPointIndex;  // Index in Entities::spawningPoints for seeds placed by a spawning point
 
     // Genome data
     uint16_t geneIndex;
@@ -90,12 +90,15 @@ struct Constructor
     uint16_t currentOffspring;       // Number of creatures already constructed by this constructor
 
     // Temp data
-    Creature* offspring;            // Must be reset if separated construction is finished
-    SpawningPoint* spawningPoint;  // nullptr if the spawning point no longer exists
+    Creature* offspring;  // Must be reset if separated construction is finished
     bool energyNeeded;
     bool readyToConstruct;
 
-    __device__ __inline__ bool isSpawnedSeed() const { return spawningPointId != VALUE_NOT_SET_UINT64; }
+    static auto constexpr SpawningPointIndex_None = 0xffffffffu;
+    static auto constexpr SpawningPointIndex_Removed = 0xfffffffeu;
+
+    __device__ __inline__ bool isSpawnedSeed() const { return spawningPointIndex != SpawningPointIndex_None; }
+    __device__ __inline__ bool hasSpawningPoint() const { return spawningPointIndex < SpawningPointIndex_Removed; }
     __device__ __inline__ bool diesAfterOffspring() const { return isSpawnedSeed() && separation; }
     __device__ __inline__ bool isBoundToSpawningPoint() const { return isSpawnedSeed() && !separation; }
 };
@@ -806,7 +809,7 @@ struct SpawningPoint
     uint64_t uptakeCellId;
     uint32_t uptakeLineageId;
     int hasBoundConstructor;
-    SpawningPoint* relocatedTo;  // Set by the garbage collector for the constructors referencing it
+    uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
 
     __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && pendingGenomeIndex < numGenomes; }
 };

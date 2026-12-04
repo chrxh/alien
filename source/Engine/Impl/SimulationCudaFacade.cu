@@ -61,7 +61,7 @@
 namespace
 {
     auto constexpr EvolutionStatisticsUpdateInterval = 10;
-    ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000};
+    ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000, 100};
     ArraySizesForTOs const PreviewCapacityTO{1000, 1000, 1000, 10000, 10000, 10000, 10000000};
 }
 
@@ -104,7 +104,7 @@ _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimul
     SimulationKernelsService::get().init();
 
     // Default array sizes for empty simulation (will be resized later if not sufficient)
-    _cudaSimulationData->resizeObjectsAndTempObjects({100000, 100000, 10000000});
+    _cudaSimulationData->resizeObjectsAndTempObjects({100000, 100000, 10000000, 1000});
     _cudaPreviewData->resizeObjectsAndTempObjects(PreviewCapacityGpu);
 
     auto memory = CudaMemoryManager::getInstance().getSizeOfAcquiredMemory();
@@ -253,22 +253,8 @@ TOs _SimulationCudaFacade::getOverlayData(int2 const& rectUpperLeft, int2 const&
     return to;
 }
 
-namespace
-{
-    void logDroppedSpawningPoints(uint64_t numSpawningPoints)
-    {
-        if (numSpawningPoints > MAX_SPAWNING_POINTS) {
-            log(Priority::Important,
-                std::to_string(numSpawningPoints - MAX_SPAWNING_POINTS) + " spawning points are dropped because at most " + std::to_string(MAX_SPAWNING_POINTS)
-                    + " are supported");
-        }
-    }
-}
-
 void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 {
-    logDroppedSpawningPoints(_cudaSimulationData->entities.spawningPoints.getNumEntries_host() + *to.numSpawningPoints);
-
     auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
     copyDataTOtoGpu(cudaTO, to);
 
@@ -283,8 +269,6 @@ void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 
 void _SimulationCudaFacade::setSimulationData(TOs const& to)
 {
-    logDroppedSpawningPoints(*to.numSpawningPoints);
-
     auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
     copyDataTOtoGpu(cudaTO, to);
 
