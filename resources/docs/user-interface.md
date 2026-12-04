@@ -105,7 +105,7 @@ Designs and edits genomes, the blueprints of creatures. It shows the genome on t
 
 ### Inspection windows
 
-In edit mode, select objects and press **Alt+N** to open an inspection window for each of them. At most 20 inspection windows can be open at the same time. If objects and energy particles are selected together, only the objects get a window. Each window shows all properties: position, velocity, energy, connections, the cell type with its settings and the neural network. Most of them can be edited, but the object id, the connections and almost all creature values, such as the generation, are only displayed. **Alt+P** shows the creature of a selected cell and **Alt+F** opens the genome of that creature in the genome editor. **Esc** closes all inspection windows.
+In edit mode, select objects and press **Alt+N** to open an inspection window for each of them. At most 20 inspection windows can be open at the same time. If objects and energy particles are selected together, only the objects get a window. Each window shows all properties: position, velocity, energy, connections, the cell type with its settings and the neural network. Most of them can be edited, but the object id, the connections and almost all creature values, such as the generation, are only displayed. **Alt+P** shows the creature of a selected cell and **Alt+F** opens the genome of that creature in the genome editor. **Alt+N** leaves out spawning points. **Alt+S** opens a window for each selected spawning point. **Esc** closes all inspection windows.
 
 ### Browser
 

@@ -39,7 +39,8 @@ void InspectionController::onCloseAllInspectorWindows()
 
 bool InspectionController::isObjectInspectionPossible() const
 {
-    return !EditorModel::get().isSelectionEmpty();
+    auto const& selection = EditorModel::get().getSelectionShallowData();
+    return selection.numObjects > 0 || selection.numEnergyParticles > 0;
 }
 
 bool InspectionController::isGenomeInspectionPossible() const
@@ -60,6 +61,7 @@ bool InspectionController::isSpawningPointInspectionPossible() const
 void InspectionController::onInspectSelectedObjects()
 {
     ContentDesc selectedData = _SimulationFacade::get()->getSelectedSimulationData(false);
+    selectedData._spawningPoints.clear();
     if (!inspectObjects(DescEditService::get().getObjects(selectedData), false)) {
         std::string message = "Too many objects are selected for inspection. A maximum of ";
         message += std::to_string(Const::MaxInspectedObjects);
