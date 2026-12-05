@@ -14,9 +14,12 @@ public:
     __inline__ __device__ static Gene* getCurrentGene(Constructor const& constructor, Genome const& genome);
     template <typename ConstructorType>
     __inline__ __device__ static bool hasInfiniteConcatenations(ConstructorType const& constructor);
+    template <typename ConstructorType>
+    __inline__ __device__ static uint64_t calcNumConcatenationsToSupply(ConstructorType const& constructor);
     __inline__ __device__ static void
     getConstructorIndices(uint16_t& currentNodeIndex, uint32_t& currentConcatenation, uint8_t& currentBranch, Object* constructorCell, Genome const& genome);
     __inline__ __device__ static Object* getLastConstructedCell(Object* constructorCell);
+    __inline__ __device__ static bool hasLostConstruction(Object* constructorCell);
     __inline__ __device__ static void confirmOffspring(Object* constructorCell);
 };
 
@@ -62,8 +65,7 @@ __inline__ __device__ uint64_t ConstructorHelper::calcNumCellsToSupply(Construct
     uint64_t numCells =
         constructor.provideEnergy == ProvideEnergyGenome_TransitiveCells ? reachedGene.transitiveNumCells : static_cast<uint32_t>(reachedGene.numNodes);
     uint64_t numBranches = constructor.separation ? 1 : constructor.numBranches;
-    uint64_t numConcatenations = hasInfiniteConcatenations(constructor) ? 1 : max(1, constructor.numConcatenations);
-    return min(numCells * numBranches * numConcatenations, MaxNumCellsToSupply);
+    return min(numCells * numBranches * calcNumConcatenationsToSupply(constructor), MaxNumCellsToSupply);
 }
 
 __inline__ __device__ Gene* ConstructorHelper::getCurrentGene(Constructor const& constructor, Genome const& genome)
@@ -76,6 +78,12 @@ template <typename ConstructorType>
 __inline__ __device__ bool ConstructorHelper::hasInfiniteConcatenations(ConstructorType const& constructor)
 {
     return constructor.numConcatenations == 0x7fffffff;
+}
+
+template <typename ConstructorType>
+__inline__ __device__ uint64_t ConstructorHelper::calcNumConcatenationsToSupply(ConstructorType const& constructor)
+{
+    return hasInfiniteConcatenations(constructor) ? 1 : max(1, constructor.numConcatenations);
 }
 
 __inline__ __device__ void ConstructorHelper::getConstructorIndices(
@@ -121,6 +129,11 @@ __inline__ __device__ Object* ConstructorHelper::getLastConstructedCell(Object* 
         }
     }
     return nullptr;
+}
+
+__inline__ __device__ bool ConstructorHelper::hasLostConstruction(Object* constructorCell)
+{
+    return constructorCell->typeData.cell.constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64 && getLastConstructedCell(constructorCell) == nullptr;
 }
 
 __inline__ __device__ void ConstructorHelper::confirmOffspring(Object* constructorCell)

@@ -5,6 +5,21 @@
 
 namespace
 {
+    auto constexpr RemovedSpawningPointId = VALUE_NOT_SET_UINT64 - 1;  // Matches no spawning point, so the seed stays a spawned seed after loading
+
+    template <typename T>
+    __device__ T* allocateAlignedOnHeap(uint64_t numElements, uint64_t& targetIndex, TOs& to)
+    {
+        auto size = sizeof(T) * numElements + alignof(T);  // Multiple of alignof(T), so the alignment of the following heap data is kept
+        auto index = alienAtomicAdd64(to.heapSize, static_cast<uint64_t>(size));
+        if (index + size > to.capacities.heap) {
+            printf("Insufficient heap memory for transfer objects.\n");
+            ABORT();
+        }
+        targetIndex = (index + alignof(T) - 1) / alignof(T) * alignof(T);
+        return reinterpret_cast<T*>(&to.heap[targetIndex]);
+    }
+
     template <typename T>
     __device__ void copyDataToHeap(T sourceSize, uint8_t* source, T& targetSize, uint64_t& targetIndex, TOs& to)
     {
@@ -315,7 +330,18 @@ namespace
         }
     }
 
-    __device__ void createObjectTO(Object* object, TOs& to, uint8_t* heap)
+    __device__ uint64_t getSpawningPointId(Array<SpawningPoint*> const& spawningPoints, Constructor const& constructor)
+    {
+        if (!constructor.isSpawnedSeed()) {
+            return VALUE_NOT_SET_UINT64;
+        }
+        if (!constructor.hasSpawningPoint() || constructor.spawningPointIndex >= spawningPoints.getNumEntries()) {
+            return RemovedSpawningPointId;
+        }
+        return spawningPoints.at(constructor.spawningPointIndex)->id;
+    }
+
+    __device__ void createObjectTO(Object* object, TOs& to, uint8_t* heap, Array<SpawningPoint*> const& spawningPoints)
     {
         auto objectTOIndex = alienAtomicAdd64(to.numObjects, static_cast<uint64_t>(1));
         if (objectTOIndex >= to.capacities.objects) {
@@ -570,6 +596,8 @@ namespace
                 cellTO.constructor.separation = cell.constructor.separation;
                 cellTO.constructor.numBranches = cell.constructor.numBranches;
                 cellTO.constructor.numConcatenations = cell.constructor.numConcatenations;
+                cellTO.constructor.spawningPointId = getSpawningPointId(spawningPoints, cell.constructor);
+                cellTO.constructor.spawningPointIndex = VALUE_NOT_SET_UINT64;
                 cellTO.constructor.geneIndex = cell.constructor.geneIndex;
                 cellTO.constructor.lastConstructedCellId = cell.constructor.lastConstructedCellId;
                 cellTO.constructor.currentOffspring = cell.constructor.currentOffspring;
@@ -594,6 +622,53 @@ namespace
         particleTO.color = particle->color;
     }
 
+    __device__ void createSpawningPointTO(SpawningPoint* spawningPoint, TOs& to)
+    {
+        auto spawningPointTOIndex = alienAtomicAdd64(to.numSpawningPoints, uint64_t(1));
+        if (spawningPointTOIndex >= to.capacities.spawningPoints) {
+            printf("Insufficient spawning point memory for transfer objects.\n");
+            ABORT();
+        }
+
+        auto& spawningPointTO = to.spawningPoints[spawningPointTOIndex];
+        spawningPointTO.id = spawningPoint->id;
+        spawningPointTO.pos = spawningPoint->pos;
+        spawningPointTO.mode = spawningPoint->mode;
+        spawningPointTO.separation = spawningPoint->separation;
+        spawningPointTO.interval = spawningPoint->interval;
+        spawningPointTO.numConcatenations = spawningPoint->numConcatenations;
+        spawningPointTO.autoTriggerInterval = spawningPoint->autoTriggerInterval;
+        spawningPointTO.restrictToColors = spawningPoint->restrictToColors;
+        spawningPointTO.maxNumGenomes = spawningPoint->maxNumGenomes;
+        spawningPointTO.numGenomes = spawningPoint->numGenomes;
+        spawningPointTO.genomesDataIndex = 0;
+        if (spawningPoint->numGenomes > 0) {
+            auto genomeEntryTOs = allocateAlignedOnHeap<SpawningPointGenomeTO>(spawningPoint->numGenomes, spawningPointTO.genomesDataIndex, to);
+            for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
+                auto const& entry = spawningPoint->genomes[i];
+                entry.genome->genomeIndex = VALUE_NOT_SET_UINT64;
+                genomeEntryTOs[i] = SpawningPointGenomeTO{createGenomeTO(entry.genome, to), entry.lineageId};
+            }
+        }
+        spawningPointTO.color = spawningPoint->color;
+        spawningPointTO.radius = spawningPoint->radius;
+        spawningPointTO.timestepsSinceSpawn = spawningPoint->timestepsSinceSpawn;
+        spawningPointTO.spawningPointIndexOnGpu = VALUE_NOT_SET_UINT64;
+        spawningPointTO.selected = spawningPoint->selected;
+    }
+
+    __device__ bool isInspected(InspectedEntityIds const& ids, uint64_t id)
+    {
+        for (int i = 0; i < Const::MaxInspectedObjects; ++i) {
+            if (ids.values[i] == Const::MaxInspectedObjects_Break) {
+                break;
+            }
+            if (ids.values[i] == id) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 /************************************************************************/
@@ -663,7 +738,7 @@ __global__ void cudaGetSelectedObjectDataWithoutConnections(SimulationData data,
             object->tempValue1.as_uint64 = VALUE_NOT_SET_UINT64;
             continue;
         }
-        createObjectTO(object, to, heap);
+        createObjectTO(object, to, heap, data.entities.spawningPoints);
     }
 }
 
@@ -708,7 +783,7 @@ __global__ void cudaGetInspectedObjectDataWithoutConnections(InspectedEntityIds 
             continue;
         }
 
-        createObjectTO(object, to, heapStart);
+        createObjectTO(object, to, heapStart, data.entities.spawningPoints);
     }
 }
 
@@ -939,7 +1014,7 @@ __global__ void cudaGetObjectDataWithoutConnections(int2 rectUpperLeft, int2 rec
             continue;
         }
 
-        createObjectTO(object, to, heap);
+        createObjectTO(object, to, heap, data.entities.spawningPoints);
     }
 }
 
@@ -970,6 +1045,44 @@ __global__ void cudaGetParticleData(int2 rectUpperLeft, int2 rectLowerRight, Sim
         }
 
         createEnergyTO(particle, access);
+    }
+}
+
+__global__ void cudaGetSpawningPointData(int2 rectUpperLeft, int2 rectLowerRight, SimulationData data, TOs to)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        auto pos = spawningPoint->pos;
+        data.world.correctPosition(pos);
+        if (!isContainedInRect(rectUpperLeft, rectLowerRight, pos)) {
+            continue;
+        }
+        createSpawningPointTO(spawningPoint, to);
+    }
+}
+
+__global__ void cudaGetSelectedSpawningPointData(SimulationData data, TOs to)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (spawningPoint->selected == 0) {
+            continue;
+        }
+        createSpawningPointTO(spawningPoint, to);
+    }
+}
+
+__global__ void cudaGetInspectedSpawningPointData(InspectedEntityIds ids, SimulationData data, TOs to)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (!isInspected(ids, spawningPoint->id)) {
+            continue;
+        }
+        createSpawningPointTO(spawningPoint, to);
     }
 }
 
@@ -1031,6 +1144,23 @@ __global__ void cudaSetCellAndParticleDataFromTO(SimulationData data, TOs to, Ob
     }
 }
 
+__global__ void cudaSetSpawningPointDataFromTO(SimulationData data, TOs to, bool selectNewData)
+{
+    EntityFactory factory;
+    factory.init(&data);
+
+    auto& spawningPoints = data.entities.spawningPoints;
+    for (int index = 0; index < *to.numSpawningPoints; ++index) {
+        if (spawningPoints.getNumEntries() >= spawningPoints.getCapacity()) {
+            break;
+        }
+        auto spawningPoint = factory.createSpawningPointFromTO(to, index);
+        if (selectNewData) {
+            spawningPoint->selected = 1;
+        }
+    }
+}
+
 __global__ void cudaAdaptNumberGenerator(CudaNumberGenerator numberGen, TOs to)
 {
     Ids maxIds;
@@ -1066,6 +1196,18 @@ __global__ void cudaAdaptNumberGenerator(CudaNumberGenerator numberGen, TOs to)
             maxIds.entityId = max(maxIds.entityId, genome.id);
         }
     }
+    {
+        auto const partition = calcSystemThreadPartition(*to.numSpawningPoints);
+
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            auto const& spawningPoint = to.spawningPoints[index];
+            maxIds.entityId = max(maxIds.entityId, spawningPoint.id);
+            auto genomeEntryTOs = reinterpret_cast<SpawningPointGenomeTO const*>(to.heap + spawningPoint.genomesDataIndex);
+            for (int i = 0; i < toInt(spawningPoint.numGenomes); ++i) {
+                maxIds.lineageId = max(maxIds.lineageId, genomeEntryTOs[i].lineageId);
+            }
+        }
+    }
     numberGen.adaptMaxIds(maxIds);
 }
 
@@ -1073,6 +1215,7 @@ __global__ void cudaClearDataTO(TOs to)
 {
     *to.numObjects = 0;
     *to.numEnergyParticles = 0;
+    *to.numSpawningPoints = 0;
     *to.numCreatures = 0;
     *to.numGenomes = 0;
     *to.numGenes = 0;
@@ -1089,6 +1232,7 @@ __global__ void cudaClearData(SimulationData data)
 {
     data.entities.objects.reset();
     data.entities.energies.reset();
+    data.entities.spawningPoints.reset();
     data.entities.heap.reset();
 }
 
@@ -1155,6 +1299,39 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
     alienAtomicAdd64(&arraySizes->genes, numGenes);
     alienAtomicAdd64(&arraySizes->nodes, numNodes);
     alienAtomicAdd64(&arraySizes->heap, heapBytes);
+
+    auto const& spawningPoints = data.entities.spawningPoints;
+    if (threadIdx.x == 0 && blockIdx.x == 0) {
+        arraySizes->spawningPoints = spawningPoints.getNumEntries();
+    }
+    uint64_t numSpawningPointGenomes = 0;
+    uint64_t numSpawningPointGenes = 0;
+    uint64_t numSpawningPointNodes = 0;
+    uint64_t spawningPointHeapBytes = 0;
+    auto const spawningPointPartition = calcSystemThreadPartition(spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = spawningPoints.at(index);
+        spawningPointHeapBytes += sizeof(SpawningPointGenomeTO) * spawningPoint->numGenomes + GpuMemoryAlignmentBytes;
+        for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
+            auto const& genome = spawningPoint->genomes[i].genome;
+            ++numSpawningPointGenomes;
+            numSpawningPointGenes += genome->numGenes;
+            for (int j = 0; j < genome->numGenes; ++j) {
+                auto const& gene = genome->genes[j];
+                numSpawningPointNodes += gene.numNodes;
+                for (int k = 0; k < gene.numNodes; ++k) {
+                    auto const& node = gene.nodes[k];
+                    if (node.cellType == CellType_Memory) {
+                        spawningPointHeapBytes += sizeof(SignalEntryGenome) * node.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                    }
+                }
+            }
+        }
+    }
+    alienAtomicAdd64(&arraySizes->genomes, numSpawningPointGenomes);
+    alienAtomicAdd64(&arraySizes->genes, numSpawningPointGenes);
+    alienAtomicAdd64(&arraySizes->nodes, numSpawningPointNodes);
+    alienAtomicAdd64(&arraySizes->heap, spawningPointHeapBytes);
 }
 
 __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntities* arraySizes)
@@ -1162,11 +1339,13 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
     if (threadIdx.x == 0 && blockIdx.x == 0) {
         arraySizes->objectArray = *to.numObjects;
         arraySizes->energyArray = *to.numEnergyParticles;
+        arraySizes->spawningPointArray = *to.numSpawningPoints;
         alienAtomicAdd64(
             &arraySizes->heap,
             *to.numObjects * (sizeof(Object) + GpuMemoryAlignmentBytes) + *to.numEnergyParticles * (sizeof(Energy) + GpuMemoryAlignmentBytes)
                 + *to.numCreatures * (sizeof(Creature) + GpuMemoryAlignmentBytes) + *to.numGenomes * (sizeof(Genome) + GpuMemoryAlignmentBytes)
-                + *to.numGenes * (sizeof(Gene) + GpuMemoryAlignmentBytes) + *to.numNodes * (sizeof(Node) + GpuMemoryAlignmentBytes));
+                + *to.numGenes * (sizeof(Gene) + GpuMemoryAlignmentBytes) + *to.numNodes * (sizeof(Node) + GpuMemoryAlignmentBytes)
+                + *to.numSpawningPoints * (sizeof(SpawningPoint) + GpuMemoryAlignmentBytes));
     }
 
     {
@@ -1193,6 +1372,15 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
             if (nodeTO.cellType == CellType_Memory) {
                 heapBytes += sizeof(SignalEntryGenome) * nodeTO.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
             }
+        }
+        alienAtomicAdd64(&arraySizes->heap, heapBytes);
+    }
+
+    {
+        auto partition = calcSystemThreadPartition(*to.numSpawningPoints);
+        uint64_t heapBytes = 0;
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            heapBytes += sizeof(SpawningPointGenome) * to.spawningPoints[index].numGenomes + GpuMemoryAlignmentBytes;
         }
         alienAtomicAdd64(&arraySizes->heap, heapBytes);
     }

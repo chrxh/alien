@@ -1,5 +1,6 @@
 #include "InspectionController.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -17,11 +18,13 @@
 #include "GenomeEditorWindow.h"
 #include "InspectionWindow.h"
 #include "OverlayController.h"
+#include "StyleService.h"
 #include "Viewport.h"
 
 namespace
 {
     auto constexpr MaxInspectedGenomes = 20;
+    auto constexpr WindowCascadeOffset = 40.0f;
 }
 
 bool InspectionController::areInspectionWindowsActive() const
@@ -36,7 +39,8 @@ void InspectionController::onCloseAllInspectorWindows()
 
 bool InspectionController::isObjectInspectionPossible() const
 {
-    return !EditorModel::get().isSelectionEmpty();
+    auto const& selection = EditorModel::get().getSelectionShallowData();
+    return selection.numObjects > 0 || selection.numEnergyParticles > 0;
 }
 
 bool InspectionController::isGenomeInspectionPossible() const
@@ -49,9 +53,15 @@ bool InspectionController::isCreatureInspectionPossible() const
     return EditorModel::get().getSelectionShallowData().numCreatures > 0;
 }
 
+bool InspectionController::isSpawningPointInspectionPossible() const
+{
+    return EditorModel::get().getSelectionShallowData().numSpawningPoints > 0;
+}
+
 void InspectionController::onInspectSelectedObjects()
 {
     ContentDesc selectedData = _SimulationFacade::get()->getSelectedSimulationData(false);
+    selectedData._spawningPoints.clear();
     if (!inspectObjects(DescEditService::get().getObjects(selectedData), false)) {
         std::string message = "Too many objects are selected for inspection. A maximum of ";
         message += std::to_string(Const::MaxInspectedObjects);
@@ -159,7 +169,7 @@ void InspectionController::onInspectSelectedCreatures()
         }
     }
 
-    std::vector<ExtendedObjectOrEnergyDesc> headCells;
+    std::vector<EntityDesc> headCells;
     for (auto const& [creatureId, headCell] : headCellByCreatureId) {
         headCells.emplace_back(headCell);
     }
@@ -168,6 +178,18 @@ void InspectionController::onInspectSelectedCreatures()
         std::string message = "Too many creatures are selected for inspection. A maximum of ";
         message += std::to_string(Const::MaxInspectedObjects);
         message += " creatures are allowed.";
+        showMessage("Inspection not possible", message);
+    }
+}
+
+void InspectionController::onInspectSelectedSpawningPoints()
+{
+    ContentDesc selectedData = _SimulationFacade::get()->getSelectedSimulationData(false);
+    std::vector<EntityDesc> spawningPoints(selectedData._spawningPoints.begin(), selectedData._spawningPoints.end());
+    if (!inspectObjects(spawningPoints, false)) {
+        std::string message = "Too many spawning points are selected for inspection. A maximum of ";
+        message += std::to_string(Const::MaxInspectedObjects);
+        message += " spawning points are allowed.";
         showMessage("Inspection not possible", message);
     }
 }
@@ -185,7 +207,7 @@ void InspectionController::process()
 
     // Inspector windows closed?
     std::vector<InspectionWindow> inspectorWindows;
-    std::vector<ExtendedObjectOrEnergyDesc> inspectedEntities;
+    std::vector<EntityDesc> inspectedEntities;
     for (auto const& inspectorWindow : _inspectorWindows) {
         if (!inspectorWindow->isClosed()) {
             inspectorWindows.emplace_back(inspectorWindow);
@@ -222,14 +244,14 @@ void InspectionController::process()
     _inspectorWindows = inspectorWindows;
 }
 
-bool InspectionController::inspectObjects(std::vector<ExtendedObjectOrEnergyDesc> const& entities, bool creatureMode)
+bool InspectionController::inspectObjects(std::vector<EntityDesc> const& entities, bool creatureMode)
 {
     if (entities.empty()) {
         return true;
     }
 
     // Filter entities if cells are selected
-    std::vector<ExtendedObjectOrEnergyDesc> filteredEntities;
+    std::vector<EntityDesc> filteredEntities;
     auto areCellsSelected = false;
     for (auto const& cellOrParticle : entities) {
         if (std::holds_alternative<ExtendedObjectDesc>(cellOrParticle)) {
@@ -239,7 +261,7 @@ bool InspectionController::inspectObjects(std::vector<ExtendedObjectOrEnergyDesc
     }
     if (areCellsSelected) {
         for (auto const& cellOrParticle : entities) {
-            if (std::holds_alternative<ExtendedObjectDesc>(cellOrParticle)) {
+            if (!std::holds_alternative<EnergyDesc>(cellOrParticle)) {
                 filteredEntities.emplace_back(cellOrParticle);
             }
         }
@@ -258,7 +280,7 @@ bool InspectionController::inspectObjects(std::vector<ExtendedObjectOrEnergyDesc
         inspectedIds.insert(DescEditService::get().getId(entity));
     }
 
-    std::vector<ExtendedObjectOrEnergyDesc> newEntities;
+    std::vector<EntityDesc> newEntities;
     for (auto const& entity : filteredEntities) {
         if (origInspectedIds.find(DescEditService::get().getId(entity)) == origInspectedIds.end()) {
             newEntities.emplace_back(entity);
@@ -289,6 +311,11 @@ bool InspectionController::inspectObjects(std::vector<ExtendedObjectOrEnergyDesc
     auto factorX = maxDistanceFromCenter == 0 ? 1.0f : viewSize.x / maxDistanceFromCenter / 3.8f;
     auto factorY = maxDistanceFromCenter == 0 ? 1.0f : viewSize.y / maxDistanceFromCenter / 3.4f;
 
+    std::vector<RealVector2D> windowPositions;
+    for (auto const& inspectorWindow : _inspectorWindows) {
+        windowPositions.emplace_back(inspectorWindow->getInitialPos());
+    }
+    auto cascadeOffset = scale(WindowCascadeOffset);
     for (auto const& entity : newEntities) {
         auto id = DescEditService::get().getId(entity);
         EditorModel::get().addInspectedEntity(entity);
@@ -297,7 +324,12 @@ bool InspectionController::inspectObjects(std::vector<ExtendedObjectOrEnergyDesc
         auto windowPosY = (entityPos.y - center.y) * factorY + center.y;
         windowPosX = std::min(std::max(windowPosX, 0.0f), toFloat(viewSize.x) - 300.0f) + 40.0f;
         windowPosY = std::min(std::max(windowPosY, 0.0f), toFloat(viewSize.y) - 500.0f) + 40.0f;
-        _inspectorWindows.emplace_back(std::make_shared<_InspectionWindow>(id, RealVector2D{windowPosX, windowPosY}, creatureMode));
+        auto windowPos = RealVector2D{windowPosX, windowPosY};
+        while (std::ranges::any_of(windowPositions, [&](auto const& pos) { return Math::length(pos - windowPos) < cascadeOffset / 2; })) {
+            windowPos += RealVector2D{cascadeOffset, cascadeOffset};
+        }
+        windowPositions.emplace_back(windowPos);
+        _inspectorWindows.emplace_back(std::make_shared<_InspectionWindow>(id, windowPos, creatureMode));
     }
     return true;
 }

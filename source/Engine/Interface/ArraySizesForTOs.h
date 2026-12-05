@@ -11,6 +11,7 @@ struct ArraySizesForTOs
     uint64_t objects = 0;
     uint64_t energyParticles = 0;
     uint64_t heap = 0;
+    uint64_t spawningPoints = 0;
 
     bool operator==(ArraySizesForTOs const& other) const = default;
 };

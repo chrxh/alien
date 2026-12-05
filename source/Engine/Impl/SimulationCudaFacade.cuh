@@ -89,6 +89,7 @@ public:
     ArraySizesForTOs estimateCapacityNeededForTO() const;
 
     void updateStatistics();
+    void takeUpGenomesBySpawningPointsIfDue();
     StatisticsHistory const& getStatisticsHistory() const;
     void setStatisticsHistory(StatisticsHistoryData const& data);
     StatisticsEntry getStatisticsEntry();

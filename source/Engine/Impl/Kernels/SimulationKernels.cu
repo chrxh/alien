@@ -14,6 +14,7 @@
 #include "ReconnectorProcessor.cuh"
 #include "SensorProcessor.cuh"
 #include "SimulationKernels.cuh"
+#include "SpawningPointProcessor.cuh"
 #include "VoidProcessor.cuh"
 
 __global__ void cudaNextTimestep_prepare(SimulationData data)
@@ -115,6 +116,16 @@ __global__ void cudaNextTimestep_energyFlow(SimulationData data)
 {
     CellProcessor::performEnergyFlow(data);
     EnergyProcessor::provideExternalEnergyForSources(data);
+}
+
+__global__ void cudaNextTimestep_spawningPoints(SimulationData data)
+{
+    SpawningPointProcessor::countTimestepsSinceSpawn(data);
+}
+
+__global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data)
+{
+    SpawningPointProcessor::createMissingSeeds(data);
 }
 
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)
@@ -354,4 +365,14 @@ __global__ void cudaApplyClusterData(SimulationData data)
 __global__ void cudaResetDensity(SimulationData data)
 {
     ObjectProcessor::resetDensity(data);
+}
+
+__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data, SimulationStatistics statistics)
+{
+    SpawningPointProcessor::selectGenomesForUptake(data, statistics);
+}
+
+__global__ void cudaTakeUpGenomesBySpawningPoints(SimulationData data)
+{
+    SpawningPointProcessor::takeUpGenomes(data);
 }

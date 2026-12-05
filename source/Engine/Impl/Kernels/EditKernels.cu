@@ -60,6 +60,20 @@ __global__ void cudaChangeParticle(SimulationData data, TOs changeTO)
     }
 }
 
+__global__ void cudaChangeSpawningPoint(SimulationData data, TOs changeTO)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        auto const& spawningPointTO = changeTO.spawningPoints[0];
+        if (spawningPoint->id == spawningPointTO.id) {
+            EntityFactory entityFactory;
+            entityFactory.init(&data);
+            entityFactory.changeSpawningPointFromTO(changeTO, spawningPointTO, spawningPoint);
+        }
+    }
+}
+
 __global__ void cudaCreateGenomeFromTO(SimulationData data, TOs to, Genome** newGenome)
 {
     EntityFactory factory;
@@ -112,6 +126,16 @@ __global__ void cudaRemoveSelectedEntities(SimulationData data, bool includeClus
             auto& particle = data.entities.energies.at(index);
             if (particle->selected == 1) {
                 particle = nullptr;
+            }
+        }
+    }
+    {
+        auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            auto& spawningPoint = data.entities.spawningPoints.at(index);
+            if (spawningPoint->selected == 1) {
+                spawningPoint = nullptr;
             }
         }
     }
@@ -256,6 +280,14 @@ __global__ void cudaAccumulateSelectionAngles(SimulationData data, float4* angle
             accumulateAngles(particle->pos, data.world.getSize(), angleSums);
         }
     }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (0 != spawningPoint->selected) {
+            accumulateAngles(spawningPoint->pos, data.world.getSize(), angleSums);
+        }
+    }
 }
 
 __global__ void cudaInitSelectionAnchorKeys(SimulationData data, float2 refPos)
@@ -355,9 +387,14 @@ __global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, in
 
 namespace
 {
+    __inline__ __device__ float2 getFlattenedPos(float2 const& pos, float2 const& refPos, WorldGeometry const& world)
+    {
+        return pos + world.getCorrectionIncrement(refPos, pos);
+    }
+
     __inline__ __device__ float2 getFlattenedPos(Energy* particle, float2 const& refPos, WorldGeometry const& world)
     {
-        return particle->pos + world.getCorrectionIncrement(refPos, particle->pos);
+        return getFlattenedPos(particle->pos, refPos, world);
     }
 }
 
@@ -378,6 +415,17 @@ __global__ void cudaCalcFlattenedSelectionCenter(SimulationData data, float2 ref
         auto const& particle = data.entities.energies.at(index);
         if (0 != particle->selected) {
             auto pos = getFlattenedPos(particle, refPos, data.world);
+            atomicAdd(&center->x, pos.x);
+            atomicAdd(&center->y, pos.y);
+            atomicAdd(numEntities, 1);
+        }
+    }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (0 != spawningPoint->selected) {
+            auto pos = getFlattenedPos(spawningPoint->pos, refPos, data.world);
             atomicAdd(&center->x, pos.x);
             atomicAdd(&center->y, pos.y);
             atomicAdd(numEntities, 1);
@@ -414,6 +462,19 @@ __global__ void cudaRotateSelection(SimulationData data, float2 refPos, float2 c
                 auto relPos = getFlattenedPos(particle, refPos, data.world) - center;
                 particle->pos = Math::applyMatrix(relPos, rotationMatrix) + center;
                 data.world.correctPosition(particle->pos);
+            }
+        }
+    }
+
+    {
+        auto const partition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            auto const& spawningPoint = data.entities.spawningPoints.at(index);
+            if (spawningPoint->selected != 0) {
+                auto relPos = getFlattenedPos(spawningPoint->pos, refPos, data.world) - center;
+                spawningPoint->pos = Math::applyMatrix(relPos, rotationMatrix) + center;
+                data.world.correctPosition(spawningPoint->pos);
             }
         }
     }
@@ -477,6 +538,15 @@ __global__ void cudaIncrementPosForSelection(SimulationData data, float2 posDelt
         if (0 != particle->selected) {
             particle->pos = particle->pos + posDelta;
             data.world.correctPosition(particle->pos);
+        }
+    }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (0 != spawningPoint->selected) {
+            spawningPoint->pos = spawningPoint->pos + posDelta;
+            data.world.correctPosition(spawningPoint->pos);
         }
     }
 }
@@ -720,6 +790,14 @@ __global__ void cudaGetSelectionShallowData_step2(SimulationData data, float2 re
         auto const& particle = data.entities.energies.at(index);
         if (0 != particle->selected) {
             result.collectParticle(particle, getFlattenedPos(particle, refPos, data.world));
+        }
+    }
+
+    auto const spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+    for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
+        if (0 != spawningPoint->selected) {
+            result.collectSpawningPoint(getFlattenedPos(spawningPoint->pos, refPos, data.world));
         }
     }
 }

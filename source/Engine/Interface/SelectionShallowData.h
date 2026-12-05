@@ -6,6 +6,7 @@ struct SelectionShallowData
     int numCreatures = 0;
     int numClusterCells = 0;
     int numEnergyParticles = 0;
+    int numSpawningPoints = 0;
 
     float centerPosX = 0;
     float centerPosY = 0;
@@ -29,7 +30,7 @@ struct SelectionShallowData
     bool compareSizes(SelectionShallowData const& other) const
     {
         return numObjects == other.numObjects && numCreatures == other.numCreatures && numClusterCells == other.numClusterCells
-            && numEnergyParticles == other.numEnergyParticles;
+            && numEnergyParticles == other.numEnergyParticles && numSpawningPoints == other.numSpawningPoints;
     }
 
     bool operator==(SelectionShallowData const& other) const = default;

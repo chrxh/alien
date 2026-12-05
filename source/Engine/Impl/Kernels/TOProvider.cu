@@ -36,6 +36,7 @@ TOs _TOProvider::provideDataTO(ArraySizesForTOs const& requiredCapacity)
             checkAndExtendCapacity(_to->genes, *_to->numGenes, _to->capacities.genes, requiredCapacity.genes);
             checkAndExtendCapacity(_to->nodes, *_to->numNodes, _to->capacities.nodes, requiredCapacity.nodes);
             checkAndExtendCapacity(_to->heap, *_to->heapSize, _to->capacities.heap, requiredCapacity.heap);
+            checkAndExtendCapacity(_to->spawningPoints, *_to->numSpawningPoints, _to->capacities.spawningPoints, requiredCapacity.spawningPoints);
         } else {
             _to = provideNewUnmanagedDataTO(requiredCapacity);
         }
@@ -54,6 +55,7 @@ TOs _TOProvider::provideNewUnmanagedDataTO(ArraySizesForTOs const& requiredCapac
 
         result.numObjects = new uint64_t;
         result.numEnergyParticles = new uint64_t;
+        result.numSpawningPoints = new uint64_t;
         result.numCreatures = new uint64_t;
         result.numGenomes = new uint64_t;
         result.numGenes = new uint64_t;
@@ -62,6 +64,7 @@ TOs _TOProvider::provideNewUnmanagedDataTO(ArraySizesForTOs const& requiredCapac
 
         *result.numObjects = 0;
         *result.numEnergyParticles = 0;
+        *result.numSpawningPoints = 0;
         *result.numCreatures = 0;
         *result.numGenomes = 0;
         *result.numGenes = 0;
@@ -70,6 +73,7 @@ TOs _TOProvider::provideNewUnmanagedDataTO(ArraySizesForTOs const& requiredCapac
 
         result.objects = new ObjectTO[requiredCapacity.objects];
         result.energyParticles = new EnergyTO[requiredCapacity.energyParticles];
+        result.spawningPoints = new SpawningPointTO[requiredCapacity.spawningPoints];
         result.creatures = new CreatureTO[requiredCapacity.creatures];
         result.genomes = new GenomeTO[requiredCapacity.genomes];
         result.genes = new GeneTO[requiredCapacity.genes];
@@ -92,6 +96,7 @@ void _TOProvider::destroy(TOs const& to)
 {
     delete to.numObjects;
     delete to.numEnergyParticles;
+    delete to.numSpawningPoints;
     delete to.numCreatures;
     delete to.numGenomes;
     delete to.numGenes;
@@ -100,6 +105,7 @@ void _TOProvider::destroy(TOs const& to)
 
     delete[] to.objects;
     delete[] to.energyParticles;
+    delete[] to.spawningPoints;
     delete[] to.creatures;
     delete[] to.genomes;
     delete[] to.genes;

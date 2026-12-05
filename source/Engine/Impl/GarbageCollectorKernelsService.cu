@@ -29,6 +29,7 @@ void GarbageCollectorKernelsService::cleanupAfterTimestep(KernelLaunchSettings c
     if (copyToHost(_cudaBool)) {
         launchKernelOnDefaultStream(KERNEL(cudaPrepareHeapForCleanup), LaunchConfig{1, 1}, data);
         launchKernelOnDefaultStream(KERNEL(cudaCleanupParticles), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.energies, data.tempEntities.heap);
+        launchKernelOnDefaultStream(KERNEL(cudaCleanupSpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.spawningPoints, data.tempEntities.heap);
         launchKernelOnDefaultStream(KERNEL(cudaPrepareCleanupCreaturesAndGenomes), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects);
         launchKernelOnDefaultStream(KERNEL(cudaCleanupGenomesStep1), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
         launchKernelOnDefaultStream(KERNEL(cudacudaCleanupGenomesStep2), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
@@ -64,10 +65,17 @@ void GarbageCollectorKernelsService::cleanupAfterDataManipulation(KernelLaunchSe
         KERNEL(cudaCleanupPointerArray<Energy*>), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.energies, data.tempEntities.energies);
     launchKernelOnDefaultStream(
         KERNEL(cudaCleanupPointerArray<Object*>), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.objects);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaCleanupPointerArray<SpawningPoint*>), LaunchConfig{1, 32}, data.entities.spawningPoints, data.tempEntities.spawningPoints);
+    launchKernelOnDefaultStream(KERNEL(cudaSetNewSpawningPointIndices), LaunchConfig{1, 32}, data.tempEntities.spawningPoints);
     launchKernelOnDefaultStream(KERNEL(cudaSwapPointerArrays), LaunchConfig{1, 1}, data);
+    launchKernelOnDefaultStream(KERNEL(cudaSwapSpawningPointArrays), LaunchConfig{1, 1}, data);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaRemapSpawningPointIndices), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.spawningPoints);
 
     launchKernelOnDefaultStream(KERNEL(cudaPrepareHeapForCleanup), LaunchConfig{1, 1}, data);
     launchKernelOnDefaultStream(KERNEL(cudaCleanupParticles), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.energies, data.tempEntities.heap);
+    launchKernelOnDefaultStream(KERNEL(cudaCleanupSpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.spawningPoints, data.tempEntities.heap);
     launchKernelOnDefaultStream(KERNEL(cudaPrepareCleanupCreaturesAndGenomes), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects);
     launchKernelOnDefaultStream(KERNEL(cudaCleanupGenomesStep1), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
     launchKernelOnDefaultStream(KERNEL(cudacudaCleanupGenomesStep2), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
@@ -86,9 +94,16 @@ void GarbageCollectorKernelsService::copyArrays(KernelLaunchSettings const& laun
         KERNEL(cudaCleanupPointerArray<Energy*>), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.energies, data.tempEntities.energies);
     launchKernelOnDefaultStream(
         KERNEL(cudaCleanupPointerArray<Object*>), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.objects);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaCleanupPointerArray<SpawningPoint*>), LaunchConfig{1, 32}, data.entities.spawningPoints, data.tempEntities.spawningPoints);
+    launchKernelOnDefaultStream(KERNEL(cudaSetNewSpawningPointIndices), LaunchConfig{1, 32}, data.tempEntities.spawningPoints);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaRemapSpawningPointIndices), LaunchConfig{launchSettings.numBlocks, 8}, data.tempEntities.objects, data.entities.spawningPoints);
 
     launchKernelOnDefaultStream(KERNEL(cudaPrepareHeapForCleanup), LaunchConfig{1, 1}, data);
     launchKernelOnDefaultStream(KERNEL(cudaCleanupParticles), LaunchConfig{launchSettings.numBlocks, 8}, data.tempEntities.energies, data.tempEntities.heap);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaCleanupSpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data.tempEntities.spawningPoints, data.tempEntities.heap);
     launchKernelOnDefaultStream(KERNEL(cudaPrepareCleanupCreaturesAndGenomes), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects);
     launchKernelOnDefaultStream(KERNEL(cudaCleanupGenomesStep1), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
     launchKernelOnDefaultStream(KERNEL(cudacudaCleanupGenomesStep2), LaunchConfig{launchSettings.numBlocks, 8}, data.entities.objects, data.tempEntities.heap);
@@ -103,5 +118,6 @@ void GarbageCollectorKernelsService::copyArrays(KernelLaunchSettings const& laun
 void GarbageCollectorKernelsService::swapArrays(KernelLaunchSettings const& launchSettings, SimulationData const& data)
 {
     launchKernelOnDefaultStream(KERNEL(cudaSwapPointerArrays), LaunchConfig{1, 1}, data);
+    launchKernelOnDefaultStream(KERNEL(cudaSwapSpawningPointArrays), LaunchConfig{1, 1}, data);
     launchKernelOnDefaultStream(KERNEL(cudaSwapHeaps), LaunchConfig{1, 1}, data);
 }

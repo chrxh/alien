@@ -315,17 +315,30 @@ CreatureDesc CreatureDesc::id(uint64_t id)
     return *this;
 }
 
+SpawningPointDesc::SpawningPointDesc()
+{
+    _id = NumberGenerator::get().createEntityId();
+}
+
+SpawningPointDesc SpawningPointDesc::id(uint64_t id)
+{
+    NumberGenerator::get().adaptMaxEntityId(id);
+    _id = id;
+    return *this;
+}
+
 void ContentDesc::clear()
 {
     _objects.clear();
     _energies.clear();
     _creatures.clear();
     _genomes.clear();
+    _spawningPoints.clear();
 }
 
 bool ContentDesc::isEmpty() const
 {
-    return _objects.empty() && _energies.empty();
+    return _objects.empty() && _energies.empty() && _spawningPoints.empty();
 }
 
 ContentDesc& ContentDesc::add(ContentDesc&& other, bool assignNewIds /*= true*/)
@@ -337,6 +350,7 @@ ContentDesc& ContentDesc::add(ContentDesc&& other, bool assignNewIds /*= true*/)
     _energies.insert(_energies.end(), other._energies.begin(), other._energies.end());
     _creatures.insert(_creatures.end(), other._creatures.begin(), other._creatures.end());
     _genomes.insert(_genomes.end(), other._genomes.begin(), other._genomes.end());
+    _spawningPoints.insert(_spawningPoints.end(), other._spawningPoints.begin(), other._spawningPoints.end());
     return *this;
 }
 
@@ -371,6 +385,14 @@ bool ContentDesc::hasUniqueIds() const
         particleIds.insert(energyParticle._id);
     }
     if (particleIds.size() != _energies.size()) {
+        return false;
+    }
+
+    std::unordered_set<uint64_t> spawningPointIds;
+    for (auto const& spawningPoint : _spawningPoints) {
+        spawningPointIds.insert(spawningPoint._id);
+    }
+    if (spawningPointIds.size() != _spawningPoints.size()) {
         return false;
     }
     return true;
@@ -527,6 +549,31 @@ void ContentDesc::assignNewEntityIds()
     // Assign new particle ids
     for (auto& energyParticle : _energies) {
         energyParticle._id = NumberGenerator::get().createEntityId();
+    }
+
+    // Generate new spawning point ids
+    std::unordered_map<uint64_t, uint64_t> oldToNewSpawningPointId;
+    for (auto& spawningPoint : _spawningPoints) {
+        auto newId = NumberGenerator::get().createEntityId();
+        oldToNewSpawningPointId.emplace(spawningPoint._id, newId);
+        spawningPoint._id = newId;
+        for (auto& entry : spawningPoint._genomes) {
+            entry._genome._id = NumberGenerator::get().createEntityId();
+        }
+    }
+
+    // Assign new spawning point ids to constructors
+    for (auto& object : _objects) {
+        if (object.getObjectType() != ObjectType_Cell) {
+            continue;
+        }
+        auto& constructor = object.getCellRef()._constructor;
+        if (!constructor.has_value() || !constructor->_spawningPointId.has_value()) {
+            continue;
+        }
+        if (auto findResult = oldToNewSpawningPointId.find(constructor->_spawningPointId.value()); findResult != oldToNewSpawningPointId.end()) {
+            constructor->_spawningPointId = findResult->second;
+        }
     }
 }
 

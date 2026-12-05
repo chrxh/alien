@@ -62,6 +62,14 @@ Radiation sources create fertile places where plant-like creatures can live on t
 
 With hardware ray tracing, a source also shines from its area. Its **Light color**, **Light brightness** and **Light range** set the color of the light, its brightness and how far it reaches. The objects around it cast shadows, which appear as columns of light and shadow. Its **Shadow strength** sets how much of the light the objects block. See [Generative art](generative-art.md#ray-tracing).
 
+## Spawning points
+
+A spawning point builds a new creature at its position after a set number of time steps. It is created in the genome editor with **Create spawning point** and can be selected and moved like other objects and is inspected with **Alt+S**. A spawning point holds a list of genomes and builds each creature from a randomly chosen genome of this list. In the mode **Fixed**, only the user changes the list in the inspection window. In the mode **Collecting**, the spawning point also adds a genome at every **Genome uptake interval** of the simulation parameters: the genome of the most frequent lineage that passes its color filter and is not yet in the list. The color and radius of the circle that marks a spawning point in the world are set in its inspection window.
+
+The energy for a creature comes from the external energy pool. When the interval has passed and the previous creature has been released, the spawning point waits until the pool holds the energy for all cells of the creature, takes it and places a seed that builds the creature. **Concatenations** sets how often the gene is built in a row before the creature is released. The seed disappears afterwards and returns its remaining energy to the pool. With infinite concatenations, the spawning point only waits for the energy of one repetition, the seed takes the energy for each further cell from the pool, and the creature grows until it gets separated. A spawning point therefore uses no energy of the world, only the energy of the pool that its creatures consist of.
+
+Without **Separation**, the spawning point keeps a static constructor cell at its position, and a single creature grows attached to it like a plant on its root. The constructor cell takes the energy for each new cell from the pool. If the creature gets separated, for example because a cell was eaten, it builds a new creature from a randomly chosen genome of the list. The constructor cell disappears together with its spawning point and is placed again when it is missing. In both cases, **Auto trigger interval** sets the number of time steps between two cells of a creature.
+
 ## The external energy pool
 
 The *Guided energy supply* parameter group controls an energy pool outside the world:

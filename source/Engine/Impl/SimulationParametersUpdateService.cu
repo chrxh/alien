@@ -81,6 +81,7 @@ bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(
     for (int i = 0; i < MAX_COLORS; ++i) {
         externalEnergyPresent |= settings.simulationParameters.externalEnergyBackflowFactor.value[i] > 0;
     }
+    externalEnergyPresent |= simulationData.entities.spawningPoints.getNumEntries_host() > 0;
     if (externalEnergyPresent) {
         double temp;
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&temp, simulationData.externalEnergy, sizeof(double), cudaMemcpyDeviceToHost));

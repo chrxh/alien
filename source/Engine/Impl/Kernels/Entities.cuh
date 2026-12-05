@@ -80,6 +80,7 @@ struct Constructor
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
+    uint32_t spawningPointIndex;  // Index in Entities::spawningPoints for seeds placed by a spawning point
 
     // Genome data
     uint16_t geneIndex;
@@ -92,6 +93,14 @@ struct Constructor
     Creature* offspring;  // Must be reset if separated construction is finished
     bool energyNeeded;
     bool readyToConstruct;
+
+    static auto constexpr SpawningPointIndex_None = 0xffffffffu;
+    static auto constexpr SpawningPointIndex_Removed = 0xfffffffeu;
+
+    __device__ __inline__ bool isSpawnedSeed() const { return spawningPointIndex != SpawningPointIndex_None; }
+    __device__ __inline__ bool hasSpawningPoint() const { return spawningPointIndex < SpawningPointIndex_Removed; }
+    __device__ __inline__ bool diesAfterOffspring() const { return isSpawnedSeed() && separation; }
+    __device__ __inline__ bool isBoundToSpawningPoint() const { return isSpawnedSeed() && !separation; }
 };
 
 struct DetectEnergy
@@ -767,6 +776,45 @@ struct Object
     }
 };
 
+struct SpawningPointGenome
+{
+    Genome* genome;
+    uint32_t lineageId;
+};
+
+struct SpawningPoint
+{
+    uint64_t id;
+    float2 pos;
+    SpawningPointMode mode;
+    bool separation;
+    uint32_t interval;  // For separation = true
+    int numConcatenations;
+    uint32_t autoTriggerInterval;
+    uint16_t restrictToColors;
+    uint32_t maxNumGenomes;
+    SpawningPointGenome* genomes;
+    uint32_t numGenomes;
+    uint32_t genomesCapacity;
+    float3 color;
+    float radius;
+
+    // Process data
+    uint32_t timestepsSinceSpawn;
+
+    // Editing data
+    uint8_t selected;
+
+    // Temporary data
+    int pendingGenomeIndex;
+    uint64_t uptakeCellId;
+    uint32_t uptakeLineageId;
+    int hasSeed;  // Set by the seeds of this spawning point in each cell function step
+    uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
+
+    __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && static_cast<uint32_t>(pendingGenomeIndex) < numGenomes; }
+};
+
 // Compact 40-byte mirror of Object for the neighbor scan: avoids touching the full ~500-byte Object per neighbor.
 struct __align__(8) LightObject
 {
@@ -816,6 +864,7 @@ struct Entities
 {
     Array<Object*> objects;
     Array<Energy*> energies;
+    Array<SpawningPoint*> spawningPoints;
 
     Heap heap;
 

@@ -583,6 +583,13 @@ void MainLoopController::processMenubar()
             .key(ImGuiKey_P)
             .disabled(!SimulationInteractionController::get().isEditMode() || !InspectionController::get().isCreatureInspectionPossible()),
         [&] { InspectionController::get().onInspectSelectedCreatures(); });
+    AlienGui::MenuItem(
+        AlienGui::MenuItemParameters()
+            .name("Inspect spawning points")
+            .keyAlt(true)
+            .key(ImGuiKey_S)
+            .disabled(!SimulationInteractionController::get().isEditMode() || !InspectionController::get().isSpawningPointInspectionPossible()),
+        [&] { InspectionController::get().onInspectSelectedSpawningPoints(); });
     auto inspectionWindowsActive = InspectionController::get().areInspectionWindowsActive();
     AlienGui::MenuItem(
         AlienGui::MenuItemParameters()

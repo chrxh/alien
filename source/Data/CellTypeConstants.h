@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include <Base/MathTypes.h>
+
 #include "EngineConstants.h"
 
 using namespace std::string_literals;
@@ -526,4 +528,31 @@ enum CommunicatorMode_
 namespace Const
 {
     std::vector<std::string> const CommunicatorModeStrings = {"Send", "Receive"};
+}
+
+//****************************
+//* Spawning point constants *
+//****************************
+using SpawningPointMode = int;
+enum SpawningPointMode_
+{
+    SpawningPointMode_Fixed,
+    SpawningPointMode_Collecting,
+    SpawningPointMode_Count,
+};
+
+namespace Const
+{
+    std::vector<std::string> const SpawningPointModeStrings = {"Fixed", "Collecting"};
+
+    auto constexpr SpawningPointInterval_Min = 1;
+    auto constexpr SpawningPointInterval_Default = 2000;
+    auto constexpr SpawningPointMaxNumGenomes_Min = 1;
+    auto constexpr SpawningPointMaxNumGenomes_Default = 10;
+    auto constexpr SpawningPointAutoTriggerInterval_Min = 1;
+    auto constexpr SpawningPointAutoTriggerInterval_Default = 50;
+    auto constexpr SpawningPointColor_Default = FloatColorRGB{0.55f, 1.0f, 0.65f};
+    auto constexpr SpawningPointRadius_Min = 0.1f;
+    auto constexpr SpawningPointRadius_Max = 10.0f;
+    auto constexpr SpawningPointRadius_Default = 1.25f;
 }

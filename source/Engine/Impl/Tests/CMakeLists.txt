@@ -57,6 +57,7 @@ PUBLIC
     SensorTests.cpp
     SeparationLimitTests.cpp
     SimulationControlTests.cpp
+    SpawningPointTests.cpp
     StatisticsTests.cpp
     SwapGeneMutationTests.cpp
     Testsuite.cpp

@@ -15,6 +15,8 @@ __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData dat
 __global__ void cudaNextTimestep_signal_calcSignal(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_signal_setSignal(SimulationData data);
 __global__ void cudaNextTimestep_energyFlow(SimulationData data);
+__global__ void cudaNextTimestep_spawningPoints(SimulationData data);
+__global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data);
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data);
 __global__ void cudaNextTimestep_cellState_substep2(SimulationData data);
 __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data);
@@ -58,3 +60,6 @@ __global__ void cudaAccumulateClusterAngularProp(SimulationData data);
 __global__ void cudaApplyClusterData(SimulationData data);
 
 __global__ void cudaResetDensity(SimulationData data);
+
+__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data, SimulationStatistics statistics);
+__global__ void cudaTakeUpGenomesBySpawningPoints(SimulationData data);
