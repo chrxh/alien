@@ -201,6 +201,7 @@ boost::json::object McpInspectionTools::createInspectionResult(
             spawningPoints.emplace_back(boost::json::object{
                 {"id", std::to_string(spawningPoint._id)},
                 {"position", toJson(spawningPoint._pos)},
+                {"velocity", toJson(spawningPoint._vel)},
                 {"mode", Const::SpawningPointModeStrings.at(spawningPoint._mode)},
                 {"separation", spawningPoint._separation},
                 {"interval", spawningPoint._interval},

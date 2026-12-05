@@ -384,6 +384,7 @@ TEST_F(SerializerServiceTests, spawningPoints)
     data._spawningPoints.emplace_back(
         SpawningPointDesc()
             .pos({12.0f, 34.0f})
+            .vel({0.4f, -0.1f})
             .mode(SpawningPointMode_Collecting)
             .separation(false)
             .interval(123)

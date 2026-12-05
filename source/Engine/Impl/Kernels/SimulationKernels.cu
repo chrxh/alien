@@ -120,6 +120,7 @@ __global__ void cudaNextTimestep_energyFlow(SimulationData data)
 
 __global__ void cudaNextTimestep_spawningPoints(SimulationData data)
 {
+    SpawningPointProcessor::move(data);
     SpawningPointProcessor::countTimestepsSinceSpawn(data);
 }
 

@@ -614,6 +614,7 @@ struct SpawningPointDesc
     uint64_t _id = 0;
     SpawningPointDesc id(uint64_t id);
     MEMBER(SpawningPointDesc, RealVector2D, pos, RealVector2D());
+    MEMBER(SpawningPointDesc, RealVector2D, vel, RealVector2D());
     MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_Fixed);
     MEMBER(SpawningPointDesc, bool, separation, true);
     MEMBER(SpawningPointDesc, int, interval, Const::SpawningPointInterval_Default);  // For separation = true

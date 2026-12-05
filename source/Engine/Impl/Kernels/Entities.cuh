@@ -786,6 +786,7 @@ struct SpawningPoint
 {
     uint64_t id;
     float2 pos;
+    float2 vel;
     SpawningPointMode mode;
     bool separation;
     uint32_t interval;  // For separation = true

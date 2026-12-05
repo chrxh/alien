@@ -1025,6 +1025,7 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
     auto result = SpawningPointDesc()
                       .id(spawningPointTO.id)
                       .pos({spawningPointTO.pos.x, spawningPointTO.pos.y})
+                      .vel({spawningPointTO.vel.x, spawningPointTO.vel.y})
                       .mode(spawningPointTO.mode)
                       .separation(spawningPointTO.separation)
                       .interval(toInt(spawningPointTO.interval))
@@ -1702,6 +1703,7 @@ void DescConverterService::convertSpawningPointToTO(
     spawningPointTO.id = spawningPoint._id;
     NumberGenerator::get().adaptMaxEntityId(spawningPointTO.id);
     spawningPointTO.pos = {spawningPoint._pos.x, spawningPoint._pos.y};
+    spawningPointTO.vel = {spawningPoint._vel.x, spawningPoint._vel.y};
     spawningPointTO.mode = spawningPoint._mode;
     spawningPointTO.separation = spawningPoint._separation;
     spawningPointTO.interval = static_cast<uint32_t>(std::max(Const::SpawningPointInterval_Min, spawningPoint._interval));

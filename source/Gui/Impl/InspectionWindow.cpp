@@ -491,6 +491,14 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointPosition)),
                 spawningPoint._pos.x,
                 spawningPoint._pos.y);
+            AlienGui::InputFloat2(
+                AlienGui::InputFloat2Parameters()
+                    .name("Velocity")
+                    .format("%.2f")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointVelocity)),
+                spawningPoint._vel.x,
+                spawningPoint._vel.y);
             AlienGui::ComboParameters modeParameters;
             modeParameters.name("Mode")
                 .values(Const::SpawningPointModeStrings)
@@ -636,6 +644,10 @@ void _InspectionWindow::processObjectNode(ObjectDesc& object)
     if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Object").rank(AlienGui::TreeNodeRank::High))) {
         processPropertiesSubNode("Object", [&] {
             inspectorId("Object id", object._id, EntityAttribute::ObjectId);
+            if (object.getObjectType() == ObjectType_Cell && object.getCellRef()._constructor.has_value()
+                && object.getCellRef()._constructor->_spawningPointId.has_value()) {
+                inspectorId("Spawning point id", object.getCellRef()._constructor->_spawningPointId.value(), EntityAttribute::ObjectSpawningPointId);
+            }
             AlienGui::InputFloat2(
                 AlienGui::InputFloat2Parameters()
                     .name("Position")

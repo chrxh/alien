@@ -633,6 +633,7 @@ namespace
         auto& spawningPointTO = to.spawningPoints[spawningPointTOIndex];
         spawningPointTO.id = spawningPoint->id;
         spawningPointTO.pos = spawningPoint->pos;
+        spawningPointTO.vel = spawningPoint->vel;
         spawningPointTO.mode = spawningPoint->mode;
         spawningPointTO.separation = spawningPoint->separation;
         spawningPointTO.interval = spawningPoint->interval;

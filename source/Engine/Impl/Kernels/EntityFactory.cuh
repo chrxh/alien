@@ -693,6 +693,7 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
 {
     spawningPoint->pos = spawningPointTO.pos;
     _world.correctPosition(spawningPoint->pos);
+    spawningPoint->vel = spawningPointTO.vel;
     spawningPoint->mode = spawningPointTO.mode;
     spawningPoint->separation = spawningPointTO.separation;
     spawningPoint->interval = max(1u, spawningPointTO.interval);
@@ -739,7 +740,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     *objectPointer = object;
     object->id = _data->primaryNumberGen.createEntityId();
     object->pos = spawningPoint->pos;
-    object->vel = {0, 0};
+    object->vel = spawningPoint->vel;
     object->stiffness = 1.0f;
     object->color = color;
     object->flags = 0;

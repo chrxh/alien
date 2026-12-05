@@ -7,6 +7,7 @@ enum class EntityAttribute
 {
     // Object
     ObjectId,
+    ObjectSpawningPointId,
     Position,
     Velocity,
     Stiffness,
@@ -201,6 +202,7 @@ enum class EntityAttribute
     // Spawning point
     SpawningPointId,
     SpawningPointPosition,
+    SpawningPointVelocity,
     SpawningPointMode,
     SpawningPointSeparation,
     SpawningPointInterval,

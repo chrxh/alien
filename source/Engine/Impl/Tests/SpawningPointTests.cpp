@@ -263,6 +263,24 @@ TEST_F(SpawningPointTests, spawnCreatures_oneSeedAtATime)
     EXPECT_GE(toInt(actualData._objects.size()), 6);
 }
 
+TEST_F(SpawningPointTests, seedMovesWithSpawningPoint)
+{
+    setExternalEnergy(10000.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3), 7).vel({0.2f, 0.1f}).autoTriggerInterval(600)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(120);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto seeds = getSeeds(actualData, true);
+    ASSERT_EQ(1, seeds.size());
+    auto const& spawningPoint = actualData._spawningPoints.front();
+    auto expectedPos = RealVector2D{100.0f, 100.0f} + RealVector2D{0.2f, 0.1f} * 120.0f * _parameters.timestepSize.value;
+    EXPECT_TRUE(approxCompare(expectedPos, spawningPoint._pos, 0.01f));
+    EXPECT_TRUE(approxCompare(spawningPoint._pos, seeds.front()._pos, 0.01f));
+    EXPECT_TRUE(approxCompare(spawningPoint._vel, seeds.front()._vel));
+}
+
 TEST_F(SpawningPointTests, noSpawn_insufficientExternalEnergy)
 {
     setExternalEnergy(250.0f);
@@ -355,6 +373,28 @@ TEST_F(SpawningPointTests, withoutSeparation_growAttachedCreature)
     auto normalEnergy = _parameters.normalCellEnergy.value[0];
     EXPECT_NEAR(10000.0f - 3 * normalEnergy, _simulationFacade->getSimulationParameters().externalEnergy.value, 1.0f);
     EXPECT_NEAR(3 * normalEnergy, getEnergy(actualData), 1.0f);
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_boundConstructorMovesWithSpawningPoint)
+{
+    setExternalEnergy(10000.0f);
+    auto data = ContentDesc().spawningPoints({createSpawningPointWithoutSeparation(createGenome("Genome", 3), 7).vel({0.1f, 0.0f})});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(200);
+    auto spawningPoint = _simulationFacade->getSimulationData()._spawningPoints.front();
+    spawningPoint._vel = {-0.2f, 0.1f};
+    _simulationFacade->changeSpawningPoint(spawningPoint);
+    _simulationFacade->calcTimesteps(200);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(4, actualData._objects.size());
+    auto boundConstructors = getBoundConstructors(actualData);
+    ASSERT_EQ(1, boundConstructors.size());
+    auto const& actualSpawningPoint = actualData._spawningPoints.front();
+    auto expectedPos = spawningPoint._pos + RealVector2D{-0.2f, 0.1f} * 200.0f * _parameters.timestepSize.value;
+    EXPECT_TRUE(approxCompare(expectedPos, actualSpawningPoint._pos, 0.01f));
+    EXPECT_TRUE(approxCompare(actualSpawningPoint._pos, boundConstructors.front()._pos, 0.01f));
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_concatenations)

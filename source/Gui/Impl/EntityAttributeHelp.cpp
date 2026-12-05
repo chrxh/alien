@@ -17,6 +17,8 @@ namespace
 
         // Object
         {EntityAttribute::ObjectId, "Unique 64 bit id of the object. It is assigned by the simulation and cannot be changed."},
+        {EntityAttribute::ObjectSpawningPointId,
+         "This cell is the seed of the spawning point with this id. It builds the creatures of the spawning point and is controlled by it."},
         {EntityAttribute::Position, "Position of the object in world coordinates."},
         {EntityAttribute::Velocity, "Velocity of the object in world units per time step."},
         {EntityAttribute::Stiffness, "Resistance of the object against deformation of its connections."},
@@ -393,6 +395,8 @@ namespace
         // Spawning point
         {EntityAttribute::SpawningPointId, "Unique 64 bit id of the spawning point."},
         {EntityAttribute::SpawningPointPosition, "Position of the spawning point in world coordinates. New creatures are built here."},
+        {EntityAttribute::SpawningPointVelocity,
+         "Velocity of the spawning point. Its seed moves along with it and pulls the creature under construction, until the creature is released."},
         {EntityAttribute::SpawningPointMode,
          "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
         {EntityAttribute::SpawningPointSeparation,

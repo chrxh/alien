@@ -1047,6 +1047,7 @@ namespace
     auto constexpr Id_SpawningPoint_Separation = SerializationKey(12, "separation");
     auto constexpr Id_SpawningPoint_NumConcatenations = SerializationKey(13, "numConcatenations");
     auto constexpr Id_SpawningPoint_AutoTriggerInterval = SerializationKey(14, "autoTriggerInterval");
+    auto constexpr Id_SpawningPoint_Vel = SerializationKey(15, "vel");
 
     auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
 
@@ -1896,6 +1897,7 @@ namespace cereal
         auto scope = getSerializationScope(task, ar);
         scope.addMember(Id_SpawningPoint_Id, data._id, defaultObject._id);
         scope.addMember(Id_SpawningPoint_Pos, data._pos, defaultObject._pos);
+        scope.addMember(Id_SpawningPoint_Vel, data._vel, defaultObject._vel);
         scope.addMember(Id_SpawningPoint_Mode, data._mode, defaultObject._mode);
         scope.addMember(Id_SpawningPoint_Separation, data._separation, defaultObject._separation);
         scope.addMember(Id_SpawningPoint_Interval, data._interval, defaultObject._interval);

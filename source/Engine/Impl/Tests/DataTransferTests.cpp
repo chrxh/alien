@@ -158,6 +158,7 @@ TEST_F(DataTransferTests, spawningPoints)
     auto data = ContentDesc().spawningPoints({
         SpawningPointDesc()
             .pos({50.0f, 60.0f})
+            .vel({0.3f, -0.2f})
             .mode(SpawningPointMode_Collecting)
             .separation(false)
             .interval(321)

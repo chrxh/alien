@@ -879,6 +879,9 @@ __inline__ __device__ void ConstructorProcessor::processSeparatingSeed(Simulatio
         return;
     }
     SpawningPointProcessor::reportSeparatingSeed(spawningPoint);
+    if (SpawningPointProcessor::isSeedAtSpawningPoint(data, spawningPoint, object)) {
+        SpawningPointProcessor::moveSeedWithSpawningPoint(spawningPoint, object);
+    }
 }
 
 __inline__ __device__ void ConstructorProcessor::processBoundConstructor(SimulationData& data, Object* object)
@@ -888,6 +891,7 @@ __inline__ __device__ void ConstructorProcessor::processBoundConstructor(Simulat
         returnEnergyToExternalPoolAndDie(data, object);
         return;
     }
+    SpawningPointProcessor::moveSeedWithSpawningPoint(spawningPoint, object);
     auto& constructor = object->typeData.cell.constructor;
     constructor.autoTriggerInterval = spawningPoint->autoTriggerInterval;
     constructor.numConcatenations = spawningPoint->numConcatenations;
