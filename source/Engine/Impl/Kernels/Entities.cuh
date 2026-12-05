@@ -794,9 +794,9 @@ struct SpawningPoint
     uint32_t autoTriggerInterval;
     uint16_t restrictToColors;
     uint32_t maxNumGenomes;
-    SpawningPointGenome* genomes;
     uint32_t numGenomes;
     uint32_t genomesCapacity;
+    SpawningPointGenome* genomes;
     float3 color;
     float radius;
 
