@@ -82,6 +82,7 @@ private:
     activateNewObjectOnLastNodeOfConcatenation(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
     __inline__ __device__ static void setHeadCellOnFirstNode(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
     __inline__ __device__ static bool hasSpawnedSeedFailed(Object* object);
+    __inline__ __device__ static void processSeparatingSeed(SimulationData& data, Object* object);
     __inline__ __device__ static void processBoundConstructor(SimulationData& data, Object* object);
     __inline__ __device__ static void returnEnergyToExternalPoolAndDie(SimulationData& data, Object* object);
 
@@ -110,6 +111,12 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
             object->typeData.cell.constructor.energyNeeded = false;
             object->typeData.cell.constructor.readyToConstruct = false;
         }
+        if (object->typeData.cell.constructor.isSpawnedSeed()) {
+            if (threadIdx.x == 0 && object->typeData.cell.constructor.diesAfterOffspring()) {
+                processSeparatingSeed(data, object);
+            }
+            __syncthreads();  // processSeparatingSeed may turn the seed into a bound constructor
+        }
         if (object->typeData.cell.constructor.isBoundToSpawningPoint()) {
             if (threadIdx.x == 0) {
                 processBoundConstructor(data, object);
@@ -118,9 +125,6 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
             if (object->typeData.cell.cellState == CellState_InstantDying) {
                 continue;
             }
-        }
-        if (object->typeData.cell.constructor.diesAfterOffspring() && threadIdx.x == 0) {
-            SpawningPointProcessor::reportSeparatingSeed(data, object);
         }
         if (!CellProcessor::isCellReady(data, object)) {
             continue;
@@ -860,6 +864,21 @@ __inline__ __device__ bool ConstructorProcessor::hasSpawnedSeedFailed(Object* ob
     auto triggerInterval = max(constructor.autoTriggerInterval, static_cast<uint32_t>(TIMESTEPS_PER_CELL_FUNCTION));
     auto maxAge = (numNodes * numConcatenations + 1) * triggerInterval * SpawnedSeedMaxAgeFactor;
     return cell.age > maxAge;
+}
+
+__inline__ __device__ void ConstructorProcessor::processSeparatingSeed(SimulationData& data, Object* object)
+{
+    auto spawningPoint = SpawningPointProcessor::getSpawningPoint(data, object);
+    if (spawningPoint == nullptr) {
+        return;
+    }
+
+    // After separation was switched off, the seed continues as the bound constructor of its spawning point
+    if (!spawningPoint->separation) {
+        object->typeData.cell.constructor.separation = false;
+        return;
+    }
+    SpawningPointProcessor::reportSeparatingSeed(spawningPoint);
 }
 
 __inline__ __device__ void ConstructorProcessor::processBoundConstructor(SimulationData& data, Object* object)

@@ -481,24 +481,48 @@ TEST_F(SpawningPointTests, withoutSeparation_switchToSeparationRemovesBoundConst
     EXPECT_TRUE(getBoundConstructors(actualData).empty());
 }
 
-TEST_F(SpawningPointTests, withoutSeparation_waitForSeparatingSeed)
+TEST_F(SpawningPointTests, withoutSeparation_separatingSeedBecomesBoundConstructor)
 {
     setExternalEnergy(1000.0f);
     auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("Genome", 3), 1);
-    auto data = ContentDesc()
-                    .addCreature({createSeparatingSeed(spawningPoint._id, 400.0f)}, CreatureDesc().lineageId(1), createGenome("Genome", 3))
-                    .spawningPoints({spawningPoint});
+    auto seed = createSeparatingSeed(spawningPoint._id, 400.0f);
+    auto data = ContentDesc().addCreature({seed}, CreatureDesc().lineageId(1), createGenome("Genome", 3)).spawningPoints({spawningPoint});
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
-    auto actualData = _simulationFacade->getSimulationData();
-    EXPECT_TRUE(getBoundConstructors(actualData).empty());
-    EXPECT_EQ(1, getSeeds(actualData, true).size());
-
     _simulationFacade->calcTimesteps(200);
-    actualData = _simulationFacade->getSimulationData();
+    auto actualData = _simulationFacade->getSimulationData();
+
     EXPECT_TRUE(getSeeds(actualData, true).empty());
-    EXPECT_EQ(1, getBoundConstructors(actualData).size());
+    auto boundConstructors = getBoundConstructors(actualData);
+    ASSERT_EQ(1, boundConstructors.size());
+    EXPECT_EQ(seed._id, boundConstructors.front()._id);
+    EXPECT_EQ(4, actualData._objects.size());
+    EXPECT_NEAR(1400.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_switchOffSeparationWhileSeedBuildsInfiniteConcatenations)
+{
+    setExternalEnergy(10000.0f);
+    auto data = ContentDesc().spawningPoints(
+        {createDueSpawningPoint(createGenome("Genome", 1), 7).numConcatenations(ConstructorDesc::NumConcatenations_Infinite).autoTriggerInterval(6)});
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    auto seeds = getSeeds(_simulationFacade->getSimulationData(), true);
+    ASSERT_EQ(1, seeds.size());
+
+    auto spawningPoint = _simulationFacade->getSimulationData()._spawningPoints.front();
+    spawningPoint._separation = false;
+    _simulationFacade->changeSpawningPoint(spawningPoint);
+    auto numObjects = _simulationFacade->getSimulationData()._objects.size();
+    _simulationFacade->calcTimesteps(100);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(getSeeds(actualData, true).empty());
+    auto boundConstructors = getBoundConstructors(actualData);
+    ASSERT_EQ(1, boundConstructors.size());
+    EXPECT_EQ(seeds.front()._id, boundConstructors.front()._id);
+    EXPECT_GT(actualData._objects.size(), numObjects);
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_removeSpawningPointRemovesBoundConstructor)

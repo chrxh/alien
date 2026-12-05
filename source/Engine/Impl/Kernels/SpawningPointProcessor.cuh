@@ -12,7 +12,8 @@ public:
     __inline__ __device__ static void selectGenomesForUptake(SimulationData& data, SimulationStatistics& statistics);
     __inline__ __device__ static void takeUpGenomes(SimulationData& data);
 
-    __inline__ __device__ static void reportSeparatingSeed(SimulationData& data, Object* seed);
+    __inline__ __device__ static SpawningPoint* getSpawningPoint(SimulationData& data, Object* seed);
+    __inline__ __device__ static void reportSeparatingSeed(SpawningPoint* spawningPoint);
     __inline__ __device__ static SpawningPoint* tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor);
     __inline__ __device__ static void exchangeGenome(SimulationData& data, SpawningPoint* spawningPoint, Object* boundConstructor);
     __inline__ __device__ static bool tryProvideEnergy(SimulationData& data, Object* seed, float missingEnergy);
@@ -128,22 +129,25 @@ __inline__ __device__ void SpawningPointProcessor::takeUpGenomes(SimulationData&
     }
 }
 
-__inline__ __device__ void SpawningPointProcessor::reportSeparatingSeed(SimulationData& data, Object* seed)
+__inline__ __device__ SpawningPoint* SpawningPointProcessor::getSpawningPoint(SimulationData& data, Object* seed)
 {
     auto const& constructor = seed->typeData.cell.constructor;
-    if (constructor.hasSpawningPoint() && constructor.spawningPointIndex < data.entities.spawningPoints.getNumEntries()) {
-        atomicExch(&data.entities.spawningPoints.at(constructor.spawningPointIndex)->hasSeed, 1);
+    if (!constructor.hasSpawningPoint() || constructor.spawningPointIndex >= data.entities.spawningPoints.getNumEntries()) {
+        return nullptr;
     }
+    return data.entities.spawningPoints.at(constructor.spawningPointIndex);
+}
+
+__inline__ __device__ void SpawningPointProcessor::reportSeparatingSeed(SpawningPoint* spawningPoint)
+{
+    atomicExch(&spawningPoint->hasSeed, 1);
 }
 
 __inline__ __device__ SpawningPoint* SpawningPointProcessor::tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor)
 {
-    auto const& constructor = boundConstructor->typeData.cell.constructor;
-    if (!constructor.hasSpawningPoint() || constructor.spawningPointIndex >= data.entities.spawningPoints.getNumEntries()) {
-        return nullptr;
-    }
-    auto spawningPoint = data.entities.spawningPoints.at(constructor.spawningPointIndex);
-    if (spawningPoint->separation || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
+    auto spawningPoint = getSpawningPoint(data, boundConstructor);
+    if (spawningPoint == nullptr || spawningPoint->separation
+        || data.world.getDistance(spawningPoint->pos, boundConstructor->pos) > BoundConstructorMaxDistance) {
         return nullptr;
     }
     if (atomicCAS(&spawningPoint->hasSeed, 0, 1) != 0) {
