@@ -503,13 +503,10 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
                 &spawningPoint._separation);
-            if (spawningPoint._separation && spawningPoint._numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
-                spawningPoint._numConcatenations = 1;
-            }
             AlienGui::InputInt(
                 AlienGui::InputIntParameters()
                     .name("Concatenations")
-                    .infinity(!spawningPoint._separation)
+                    .infinity(true)
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
                 spawningPoint._numConcatenations);

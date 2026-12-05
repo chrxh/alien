@@ -44,13 +44,10 @@ void CreateSpawningPointDialog::processIntern()
     AlienGui::Checkbox(
         AlienGui::CheckboxParameters().name("Separation").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
         &_separation);
-    if (_separation && _numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
-        _numConcatenations = 1;
-    }
     AlienGui::InputInt(
         AlienGui::InputIntParameters()
             .name("Concatenations")
-            .infinity(!_separation)
+            .infinity(true)
             .textWidth(TextWidth)
             .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
         _numConcatenations);

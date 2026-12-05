@@ -403,7 +403,7 @@ namespace
          "external energy pool holds the energy for it. Only applies with separation."},
         {EntityAttribute::SpawningPointNumConcatenations,
          "How often the gene is built in a row, each attached to the previous one. With separation, the creature is released after the last "
-         "repetition. Infinitely many repetitions are only possible without separation."},
+         "repetition. With infinitely many repetitions, it grows until it gets separated."},
         {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
         {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
         {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},

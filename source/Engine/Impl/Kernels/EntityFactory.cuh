@@ -697,9 +697,6 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->separation = spawningPointTO.separation;
     spawningPoint->interval = max(1u, spawningPointTO.interval);
     spawningPoint->numConcatenations = max(1, spawningPointTO.numConcatenations);
-    if (spawningPoint->separation && ConstructorHelper::hasInfiniteConcatenations(*spawningPoint)) {
-        spawningPoint->numConcatenations = 1;
-    }
     spawningPoint->autoTriggerInterval = max(1u, spawningPointTO.autoTriggerInterval);
     spawningPoint->restrictToColors = spawningPointTO.restrictToColors;
     spawningPoint->maxNumGenomes = min(max(spawningPointTO.maxNumGenomes, static_cast<uint8_t>(1)), static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));

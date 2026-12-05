@@ -15,7 +15,7 @@ public:
     __inline__ __device__ static void reportSeparatingSeed(SimulationData& data, Object* seed);
     __inline__ __device__ static SpawningPoint* tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor);
     __inline__ __device__ static void exchangeGenome(SimulationData& data, SpawningPoint* spawningPoint, Object* boundConstructor);
-    __inline__ __device__ static bool tryProvideEnergy(SimulationData& data, Object* boundConstructor, float missingEnergy);
+    __inline__ __device__ static bool tryProvideEnergy(SimulationData& data, Object* seed, float missingEnergy);
 
 private:
     __inline__ __device__ static void trySpawnSeparatingSeed(SimulationData& data, uint32_t spawningPointIndex);
@@ -170,13 +170,13 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     boundConstructor->color = getGenomeColor(entry.genome);
 }
 
-__inline__ __device__ bool SpawningPointProcessor::tryProvideEnergy(SimulationData& data, Object* boundConstructor, float missingEnergy)
+__inline__ __device__ bool SpawningPointProcessor::tryProvideEnergy(SimulationData& data, Object* seed, float missingEnergy)
 {
     auto energy = missingEnergy * (1.0f + RoundingErrorMargin);
     if (!tryTakeExternalEnergy(data, energy)) {
         return false;
     }
-    boundConstructor->typeData.cell.constructor.reservedEnergy += energy;
+    seed->typeData.cell.constructor.reservedEnergy += energy;
     return true;
 }
 
@@ -199,7 +199,9 @@ __inline__ __device__ void SpawningPointProcessor::trySpawnSeparatingSeed(Simula
     }
 
     auto color = getGenomeColor(genome);
-    auto numCells = min(static_cast<uint64_t>(genome->genes[0].transitiveNumCells) * spawningPoint->numConcatenations, ConstructorHelper::MaxNumCellsToSupply);
+    auto numCells =
+        min(static_cast<uint64_t>(genome->genes[0].transitiveNumCells) * ConstructorHelper::calcNumConcatenationsToSupply(*spawningPoint),
+            ConstructorHelper::MaxNumCellsToSupply);
     auto energy = toFloat(numCells) * cudaSimulationParameters.normalCellEnergy.value[color] * (1.0f + RoundingErrorMargin);
     if (!tryTakeExternalEnergy(data, energy)) {
         return;

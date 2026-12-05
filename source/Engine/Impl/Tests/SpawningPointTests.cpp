@@ -209,6 +209,35 @@ TEST_F(SpawningPointTests, spawnCreature_manyConcatenations)
     EXPECT_EQ(10, actualData._objects.size());
 }
 
+TEST_F(SpawningPointTests, spawnCreature_infiniteConcatenations)
+{
+    setExternalEnergy(10000.0f);
+    auto data = ContentDesc().spawningPoints(
+        {createDueSpawningPoint(createGenome("Genome", 1), 7).numConcatenations(ConstructorDesc::NumConcatenations_Infinite).autoTriggerInterval(6)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(300);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1, getSeeds(actualData, true).size());
+    EXPECT_GT(toInt(actualData._objects.size()), 20);
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
+}
+
+TEST_F(SpawningPointTests, spawnCreature_infiniteConcatenationsWaitForExternalEnergy)
+{
+    setExternalEnergy(1.5f * _parameters.normalCellEnergy.value[0]);
+    auto data = ContentDesc().spawningPoints(
+        {createDueSpawningPoint(createGenome("Genome", 1), 7).numConcatenations(ConstructorDesc::NumConcatenations_Infinite).autoTriggerInterval(6)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1, getSeeds(actualData, true).size());
+    EXPECT_EQ(2, actualData._objects.size());
+}
+
 TEST_F(SpawningPointTests, spawnCreatures_oneSeedAtATime)
 {
     setExternalEnergy(10000.0f);
