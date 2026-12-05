@@ -196,6 +196,19 @@ TEST_F(SpawningPointTests, spawnCreature_concatenations)
     EXPECT_NEAR(6 * normalEnergy, getEnergy(actualData), 1.0f);
 }
 
+TEST_F(SpawningPointTests, spawnCreature_manyConcatenations)
+{
+    setExternalEnergy(10000.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 1), 7).numConcatenations(10).autoTriggerInterval(50)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(900);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    ASSERT_EQ(1, actualData._creatures.size());
+    EXPECT_EQ(10, actualData._objects.size());
+}
+
 TEST_F(SpawningPointTests, spawnCreatures_oneSeedAtATime)
 {
     setExternalEnergy(10000.0f);

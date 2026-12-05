@@ -848,9 +848,10 @@ __inline__ __device__ bool ConstructorProcessor::hasSpawnedSeedFailed(Object* ob
     cell.age += TIMESTEPS_PER_CELL_FUNCTION;
 
     auto const& genome = *cell.creature->genome;
-    auto numNodes = genome.numGenes > 0 ? genome.genes[0].numNodes : 0;
+    uint64_t numNodes = genome.numGenes > 0 ? genome.genes[0].numNodes : 0;
+    uint64_t numConcatenations = ConstructorHelper::hasInfiniteConcatenations(constructor) ? 1 : max(1, constructor.numConcatenations);
     auto triggerInterval = max(constructor.autoTriggerInterval, static_cast<uint32_t>(TIMESTEPS_PER_CELL_FUNCTION));
-    auto maxAge = static_cast<uint32_t>(numNodes + 1) * triggerInterval * SpawnedSeedMaxAgeFactor;
+    auto maxAge = (numNodes * numConcatenations + 1) * triggerInterval * SpawnedSeedMaxAgeFactor;
     return ConstructorHelper::hasLostConstruction(object) || cell.age > maxAge;
 }
 
