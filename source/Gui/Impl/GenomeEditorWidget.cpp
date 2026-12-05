@@ -34,9 +34,6 @@ namespace
     auto constexpr HeaderMinRightColumnWidth = 190.0f;  // Has to hold the longest label and the help marker
     auto constexpr HeaderMaxLeftColumnWidth = 200.0f;
 
-    auto constexpr StructureTableMinWidth = 400.0f;
-    auto constexpr StretchColumnsToVisibleWidth = 0.0f;
-
     auto constexpr ColorChipSize = 9.0f;
     auto constexpr ColorChipSpacing = 3.0f;
 }
@@ -151,16 +148,15 @@ void _GenomeEditorWidget::processStructureTree()
 
         auto const& customizationColors = _SimulationFacade::get()->getSimulationParameters().customizationColors.value;
 
-        static ImGuiTableFlags flags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable | ImGuiTableFlags_RowBg
-            | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX;
+        static ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable
+            | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX;
 
-        auto isWideEnough = ImGui::GetContentRegionAvail().x >= scale(StructureTableMinWidth);
-        auto innerWidth = isWideEnough ? StretchColumnsToVisibleWidth : scale(StructureTableMinWidth);
-        if (ImGui::BeginTable("Structure list", 4, flags, ImVec2(-1, -1), innerWidth)) {
-            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_NoHide | ImGuiTableColumnFlags_WidthStretch, 150.0f);
-            ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 130.0f);
-            ImGui::TableSetupColumn("References", ImGuiTableColumnFlags_WidthStretch, 75.0f);
-            ImGui::TableSetupColumn("Referenced by", ImGuiTableColumnFlags_WidthStretch, 90.0f);
+        if (ImGui::BeginTable("Structure list", 5, flags, ImVec2(-1, -1))) {
+            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_NoHide);
+            ImGui::TableSetupColumn("Type");
+            ImGui::TableSetupColumn("References");
+            ImGui::TableSetupColumn("Referenced by");
+            ImGui::TableSetupColumn("Restart");
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableHeadersRow();
 
@@ -263,6 +259,9 @@ void _GenomeEditorWidget::processGeneNode(
     ImGui::TableNextColumn();
     AlienGui::Text(StringHelper::join(GenomeDescAccessService::get().getReferencedBy(_editData->genome, geneIndex)));
 
+    // Column 4: restart construction -- only nodes have it
+    ImGui::TableNextColumn();
+
     if (isOpen) {
         for (auto const& [index, node] : gene._nodes | boost::adaptors::indexed(0)) {
             processNodeLeaf(geneIndex, toInt(index), gene, node, geneIssues, customizationColors);
@@ -338,6 +337,12 @@ void _GenomeEditorWidget::processNodeLeaf(
 
     // Column 3: referencing genes -- only genes have them
     ImGui::TableNextColumn();
+
+    // Column 4: restart construction
+    ImGui::TableNextColumn();
+    if (node._restartConstruction) {
+        AlienGui::Text(ICON_FA_CHECK);
+    }
 
     ImGui::PopID();
 }
