@@ -46,8 +46,10 @@ bool SimulationData::shouldResize(ArraySizesForGpuEntities const& sizeDelta)
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
     calcArraySizes(cellArraySizeResult, particleArraySizeResult, sizeDelta.objectArray, sizeDelta.energyArray);
+    // Spawning points are only added by the host, so their array cannot fill up without a size delta
     return entities.objects.shouldResize_host(cellArraySizeResult) || entities.energies.shouldResize_host(particleArraySizeResult)
-        || entities.spawningPoints.shouldResize_host(sizeDelta.spawningPointArray) || entities.heap.shouldResize_host(sizeDelta.heap);
+        || (sizeDelta.spawningPointArray > 0 && entities.spawningPoints.shouldResize_host(sizeDelta.spawningPointArray))
+        || entities.heap.shouldResize_host(sizeDelta.heap);
 }
 
 void SimulationData::resizeTempObjects(ArraySizesForGpuEntities const& size)

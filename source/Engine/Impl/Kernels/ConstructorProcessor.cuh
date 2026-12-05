@@ -11,6 +11,7 @@
 class ConstructorProcessor
 {
 public:
+    __inline__ __device__ static void processSpawnedSeeds(SimulationData& data);
     __inline__ __device__ static void checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void construct(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void countConstructorsNeedingEnergy(SimulationData& data);
@@ -92,6 +93,28 @@ private:
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
+__inline__ __device__ void ConstructorProcessor::processSpawnedSeeds(SimulationData& data)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumOrigEntries());
+    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
+        auto object = data.entities.objects.at(i);
+        if (object->type != ObjectType_Cell || !object->typeData.cell.constructorAvailable) {
+            continue;
+        }
+        auto const& constructor = object->typeData.cell.constructor;
+        if (constructor.diesAfterOffspring()) {
+            processSeparatingSeed(data, object);
+        }
+
+        // processSeparatingSeed may have turned the seed into a bound constructor
+        if (constructor.diesAfterOffspring() && hasSpawnedSeedFailed(object)) {
+            returnEnergyToExternalPoolAndDie(data, object);
+        } else if (constructor.isBoundToSpawningPoint()) {
+            processBoundConstructor(data, object);
+        }
+    }
+}
+
 __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview)
 {
     // One thread block per constructor cell so that the whole block is available for genome mutation (see mutateCell).
@@ -111,20 +134,8 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
             object->typeData.cell.constructor.energyNeeded = false;
             object->typeData.cell.constructor.readyToConstruct = false;
         }
-        if (object->typeData.cell.constructor.isSpawnedSeed()) {
-            if (threadIdx.x == 0 && object->typeData.cell.constructor.diesAfterOffspring()) {
-                processSeparatingSeed(data, object);
-            }
-            __syncthreads();  // processSeparatingSeed may turn the seed into a bound constructor
-        }
-        if (object->typeData.cell.constructor.isBoundToSpawningPoint()) {
-            if (threadIdx.x == 0) {
-                processBoundConstructor(data, object);
-            }
-            __syncthreads();
-            if (object->typeData.cell.cellState == CellState_InstantDying) {
-                continue;
-            }
+        if (object->typeData.cell.cellState == CellState_InstantDying && object->typeData.cell.constructor.isSpawnedSeed()) {
+            continue;
         }
         if (!CellProcessor::isCellReady(data, object)) {
             continue;
@@ -216,11 +227,7 @@ __inline__ __device__ void ConstructorProcessor::mutateCell(SimulationData& data
     __shared__ bool readyToConstruct;
     if (threadIdx.x == 0) {
         auto* genome = constructor.offspring != nullptr ? constructor.offspring->genome : object->typeData.cell.creature->genome;
-        auto seedFailed = constructor.diesAfterOffspring() && hasSpawnedSeedFailed(object);
-        if (seedFailed) {
-            returnEnergyToExternalPoolAndDie(data, object);
-        }
-        readyToConstruct = !seedFailed && NeuronProcessor::isAutoOrManuallyTriggered(data, object, constructor.autoTriggerInterval, isPreview);
+        readyToConstruct = NeuronProcessor::isAutoOrManuallyTriggered(data, object, constructor.autoTriggerInterval, isPreview);
         if (readyToConstruct) {
             readyToConstruct = !ConstructorHelper::isFinished(object, *genome);
         }

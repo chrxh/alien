@@ -112,7 +112,6 @@ void SimulationKernelsService::launchTimestepKernels(
 
     // Energy flow
     launchKernel(KERNEL(cudaNextTimestep_energyFlow), LaunchConfig{numBlocks, 32}, _stream, data);
-    launchKernel(KERNEL(cudaNextTimestep_spawningPoints), LaunchConfig{1, 64}, _stream, data);
 
     // Cell state transitions and front angle updates (run every timestep)
     launchKernel(KERNEL(cudaNextTimestep_cellState_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
@@ -127,6 +126,7 @@ void SimulationKernelsService::launchTimestepKernels(
         // Cell type-specific functions
         launchKernel(KERNEL(cudaNextTimestep_cellType_prepare_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_generator), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_processSpawnedSeeds), LaunchConfig{numBlocks, 8}, _stream, data);
         // The constructor mutates the host genome before cloning; the mutation needs NEURAL_NET_INPUTS threads per block.
         launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, false);
         launchKernel(KERNEL(cudaNextTimestep_spawningPoints_createSeeds), LaunchConfig{1, 64}, _stream, data);

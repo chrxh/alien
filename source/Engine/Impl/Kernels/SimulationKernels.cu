@@ -90,6 +90,7 @@ __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData dat
     ObjectProcessor::tearOverstretchedConnections(data);
 
     EnergyProcessor::splitHighEnergyParticles(data);
+    SpawningPointProcessor::move(data);
 }
 
 __global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles)
@@ -118,12 +119,6 @@ __global__ void cudaNextTimestep_energyFlow(SimulationData data)
     EnergyProcessor::provideExternalEnergyForSources(data);
 }
 
-__global__ void cudaNextTimestep_spawningPoints(SimulationData data)
-{
-    SpawningPointProcessor::move(data);
-    SpawningPointProcessor::countTimestepsSinceSpawn(data);
-}
-
 __global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data)
 {
     SpawningPointProcessor::createMissingSeeds(data);
@@ -132,6 +127,7 @@ __global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data)
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)
 {
     CellProcessor::aging(data);
+    SpawningPointProcessor::countTimestepsSinceSpawn(data);
     CellProcessor::cellStateTransition_calcFutureState(data);
     CellProcessor::headUpdate_calcFutureValue(data);
 }
@@ -152,6 +148,11 @@ __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data)
 __global__ void cudaNextTimestep_cellType_generator(SimulationData data, SimulationStatistics statistics)
 {
     GeneratorProcessor::process(data, statistics);
+}
+
+__global__ void cudaNextTimestep_constructor_processSpawnedSeeds(SimulationData data)
+{
+    ConstructorProcessor::processSpawnedSeeds(data);
 }
 
 __global__ void cudaNextTimestep_constructor_mutate(SimulationData data, SimulationStatistics statistics, bool isPreview)

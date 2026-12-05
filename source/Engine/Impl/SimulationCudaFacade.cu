@@ -264,6 +264,7 @@ void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
     SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, true);
     syncAndCheck();
+    updateSpawningPointsPresent();
     updateStatistics();
 }
 
@@ -278,6 +279,7 @@ void _SimulationCudaFacade::setSimulationData(TOs const& to)
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
     syncAndCheck();
+    updateSpawningPointsPresent();
 
     updateStatistics();
 }
@@ -286,6 +288,7 @@ void _SimulationCudaFacade::removeSelectedObjects(bool includeClusters)
 {
     EditKernelsService::get().removeSelectedObjects(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), includeClusters);
     syncAndCheck();
+    updateSpawningPointsPresent();
 
     updateStatistics();
 }
@@ -335,6 +338,7 @@ void _SimulationCudaFacade::changeInspectedSimulationData(TOs const& changeTO)
 
     EditKernelsService::get().changeSimulationData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO);
     syncAndCheck();
+    updateSpawningPointsPresent();
 
     updateStatistics();
 
@@ -528,6 +532,7 @@ void _SimulationCudaFacade::clear()
 {
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     syncAndCheck();
+    updateSpawningPointsPresent();
 }
 
 void _SimulationCudaFacade::resizeArraysIfNecessary(ArraySizesForGpuEntities const& sizeDelta)
@@ -947,7 +952,8 @@ void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool force
 
         {
             std::lock_guard lock(_mutexForSimulationParameters);
-            if (SimulationParametersUpdateService::get().updateSimulationParametersAfterTimestep(_settings, simulationData, getCurrentTimestep())) {
+            if (SimulationParametersUpdateService::get().updateSimulationParametersAfterTimestep(
+                    _settings, simulationData, getCurrentTimestep(), _spawningPointsPresent)) {
                 CHECK_FOR_DEVICE_ERRORS(
                     cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
             }
@@ -1079,6 +1085,11 @@ void _SimulationCudaFacade::checkAndProcessSimulationParameterChanges()
             SimulationKernelsService::get().prepareForSimulationParametersChanges(_settings, getSimulationDataPtrCopy());
         }
     }
+}
+
+void _SimulationCudaFacade::updateSpawningPointsPresent()
+{
+    _spawningPointsPresent = _cudaSimulationData->entities.spawningPoints.getNumEntries_host() > 0;
 }
 
 SimulationData _SimulationCudaFacade::getSimulationDataPtrCopy() const
