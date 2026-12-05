@@ -699,12 +699,14 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->numConcatenations = max(1, spawningPointTO.numConcatenations);
     spawningPoint->autoTriggerInterval = max(1u, spawningPointTO.autoTriggerInterval);
     spawningPoint->restrictToColors = spawningPointTO.restrictToColors;
-    spawningPoint->maxNumGenomes = min(max(spawningPointTO.maxNumGenomes, static_cast<uint8_t>(1)), static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
-    spawningPoint->numGenomes = min(spawningPointTO.numGenomes, static_cast<uint8_t>(MAX_SPAWNING_POINT_GENOMES));
-    for (int i = 0; i < spawningPoint->numGenomes; ++i) {
-        auto const& genomeTO = to.genomes[spawningPointTO.genomeArrayIndices[i]];
-        spawningPoint->genomes[i].genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
-        spawningPoint->genomes[i].lineageId = spawningPointTO.lineageIds[i];
+    spawningPoint->maxNumGenomes = max(1u, spawningPointTO.maxNumGenomes);
+    spawningPoint->numGenomes = spawningPointTO.numGenomes;
+    spawningPoint->genomesCapacity = spawningPointTO.numGenomes;
+    spawningPoint->genomes = _data->entities.heap.getTypedSubArray<SpawningPointGenome>(spawningPointTO.numGenomes);
+    auto genomeEntryTOs = reinterpret_cast<SpawningPointGenomeTO const*>(to.heap + spawningPointTO.genomesDataIndex);
+    for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
+        auto const& genomeTO = to.genomes[genomeEntryTOs[i].genomeArrayIndex];
+        spawningPoint->genomes[i] = SpawningPointGenome{&_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu), genomeEntryTOs[i].lineageId};
     }
     spawningPoint->color = spawningPointTO.color;
     spawningPoint->radius = spawningPointTO.radius;

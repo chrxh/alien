@@ -792,9 +792,10 @@ struct SpawningPoint
     int numConcatenations;
     uint32_t autoTriggerInterval;
     uint16_t restrictToColors;
-    uint8_t maxNumGenomes;
-    uint8_t numGenomes;
-    SpawningPointGenome genomes[MAX_SPAWNING_POINT_GENOMES];
+    uint32_t maxNumGenomes;
+    SpawningPointGenome* genomes;
+    uint32_t numGenomes;
+    uint32_t genomesCapacity;
     float3 color;
     float radius;
 
@@ -811,7 +812,7 @@ struct SpawningPoint
     int hasSeed;  // Set by the seeds of this spawning point in each cell function step
     uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
 
-    __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && pendingGenomeIndex < numGenomes; }
+    __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && static_cast<uint32_t>(pendingGenomeIndex) < numGenomes; }
 };
 
 // Compact 40-byte mirror of Object for the neighbor scan: avoids touching the full ~500-byte Object per neighbor.

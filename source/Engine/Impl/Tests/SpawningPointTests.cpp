@@ -26,6 +26,15 @@ protected:
         return GenomeDesc().name(name).genes({GeneDesc().nodes(nodes)});
     }
 
+    std::vector<SpawningPointGenomeDesc> createGenomeEntries(int numGenomes, int firstLineageId) const
+    {
+        std::vector<SpawningPointGenomeDesc> result;
+        for (int i = 0; i < numGenomes; ++i) {
+            result.emplace_back(SpawningPointGenomeDesc().genome(createGenome("Genome " + std::to_string(i), 1)).lineageId(firstLineageId + i));
+        }
+        return result;
+    }
+
     SpawningPointDesc createDueSpawningPoint(GenomeDesc const& genome, int lineageId) const
     {
         return SpawningPointDesc()
@@ -668,6 +677,30 @@ TEST_F(SpawningPointTests, genomeUptake_replaceOldestGenomeWhenFull)
     auto const& genomes = actualData._spawningPoints.front()._genomes;
     ASSERT_EQ(1, genomes.size());
     EXPECT_EQ(1, genomes.front()._lineageId);
+}
+
+TEST_F(SpawningPointTests, genomeUptake_growGenomeList)
+{
+    setGenomeUptakeInterval(100);
+    ContentDesc data;
+    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    auto initialGenomes = createGenomeEntries(30, 100);
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).maxNumGenomes(100).genomes(initialGenomes));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    _simulationFacade->testOnly_cleanupAfterDataManipulation();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& genomes = actualData._spawningPoints.front()._genomes;
+    ASSERT_EQ(31, genomes.size());
+    for (auto const& [initialGenome, genome] : std::views::zip(initialGenomes, genomes)) {
+        EXPECT_EQ(initialGenome._lineageId, genome._lineageId);
+        EXPECT_EQ(initialGenome._genome._name, genome._genome._name);
+    }
+    EXPECT_EQ(1, genomes.back()._lineageId);
+    EXPECT_EQ("Frequent", genomes.back()._genome._name);
+    EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
 }
 
 TEST_F(SpawningPointTests, genomeUptake_fixedListUnchanged)

@@ -75,7 +75,7 @@ void CreateSpawningPointDialog::processIntern()
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
             _maxNumGenomes);
-        _maxNumGenomes = std::clamp(_maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max);
+        _maxNumGenomes = std::max(Const::SpawningPointMaxNumGenomes_Min, _maxNumGenomes);
         AlienGui::ColorCheckboxes(
             AlienGui::ColorCheckboxesParameters()
                 .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)

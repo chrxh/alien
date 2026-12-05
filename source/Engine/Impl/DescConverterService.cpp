@@ -28,6 +28,27 @@ namespace
         return reinterpret_cast<T*>(&heap[sourceIndex]);
     }
 
+    template <typename T>
+    std::span<T const> getArrayFromHeap(uint8_t* heap, uint64_t sourceIndex, uint32_t numElements)
+    {
+        if (numElements == 0) {
+            return {};
+        }
+        return {getFromHeap<T>(heap, sourceIndex), numElements};
+    }
+
+    template <typename T>
+    uint64_t addAlignedArrayToHeap(std::vector<uint8_t>& heap, std::vector<T> const& elements)
+    {
+        if (elements.empty()) {
+            return 0;
+        }
+        auto result = (heap.size() + alignof(T) - 1) / alignof(T) * alignof(T);
+        heap.resize(result + sizeof(T) * elements.size());
+        std::memcpy(heap.data() + result, elements.data(), sizeof(T) * elements.size());
+        return result;
+    }
+
     // Helper function to copy memory entries from TO to Description
     template <typename TOEntry, typename DescEntry>
     void copyMemoryEntriesToDescription(std::vector<DescEntry>& target, TOEntry const* source, int numEntries)
@@ -155,8 +176,8 @@ ContentDesc DescConverterService::convertTOtoDescription(TOs const& to) const
     std::unordered_set<uint64_t> spawningPointGenomeIndices;
     for (int i = 0; i < *to.numSpawningPoints; ++i) {
         auto const& spawningPointTO = to.spawningPoints[i];
-        for (int j = 0; j < spawningPointTO.numGenomes; ++j) {
-            spawningPointGenomeIndices.insert(spawningPointTO.genomeArrayIndices[j]);
+        for (auto const& genomeEntryTO : getArrayFromHeap<SpawningPointGenomeTO>(to.heap, spawningPointTO.genomesDataIndex, spawningPointTO.numGenomes)) {
+            spawningPointGenomeIndices.insert(genomeEntryTO.genomeArrayIndex);
         }
     }
 
@@ -1010,15 +1031,14 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
                       .numConcatenations(spawningPointTO.numConcatenations)
                       .autoTriggerInterval(toInt(spawningPointTO.autoTriggerInterval))
                       .restrictToColors(spawningPointTO.restrictToColors)
-                      .maxNumGenomes(spawningPointTO.maxNumGenomes)
+                      .maxNumGenomes(toInt(spawningPointTO.maxNumGenomes))
                       .color({spawningPointTO.color.x, spawningPointTO.color.y, spawningPointTO.color.z})
                       .radius(spawningPointTO.radius)
                       .timestepsSinceSpawn(toInt(spawningPointTO.timestepsSinceSpawn));
-    for (int i = 0; i < spawningPointTO.numGenomes; ++i) {
-        auto lineageId = spawningPointTO.lineageIds[i];
+    for (auto const& genomeEntryTO : getArrayFromHeap<SpawningPointGenomeTO>(to.heap, spawningPointTO.genomesDataIndex, spawningPointTO.numGenomes)) {
+        auto lineageId = genomeEntryTO.lineageId;
         NumberGenerator::get().adaptMaxLineageId(lineageId);
-        result._genomes.emplace_back(
-            SpawningPointGenomeDesc().genome(createGenomeDesc(to, toInt(spawningPointTO.genomeArrayIndices[i]))).lineageId(toInt(lineageId)));
+        result._genomes.emplace_back(SpawningPointGenomeDesc().genome(createGenomeDesc(to, toInt(genomeEntryTO.genomeArrayIndex))).lineageId(toInt(lineageId)));
     }
     return result;
 }
@@ -1688,24 +1708,22 @@ void DescConverterService::convertSpawningPointToTO(
     spawningPointTO.numConcatenations = std::max(1, spawningPoint._numConcatenations);
     spawningPointTO.autoTriggerInterval = static_cast<uint32_t>(std::max(Const::SpawningPointAutoTriggerInterval_Min, spawningPoint._autoTriggerInterval));
     spawningPointTO.restrictToColors = static_cast<uint16_t>(spawningPoint._restrictToColors);
-    spawningPointTO.maxNumGenomes =
-        static_cast<uint8_t>(std::clamp(spawningPoint._maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max));
+    spawningPointTO.maxNumGenomes = static_cast<uint32_t>(std::max(Const::SpawningPointMaxNumGenomes_Min, spawningPoint._maxNumGenomes));
     spawningPointTO.color = {spawningPoint._color.r, spawningPoint._color.g, spawningPoint._color.b};
     spawningPointTO.radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
     spawningPointTO.timestepsSinceSpawn = static_cast<uint32_t>(std::max(0, spawningPoint._timestepsSinceSpawn));
     spawningPointTO.spawningPointIndexOnGpu = VALUE_NOT_SET_UINT64;
 
+    std::vector<SpawningPointGenomeTO> genomeEntryTOs;
     for (auto const& entry : spawningPoint._genomes) {
-        if (spawningPointTO.numGenomes == MAX_SPAWNING_POINT_GENOMES) {
-            break;
-        }
-        auto index = spawningPointTO.numGenomes++;
         std::unordered_map<uint64_t, uint64_t> genomeTOIndexById;
         convertGenomeToTO(genomeTOs, geneTOs, nodeTOs, heap, entry._genome, genomeTOIndexById);
-        spawningPointTO.genomeArrayIndices[index] = genomeTOs.size() - 1;
-        spawningPointTO.lineageIds[index] = static_cast<uint32_t>(entry._lineageId);
-        NumberGenerator::get().adaptMaxLineageId(spawningPointTO.lineageIds[index]);
+        auto lineageId = static_cast<uint32_t>(entry._lineageId);
+        NumberGenerator::get().adaptMaxLineageId(lineageId);
+        genomeEntryTOs.emplace_back(SpawningPointGenomeTO{genomeTOs.size() - 1, lineageId});
     }
+    spawningPointTO.numGenomes = static_cast<uint32_t>(genomeEntryTOs.size());
+    spawningPointTO.genomesDataIndex = addAlignedArrayToHeap(heap, genomeEntryTOs);
 
     spawningPointTOs.emplace_back(spawningPointTO);
 }

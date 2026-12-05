@@ -345,7 +345,12 @@ __global__ void cudaTestIsDataValid(SimulationData data, bool* result)
             *result = false;
             continue;
         }
-        for (int i = 0; i < spawningPoint->numGenomes; ++i) {
+        if (spawningPoint->numGenomes > spawningPoint->genomesCapacity
+            || (spawningPoint->numGenomes > 0 && !isPointerValid(spawningPoint->genomes, data.entities.heap.getArray(), data.entities.heap.getCapacity()))) {
+            *result = false;
+            continue;
+        }
+        for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
             *result &= isGenomeValid(data, spawningPoint->genomes[i].genome);
         }
     }

@@ -8,6 +8,19 @@ namespace
     auto constexpr RemovedSpawningPointId = VALUE_NOT_SET_UINT64 - 1;  // Matches no spawning point, so the seed stays a spawned seed after loading
 
     template <typename T>
+    __device__ T* allocateAlignedOnHeap(uint64_t numElements, uint64_t& targetIndex, TOs& to)
+    {
+        auto size = sizeof(T) * numElements + alignof(T);  // Multiple of alignof(T), so the alignment of the following heap data is kept
+        auto index = alienAtomicAdd64(to.heapSize, static_cast<uint64_t>(size));
+        if (index + size > to.capacities.heap) {
+            printf("Insufficient heap memory for transfer objects.\n");
+            ABORT();
+        }
+        targetIndex = (index + alignof(T) - 1) / alignof(T) * alignof(T);
+        return reinterpret_cast<T*>(&to.heap[targetIndex]);
+    }
+
+    template <typename T>
     __device__ void copyDataToHeap(T sourceSize, uint8_t* source, T& targetSize, uint64_t& targetIndex, TOs& to)
     {
         targetSize = sourceSize;
@@ -628,11 +641,14 @@ namespace
         spawningPointTO.restrictToColors = spawningPoint->restrictToColors;
         spawningPointTO.maxNumGenomes = spawningPoint->maxNumGenomes;
         spawningPointTO.numGenomes = spawningPoint->numGenomes;
-        for (int i = 0; i < spawningPoint->numGenomes; ++i) {
-            auto const& entry = spawningPoint->genomes[i];
-            entry.genome->genomeIndex = VALUE_NOT_SET_UINT64;
-            spawningPointTO.genomeArrayIndices[i] = createGenomeTO(entry.genome, to);
-            spawningPointTO.lineageIds[i] = entry.lineageId;
+        spawningPointTO.genomesDataIndex = 0;
+        if (spawningPoint->numGenomes > 0) {
+            auto genomeEntryTOs = allocateAlignedOnHeap<SpawningPointGenomeTO>(spawningPoint->numGenomes, spawningPointTO.genomesDataIndex, to);
+            for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
+                auto const& entry = spawningPoint->genomes[i];
+                entry.genome->genomeIndex = VALUE_NOT_SET_UINT64;
+                genomeEntryTOs[i] = SpawningPointGenomeTO{createGenomeTO(entry.genome, to), entry.lineageId};
+            }
         }
         spawningPointTO.color = spawningPoint->color;
         spawningPointTO.radius = spawningPoint->radius;
@@ -1186,8 +1202,9 @@ __global__ void cudaAdaptNumberGenerator(CudaNumberGenerator numberGen, TOs to)
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             auto const& spawningPoint = to.spawningPoints[index];
             maxIds.entityId = max(maxIds.entityId, spawningPoint.id);
-            for (int i = 0; i < spawningPoint.numGenomes; ++i) {
-                maxIds.lineageId = max(maxIds.lineageId, spawningPoint.lineageIds[i]);
+            auto genomeEntryTOs = reinterpret_cast<SpawningPointGenomeTO const*>(to.heap + spawningPoint.genomesDataIndex);
+            for (int i = 0; i < toInt(spawningPoint.numGenomes); ++i) {
+                maxIds.lineageId = max(maxIds.lineageId, genomeEntryTOs[i].lineageId);
             }
         }
     }
@@ -1294,7 +1311,8 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
     auto const spawningPointPartition = calcSystemThreadPartition(spawningPoints.getNumEntries());
     for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
         auto const& spawningPoint = spawningPoints.at(index);
-        for (int i = 0; i < spawningPoint->numGenomes; ++i) {
+        spawningPointHeapBytes += sizeof(SpawningPointGenomeTO) * spawningPoint->numGenomes + GpuMemoryAlignmentBytes;
+        for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
             auto const& genome = spawningPoint->genomes[i].genome;
             ++numSpawningPointGenomes;
             numSpawningPointGenes += genome->numGenes;
@@ -1354,6 +1372,15 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
             if (nodeTO.cellType == CellType_Memory) {
                 heapBytes += sizeof(SignalEntryGenome) * nodeTO.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
             }
+        }
+        alienAtomicAdd64(&arraySizes->heap, heapBytes);
+    }
+
+    {
+        auto partition = calcSystemThreadPartition(*to.numSpawningPoints);
+        uint64_t heapBytes = 0;
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            heapBytes += sizeof(SpawningPointGenome) * to.spawningPoints[index].numGenomes + GpuMemoryAlignmentBytes;
         }
         alienAtomicAdd64(&arraySizes->heap, heapBytes);
     }

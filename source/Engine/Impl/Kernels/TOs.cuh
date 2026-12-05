@@ -508,6 +508,12 @@ struct CreatureTO
     uint64_t creatureIndexOnGpu;
 };
 
+struct SpawningPointGenomeTO
+{
+    uint64_t genomeArrayIndex;
+    uint32_t lineageId;
+};
+
 struct SpawningPointTO
 {
     uint64_t id;
@@ -518,10 +524,9 @@ struct SpawningPointTO
     int numConcatenations;
     uint32_t autoTriggerInterval;
     uint16_t restrictToColors;
-    uint8_t maxNumGenomes;
-    uint8_t numGenomes;
-    uint64_t genomeArrayIndices[MAX_SPAWNING_POINT_GENOMES];
-    uint32_t lineageIds[MAX_SPAWNING_POINT_GENOMES];
+    uint32_t maxNumGenomes;
+    uint32_t numGenomes;
+    uint64_t genomesDataIndex;  // Heap index to SpawningPointGenomeTO[numGenomes], aligned to alignof(SpawningPointGenomeTO)
     float3 color;
     float radius;
 

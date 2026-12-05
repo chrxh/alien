@@ -106,6 +106,35 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
     EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
 }
 
+TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointWithManyGenomes)
+{
+    auto cleanupAction = GetParam();
+
+    std::vector<SpawningPointGenomeDesc> genomes;
+    for (int i = 0; i < 50; ++i) {
+        genomes.emplace_back(SpawningPointGenomeDesc()
+                                 .genome(GenomeDesc().name("Genome " + std::to_string(i)).genes({GeneDesc().nodes({NodeDesc(), NodeDesc()})}))
+                                 .lineageId(i + 1));
+    }
+    auto data = ContentDesc().spawningPoints({SpawningPointDesc().pos({100.0f, 100.0f}).genomes(genomes)});
+    _simulationFacade->setSimulationData(data);
+
+    switch (cleanupAction) {
+    case CleanupAction::CleanupAfterTimestep:
+        _simulationFacade->testOnly_cleanupAfterTimestep();
+        break;
+    case CleanupAction::CleanupAfterDataManipulation:
+        _simulationFacade->testOnly_cleanupAfterDataManipulation();
+        break;
+    case CleanupAction::ResizeArrays:
+        _simulationFacade->testOnly_resizeArrays(
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
+        break;
+    }
+    EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
+    EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+}
+
 TEST_P(GarbageCollectorTests_AllCleanupActions, boundConstructorFollowsSpawningPoint)
 {
     auto cleanupAction = GetParam();

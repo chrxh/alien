@@ -28,6 +28,7 @@ private:
 
     static auto constexpr RoundingErrorMargin = 0.001f;
     static auto constexpr BoundConstructorMaxDistance = 0.5f;
+    static auto constexpr MinGenomesCapacity = 4;
 };
 
 /************************************************************************/
@@ -159,7 +160,7 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     if (spawningPoint->numGenomes == 0) {
         return;
     }
-    auto const& entry = spawningPoint->genomes[data.primaryNumberGen.random(spawningPoint->numGenomes - 1)];
+    auto const& entry = spawningPoint->genomes[data.primaryNumberGen.random(toInt(spawningPoint->numGenomes) - 1)];
     if (!hasNodes(entry.genome)) {
         return;
     }
@@ -188,7 +189,7 @@ __inline__ __device__ void SpawningPointProcessor::trySpawnSeparatingSeed(Simula
     }
 
     if (!spawningPoint->hasPendingGenome()) {
-        spawningPoint->pendingGenomeIndex = data.primaryNumberGen.random(spawningPoint->numGenomes - 1);
+        spawningPoint->pendingGenomeIndex = data.primaryNumberGen.random(toInt(spawningPoint->numGenomes) - 1);
     }
     auto const& entry = spawningPoint->genomes[spawningPoint->pendingGenomeIndex];
     auto genome = entry.genome;
@@ -221,7 +222,7 @@ __inline__ __device__ void SpawningPointProcessor::createBoundConstructor(Simula
     if (spawningPoint->numGenomes == 0) {
         return;
     }
-    auto const& entry = spawningPoint->genomes[data.primaryNumberGen.random(spawningPoint->numGenomes - 1)];
+    auto const& entry = spawningPoint->genomes[data.primaryNumberGen.random(toInt(spawningPoint->numGenomes) - 1)];
     if (!hasNodes(entry.genome)) {
         return;
     }
@@ -256,7 +257,7 @@ __inline__ __device__ int SpawningPointProcessor::getGenomeColor(Genome const* g
 
 __inline__ __device__ bool SpawningPointProcessor::containsLineage(SpawningPoint const* spawningPoint, uint32_t lineageId)
 {
-    for (int i = 0; i < spawningPoint->numGenomes; ++i) {
+    for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
         if (spawningPoint->genomes[i].lineageId == lineageId) {
             return true;
         }
@@ -279,7 +280,16 @@ __inline__ __device__ void SpawningPointProcessor::addGenome(SimulationData& dat
         }
         numGenomes -= numRemovedGenomes;
     }
+    if (numGenomes == toInt(spawningPoint->genomesCapacity)) {
+        auto newCapacity = max(MinGenomesCapacity, 2 * numGenomes);
+        auto newGenomes = data.entities.heap.getTypedSubArray<SpawningPointGenome>(newCapacity);
+        for (int i = 0; i < numGenomes; ++i) {
+            newGenomes[i] = spawningPoint->genomes[i];
+        }
+        spawningPoint->genomes = newGenomes;
+        spawningPoint->genomesCapacity = static_cast<uint32_t>(newCapacity);
+    }
     spawningPoint->genomes[numGenomes] = SpawningPointGenome{clonedGenome, lineageId};
-    spawningPoint->numGenomes = static_cast<uint8_t>(numGenomes + 1);
+    spawningPoint->numGenomes = static_cast<uint32_t>(numGenomes + 1);
     spawningPoint->pendingGenomeIndex = -1;
 }

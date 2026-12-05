@@ -548,7 +548,6 @@ namespace Const
     auto constexpr SpawningPointInterval_Min = 1;
     auto constexpr SpawningPointInterval_Default = 2000;
     auto constexpr SpawningPointMaxNumGenomes_Min = 1;
-    auto constexpr SpawningPointMaxNumGenomes_Max = MAX_SPAWNING_POINT_GENOMES;
     auto constexpr SpawningPointMaxNumGenomes_Default = 10;
     auto constexpr SpawningPointAutoTriggerInterval_Min = 1;
     auto constexpr SpawningPointAutoTriggerInterval_Default = 50;

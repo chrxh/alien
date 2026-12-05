@@ -533,8 +533,7 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                         .textWidth(TextWidth)
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
                     spawningPoint._maxNumGenomes);
-                spawningPoint._maxNumGenomes =
-                    std::clamp(spawningPoint._maxNumGenomes, Const::SpawningPointMaxNumGenomes_Min, Const::SpawningPointMaxNumGenomes_Max);
+                spawningPoint._maxNumGenomes = std::max(Const::SpawningPointMaxNumGenomes_Min, spawningPoint._maxNumGenomes);
                 AlienGui::ColorCheckboxes(
                     AlienGui::ColorCheckboxesParameters()
                         .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
@@ -609,8 +608,8 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
             spawningPoint._genomes.erase(spawningPoint._genomes.begin() + removedIndex.value());
         }
 
-        auto maxNumGenomes = spawningPoint._mode == SpawningPointMode_Collecting ? spawningPoint._maxNumGenomes : Const::SpawningPointMaxNumGenomes_Max;
-        ImGui::BeginDisabled(toInt(spawningPoint._genomes.size()) >= maxNumGenomes);
+        auto isListFull = spawningPoint._mode == SpawningPointMode_Collecting && toInt(spawningPoint._genomes.size()) >= spawningPoint._maxNumGenomes;
+        ImGui::BeginDisabled(isListFull);
         if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
                                        .buttonText(ICON_FA_PLUS "  Add current genome")
                                        .transparentBackground(false)
