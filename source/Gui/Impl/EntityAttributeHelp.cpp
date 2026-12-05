@@ -400,7 +400,7 @@ namespace
          "grows attached to a cell at the spawning point and is built again from a random genome of the list as soon as it gets separated."},
         {EntityAttribute::SpawningPointInterval,
          "Minimum number of time steps between two creatures. A new creature is only started when the previous one has been released and the "
-         "external energy pool holds the energy for it."},
+         "external energy pool holds the energy for it. Only applies with separation."},
         {EntityAttribute::SpawningPointNumConcatenations,
          "How often the gene is built in a row, each attached to the previous one. With separation, the creature is released after the last "
          "repetition. Infinitely many repetitions are only possible without separation."},

@@ -44,14 +44,8 @@ void CreateSpawningPointDialog::processIntern()
     AlienGui::Checkbox(
         AlienGui::CheckboxParameters().name("Separation").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
         &_separation);
-    if (_separation) {
-        AlienGui::InputInt(
-            AlienGui::InputIntParameters().name("Interval").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
-            _interval);
-        _interval = std::max(Const::SpawningPointInterval_Min, _interval);
-        if (_numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
-            _numConcatenations = 1;
-        }
+    if (_separation && _numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
+        _numConcatenations = 1;
     }
     AlienGui::InputInt(
         AlienGui::InputIntParameters()
@@ -61,6 +55,14 @@ void CreateSpawningPointDialog::processIntern()
             .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
         _numConcatenations);
     _numConcatenations = std::max(1, _numConcatenations);
+    AlienGui::InputInt(
+        AlienGui::InputIntParameters()
+            .name("Interval")
+            .readOnly(!_separation)
+            .textWidth(TextWidth)
+            .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
+        _interval);
+    _interval = std::max(Const::SpawningPointInterval_Min, _interval);
     AlienGui::InputInt(
         AlienGui::InputIntParameters()
             .name("Auto trigger interval")

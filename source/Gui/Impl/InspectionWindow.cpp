@@ -503,17 +503,8 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
                 &spawningPoint._separation);
-            if (spawningPoint._separation) {
-                AlienGui::InputInt(
-                    AlienGui::InputIntParameters()
-                        .name("Interval")
-                        .textWidth(TextWidth)
-                        .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
-                    spawningPoint._interval);
-                spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
-                if (spawningPoint._numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
-                    spawningPoint._numConcatenations = 1;
-                }
+            if (spawningPoint._separation && spawningPoint._numConcatenations == ConstructorDesc::NumConcatenations_Infinite) {
+                spawningPoint._numConcatenations = 1;
             }
             AlienGui::InputInt(
                 AlienGui::InputIntParameters()
@@ -523,6 +514,14 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
                 spawningPoint._numConcatenations);
             spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
+            AlienGui::InputInt(
+                AlienGui::InputIntParameters()
+                    .name("Interval")
+                    .readOnly(!spawningPoint._separation)
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
+                spawningPoint._interval);
+            spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
             AlienGui::InputInt(
                 AlienGui::InputIntParameters()
                     .name("Auto trigger interval")
