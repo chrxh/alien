@@ -129,12 +129,12 @@ void SimulationKernelsService::launchTimestepKernels(
         launchKernel(KERNEL(cudaNextTimestep_cellType_generator), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         // The constructor mutates the host genome before cloning; the mutation needs NEURAL_NET_INPUTS threads per block.
         launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, false);
+        launchKernel(KERNEL(cudaNextTimestep_spawningPoints_createSeeds), LaunchConfig{1, 64}, _stream, data);
         launchGeneGraphKernels(_stream, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_construct), LaunchConfig{numBlocks, 1}, _stream, data, statistics, false);
         launchKernel(KERNEL(cudaNextTimestep_constructor_countConstructorsNeedingEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_prepareExternalEnergyInflow), LaunchConfig{1, 1}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_provideExternalEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_spawningPoints_createBoundConstructors), LaunchConfig{1, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_injector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_sensor), LaunchConfig{numBlocks, 64}, _stream, data, statistics);  // Sensor must run before attackers
         launchKernel(KERNEL(cudaNextTimestep_cellType_attacker), LaunchConfig{numBlocks, 4}, _stream, data, statistics);

@@ -808,7 +808,7 @@ struct SpawningPoint
     int pendingGenomeIndex;
     uint64_t uptakeCellId;
     uint32_t uptakeLineageId;
-    int hasBoundConstructor;
+    int hasSeed;  // Set by the seeds of this spawning point in each cell function step
     uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
 
     __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && pendingGenomeIndex < numGenomes; }

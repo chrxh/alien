@@ -120,12 +120,12 @@ __global__ void cudaNextTimestep_energyFlow(SimulationData data)
 
 __global__ void cudaNextTimestep_spawningPoints(SimulationData data)
 {
-    SpawningPointProcessor::process(data);
+    SpawningPointProcessor::countTimestepsSinceSpawn(data);
 }
 
-__global__ void cudaNextTimestep_spawningPoints_createBoundConstructors(SimulationData data)
+__global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data)
 {
-    SpawningPointProcessor::createMissingBoundConstructors(data);
+    SpawningPointProcessor::createMissingSeeds(data);
 }
 
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)

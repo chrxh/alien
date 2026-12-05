@@ -396,11 +396,11 @@ namespace
         {EntityAttribute::SpawningPointMode,
          "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
         {EntityAttribute::SpawningPointSeparation,
-         "If enabled, the spawning point builds a new creature after each interval and releases it when it is finished. If disabled, one creature "
+         "If enabled, the spawning point builds one creature at a time and releases it when it is finished. If disabled, one creature "
          "grows attached to a cell at the spawning point and is built again from a random genome of the list as soon as it gets separated."},
         {EntityAttribute::SpawningPointInterval,
-         "Number of time steps between two creatures. The energy for a creature is taken from the external energy pool. If the pool does not "
-         "contain enough energy, the spawning point waits."},
+         "Minimum number of time steps between two creatures. A new creature is only started when the previous one has been released and the "
+         "external energy pool holds the energy for it."},
         {EntityAttribute::SpawningPointNumConcatenations,
          "How often the gene is built in a row, each attached to the previous one. With separation, the creature is released after the last "
          "repetition. Infinitely many repetitions are only possible without separation."},

@@ -119,6 +119,9 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
                 continue;
             }
         }
+        if (object->typeData.cell.constructor.diesAfterOffspring() && threadIdx.x == 0) {
+            SpawningPointProcessor::reportSeparatingSeed(data, object);
+        }
         if (!CellProcessor::isCellReady(data, object)) {
             continue;
         }

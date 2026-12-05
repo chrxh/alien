@@ -714,7 +714,7 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->pendingGenomeIndex = -1;
     spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
     spawningPoint->uptakeLineageId = 0;
-    spawningPoint->hasBoundConstructor = 0;
+    spawningPoint->hasSeed = 0;
 }
 
 __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
