@@ -46,8 +46,6 @@ The world fills the whole screen behind the windows. Keep the mouse over the wor
 
 Windows cover parts of the world. Move a window by its title bar or close the ones you do not need. **F1** hides and shows this documentation, and **Alt+B** opens and closes the **Browser**. **F7** switches between window mode and full screen.
 
-> **Tip:** If this window disappears behind another window, click a visible part of it, or press **F1** twice.
-
 The **Spatial control** window (**Alt+2**) is open at the first start. It shows the **World size**, the **Zoom factor** of the view and its **Center position**. Its tool bar zooms in, zooms out and centers the view on the middle of the world.
 
 The world has no edges. Objects that leave it on one side come back on the opposite side. [Navigating the world](user-interface.md#navigating-the-world) describes all controls of the view.

@@ -2,11 +2,11 @@
 
 **ALIEN** (**A**rtificial **LI**fe **EN**vironment) is an artificial life simulation that runs on the graphics card. Creatures made of cells grow from genomes, sense their surroundings, move, feed, reproduce and evolve over many generations.
 
-At the first start, ALIEN shows a welcome scene behind this window. It is paused. Press **Space** to run it and press **Space** again to pause it. Press **F1** to hide this documentation and **Alt+B** to close the **Browser**, then look at the scene. Press **F1** again to come back. The welcome scene demonstrates the physics engine. Worlds in which creatures live and evolve are in the **Browser**.
+At the first start, a paused welcome scene behind this window demonstrates the physics engine. To view it, press **F1** to hide this documentation and **Alt+B** to close the **Browser**. **Space** runs and pauses the simulation, and **F1** brings this documentation back. Worlds with living and evolving creatures are available in the **Browser**, as described below.
 
 ## Open a living world
 
-The **Browser** covers this window while it is in front, so read the steps first:
+The **Browser** may cover this window during the following steps, so read them first:
 
 1. Click the **Browser** window to bring it to the front. It is partly hidden behind this window. If it is closed, press **Alt+B**.
 2. Select the **Simulations** tab and the **Featured** workspace on the left, if they are not selected yet. Type *Hanging Garden/Base* into the filter field above the pictures.
@@ -23,6 +23,8 @@ ALIEN has many settings, and they are easiest to learn with worlds that already 
 1. [Watch a living world](watch-a-world.md). Explore a running world, follow a creature and read the statistics.
 2. [Play with parameters](play-with-parameters.md). Change the rules of the running world and watch how life reacts.
 3. [Work with AI agents](ai-agents.md). Connect an AI agent to ALIEN, describe in plain language what you want and let it build complex worlds and creatures.
+
+After these chapters, you can design worlds and creatures of your own, by hand or with an AI agent. The chapters of **Go further** explain the manual way. [Sandbox and editing](sandbox.md) shows how to draw matter and shape a world, [Your first creature](first-creature.md) builds a creature from its genome, and [Evolution experiments](evolution.md#your-own-experiment-from-scratch) sets up an evolution experiment from scratch.
 
 The buttons at the bottom of each chapter open the previous and the next chapter. The table of contents on the left opens any chapter, also to return after you have followed a link.
 
