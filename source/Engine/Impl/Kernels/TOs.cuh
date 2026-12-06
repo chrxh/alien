@@ -60,6 +60,8 @@ struct ConstructorTO
     bool separation;
     uint8_t numBranches;  // For separation = false
     int numConcatenations;
+    uint64_t spawningPointId;     // VALUE_NOT_SET_UINT64 if not placed by a spawning point
+    uint64_t spawningPointIndex;  // Index in TOs::spawningPoints, VALUE_NOT_SET_UINT64 if not contained
 
     // Genome data
     uint16_t geneIndex;
@@ -506,6 +508,39 @@ struct CreatureTO
     uint64_t creatureIndexOnGpu;
 };
 
+struct SpawningPointGenomeTO
+{
+    uint64_t genomeArrayIndex;
+    uint32_t lineageId;
+};
+
+struct SpawningPointTO
+{
+    uint64_t id;
+    float2 pos;
+    float2 vel;
+    SpawningPointMode mode;
+    bool separation;
+    uint32_t interval;  // For separation = true
+    int numConcatenations;
+    uint32_t autoTriggerInterval;
+    uint16_t restrictToColors;
+    uint32_t maxNumGenomes;
+    uint32_t numGenomes;
+    uint64_t genomesDataIndex;  // Heap index to SpawningPointGenomeTO[numGenomes], aligned to alignof(SpawningPointGenomeTO)
+    float3 color;
+    float radius;
+
+    // Process data
+    uint32_t timestepsSinceSpawn;
+
+    // Editing data
+    uint8_t selected;
+
+    // Temporary data
+    uint64_t spawningPointIndexOnGpu;  // Index in Entities::spawningPoints
+};
+
 struct TOs
 {
     ArraySizesForTOs capacities;
@@ -514,6 +549,8 @@ struct TOs
     ObjectTO* objects = nullptr;
     uint64_t* numEnergyParticles = nullptr;
     EnergyTO* energyParticles = nullptr;
+    uint64_t* numSpawningPoints = nullptr;
+    SpawningPointTO* spawningPoints = nullptr;
     uint64_t* numCreatures = nullptr;
     CreatureTO* creatures = nullptr;
     uint64_t* numGenomes = nullptr;

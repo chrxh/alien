@@ -6,10 +6,12 @@
 #include "CellProcessor.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "MutationProcessor.cuh"
+#include "SpawningPointProcessor.cuh"
 
 class ConstructorProcessor
 {
 public:
+    __inline__ __device__ static void processSpawnedSeeds(SimulationData& data);
     __inline__ __device__ static void checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void construct(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void countConstructorsNeedingEnergy(SimulationData& data);
@@ -75,16 +77,44 @@ private:
     __inline__ __device__ static float calcReservedEnergyToProvide(Constructor const& hostConstructor, Genome const& genome, Node const& node, int color);
     __inline__ __device__ static bool checkHostEnergyAndRequestExternalEnergyIfNeeded(SimulationData& data, Object* hostObject);
     __inline__ __device__ static bool checkAndReduceHostEnergy(SimulationData& data, Object* hostObject, ConstructionData const& constructionData);
-    __inline__ __device__ static bool hasEnergyForConstructionOrRequestExternalEnergy(Object* hostObject, float requiredEnergy);
+    __inline__ __device__ static bool hasEnergyForConstructionOrRequestExternalEnergy(SimulationData& data, Object* hostObject, float requiredEnergy);
     __inline__ __device__ static bool isExternalEnergyInflowAllowed(Object* hostObject);
     __inline__ __device__ static void
     activateNewObjectOnLastNodeOfConcatenation(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
     __inline__ __device__ static void setHeadCellOnFirstNode(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
+    __inline__ __device__ static bool hasSpawnedSeedFailed(Object* object);
+    __inline__ __device__ static void processSeparatingSeed(SimulationData& data, Object* object);
+    __inline__ __device__ static void processBoundConstructor(SimulationData& data, Object* object);
+    __inline__ __device__ static void returnEnergyToExternalPoolAndDie(SimulationData& data, Object* object);
+
+    static auto constexpr SpawnedSeedMaxAgeFactor = 4;
 };
 
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
+__inline__ __device__ void ConstructorProcessor::processSpawnedSeeds(SimulationData& data)
+{
+    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumOrigEntries());
+    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
+        auto object = data.entities.objects.at(i);
+        if (object->type != ObjectType_Cell || !object->typeData.cell.constructorAvailable) {
+            continue;
+        }
+        auto const& constructor = object->typeData.cell.constructor;
+        if (constructor.diesAfterOffspring()) {
+            processSeparatingSeed(data, object);
+        }
+
+        // processSeparatingSeed may have turned the seed into a bound constructor
+        if (constructor.diesAfterOffspring() && hasSpawnedSeedFailed(object)) {
+            returnEnergyToExternalPoolAndDie(data, object);
+        } else if (constructor.isBoundToSpawningPoint()) {
+            processBoundConstructor(data, object);
+        }
+    }
+}
+
 __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview)
 {
     // One thread block per constructor cell so that the whole block is available for genome mutation (see mutateCell).
@@ -103,6 +133,9 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
         if (threadIdx.x == 0) {
             object->typeData.cell.constructor.energyNeeded = false;
             object->typeData.cell.constructor.readyToConstruct = false;
+        }
+        if (object->typeData.cell.cellState == CellState_InstantDying && object->typeData.cell.constructor.isSpawnedSeed()) {
+            continue;
         }
         if (!CellProcessor::isCellReady(data, object)) {
             continue;
@@ -238,6 +271,9 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
                     constructor.provideEnergy = ProvideEnergy_CellOnly;
                 }
                 constructor.offspring = nullptr;
+                if (constructor.diesAfterOffspring()) {
+                    returnEnergyToExternalPoolAndDie(data, object);
+                }
 
                 // HACK for preview mode: Do not construct more than one offspring + move seed away
                 if (isPreview) {
@@ -723,7 +759,7 @@ __inline__ __device__ bool ConstructorProcessor::checkHostEnergyAndRequestExtern
         }
     }
 
-    return hasEnergyForConstructionOrRequestExternalEnergy(hostObject, requiredEnergy);
+    return hasEnergyForConstructionOrRequestExternalEnergy(data, hostObject, requiredEnergy);
 }
 
 __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(SimulationData& data, Object* hostObject, ConstructionData const& constructionData)
@@ -737,7 +773,7 @@ __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(Simula
     // Energy actually required for the node being constructed (derived from the offspring genome via constructionData). The early gate only
     // estimates this from the host genome, which may diverge from the offspring genome during ongoing construction, so re-check here.
     auto requiredEnergy = constructionData.neededUsableEnergy + constructionData.neededReservedEnergy;
-    if (!hasEnergyForConstructionOrRequestExternalEnergy(hostObject, requiredEnergy)) {
+    if (!hasEnergyForConstructionOrRequestExternalEnergy(data, hostObject, requiredEnergy)) {
         return false;
     }
 
@@ -752,7 +788,7 @@ __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(Simula
     return true;
 }
 
-__inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrRequestExternalEnergy(Object* hostObject, float requiredEnergy)
+__inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrRequestExternalEnergy(SimulationData& data, Object* hostObject, float requiredEnergy)
 {
     auto& hostCell = hostObject->typeData.cell;
     auto& constructor = hostCell.constructor;
@@ -761,6 +797,9 @@ __inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrReque
     // The reserve is earmarked for the construction, so a host slightly below normal energy must not block it
     auto availableEnergyForConstruction = constructor.reservedEnergy + max(0.0f, hostCell.usableEnergy - normalCellEnergy);
     if (availableEnergyForConstruction < requiredEnergy) {
+        if (constructor.isSpawnedSeed()) {
+            return SpawningPointProcessor::tryProvideEnergy(data, hostObject, requiredEnergy - availableEnergyForConstruction);
+        }
 
         // ... if not = > requesting external energy if possible
         if (isExternalEnergyInflowAllowed(hostObject)) {
@@ -811,4 +850,72 @@ __inline__ __device__ void ConstructorProcessor::setHeadCellOnFirstNode(Object* 
     if (constructionData.isFirstNode && ConstructorHelper::createsNewCreature(constructor)) {
         newObject->typeData.cell.headCell = true;
     }
+}
+
+__inline__ __device__ bool ConstructorProcessor::hasSpawnedSeedFailed(Object* object)
+{
+    auto& cell = object->typeData.cell;
+    auto const& constructor = cell.constructor;
+    cell.age += TIMESTEPS_PER_CELL_FUNCTION;
+    if (ConstructorHelper::hasLostConstruction(object)) {
+        return true;
+    }
+
+    // With infinite concatenations, the seed builds until its creature gets separated
+    if (ConstructorHelper::hasInfiniteConcatenations(constructor)) {
+        return false;
+    }
+    auto const& genome = *cell.creature->genome;
+    uint64_t numNodes = genome.numGenes > 0 ? genome.genes[0].numNodes : 0;
+    uint64_t numConcatenations = max(1, constructor.numConcatenations);
+    auto triggerInterval = max(constructor.autoTriggerInterval, static_cast<uint32_t>(TIMESTEPS_PER_CELL_FUNCTION));
+    auto maxAge = (numNodes * numConcatenations + 1) * triggerInterval * SpawnedSeedMaxAgeFactor;
+    return cell.age > maxAge;
+}
+
+__inline__ __device__ void ConstructorProcessor::processSeparatingSeed(SimulationData& data, Object* object)
+{
+    auto spawningPoint = SpawningPointProcessor::getSpawningPoint(data, object);
+    if (spawningPoint == nullptr) {
+        return;
+    }
+
+    // After separation was switched off, the seed continues as the bound constructor of its spawning point
+    if (!spawningPoint->separation) {
+        object->typeData.cell.constructor.separation = false;
+        return;
+    }
+    SpawningPointProcessor::reportSeparatingSeed(spawningPoint);
+    if (SpawningPointProcessor::isSeedAtSpawningPoint(data, spawningPoint, object)) {
+        SpawningPointProcessor::moveSeedWithSpawningPoint(spawningPoint, object);
+    }
+}
+
+__inline__ __device__ void ConstructorProcessor::processBoundConstructor(SimulationData& data, Object* object)
+{
+    auto spawningPoint = SpawningPointProcessor::tryClaimSpawningPoint(data, object);
+    if (spawningPoint == nullptr) {
+        returnEnergyToExternalPoolAndDie(data, object);
+        return;
+    }
+    SpawningPointProcessor::moveSeedWithSpawningPoint(spawningPoint, object);
+    auto& constructor = object->typeData.cell.constructor;
+    constructor.autoTriggerInterval = spawningPoint->autoTriggerInterval;
+    constructor.numConcatenations = spawningPoint->numConcatenations;
+    if (ConstructorHelper::hasLostConstruction(object)) {
+        SpawningPointProcessor::exchangeGenome(data, spawningPoint, object);
+    }
+}
+
+__inline__ __device__ void ConstructorProcessor::returnEnergyToExternalPoolAndDie(SimulationData& data, Object* object)
+{
+    auto& cell = object->typeData.cell;
+    if (*data.externalEnergy != Infinity<float>::value) {
+        atomicAdd(data.externalEnergy, toDouble(cell.getEnergy()));
+    }
+    cell.usableEnergy = 0;
+    cell.rawEnergy = 0;
+    cell.constructor.reservedEnergy = 0;
+    object->setStatic(false);
+    cell.cellState = CellState_InstantDying;
 }

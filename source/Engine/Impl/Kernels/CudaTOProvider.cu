@@ -39,11 +39,13 @@ TOs _CudaTOProvider::provideDataTO(ArraySizesForTOs const& requiredCapacity)
             checkAndExtendCapacity(_to->genes, *_to->numGenes, _to->capacities.genes, requiredCapacity.genes);
             checkAndExtendCapacity(_to->nodes, *_to->numNodes, _to->capacities.nodes, requiredCapacity.nodes);
             checkAndExtendCapacity(_to->heap, *_to->heapSize, _to->capacities.heap, requiredCapacity.heap);
+            checkAndExtendCapacity(_to->spawningPoints, *_to->numSpawningPoints, _to->capacities.spawningPoints, requiredCapacity.spawningPoints);
         } else {
             TOs result;
             result.capacities = requiredCapacity;
             CudaMemoryManager::getInstance().acquireMemory(1, result.numObjects);
             CudaMemoryManager::getInstance().acquireMemory(1, result.numEnergyParticles);
+            CudaMemoryManager::getInstance().acquireMemory(1, result.numSpawningPoints);
             CudaMemoryManager::getInstance().acquireMemory(1, result.numCreatures);
             CudaMemoryManager::getInstance().acquireMemory(1, result.numGenomes);
             CudaMemoryManager::getInstance().acquireMemory(1, result.numGenes);
@@ -56,8 +58,10 @@ TOs _CudaTOProvider::provideDataTO(ArraySizesForTOs const& requiredCapacity)
             CudaMemoryManager::getInstance().acquireMemory(requiredCapacity.genes, result.genes);
             CudaMemoryManager::getInstance().acquireMemory(requiredCapacity.nodes, result.nodes);
             CudaMemoryManager::getInstance().acquireMemory(requiredCapacity.heap, result.heap);
+            CudaMemoryManager::getInstance().acquireMemory(requiredCapacity.spawningPoints, result.spawningPoints);
             setValueToDevice(result.numObjects, static_cast<uint64_t>(0));
             setValueToDevice(result.numEnergyParticles, static_cast<uint64_t>(0));
+            setValueToDevice(result.numSpawningPoints, static_cast<uint64_t>(0));
             setValueToDevice(result.numCreatures, static_cast<uint64_t>(0));
             setValueToDevice(result.numGenomes, static_cast<uint64_t>(0));
             setValueToDevice(result.numGenes, static_cast<uint64_t>(0));
@@ -81,9 +85,11 @@ void _CudaTOProvider::destroy()
     CudaMemoryManager::getInstance().freeMemory(_to->genes);
     CudaMemoryManager::getInstance().freeMemory(_to->nodes);
     CudaMemoryManager::getInstance().freeMemory(_to->heap);
+    CudaMemoryManager::getInstance().freeMemory(_to->spawningPoints);
 
     CudaMemoryManager::getInstance().freeMemory(_to->numObjects);
     CudaMemoryManager::getInstance().freeMemory(_to->numEnergyParticles);
+    CudaMemoryManager::getInstance().freeMemory(_to->numSpawningPoints);
     CudaMemoryManager::getInstance().freeMemory(_to->numCreatures);
     CudaMemoryManager::getInstance().freeMemory(_to->numGenomes);
     CudaMemoryManager::getInstance().freeMemory(_to->numGenes);

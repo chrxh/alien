@@ -121,6 +121,7 @@ namespace
         }
         std::erase_if(result._objects, [&](auto const& object) { return removedObjectIds.contains(object._id); });
         std::erase_if(result._energies, [&](auto const& energy) { return !isCovered(energy._pos); });
+        std::erase_if(result._spawningPoints, [&](auto const& spawningPoint) { return !isCovered(spawningPoint._pos); });
 
         dropReferencesToRemovedObjects(result, removedObjectIds);
         syncCreaturesWithRemainingCells(result);
@@ -142,6 +143,9 @@ namespace
         for (auto const& genome : content._genomes) {
             numberGenerator.adaptMaxEntityId(genome._id);
         }
+        for (auto const& spawningPoint : content._spawningPoints) {
+            numberGenerator.adaptMaxEntityId(spawningPoint._id);
+        }
     }
 
     void mapPositionsIntoWorld(ContentDesc& content, IntVector2D const& worldSize)
@@ -152,6 +156,9 @@ namespace
         }
         for (auto& energy : content._energies) {
             energy._pos = space.getCorrectedPosition(energy._pos);
+        }
+        for (auto& spawningPoint : content._spawningPoints) {
+            spawningPoint._pos = space.getCorrectedPosition(spawningPoint._pos);
         }
     }
 }
@@ -232,6 +239,12 @@ void DescEditService::addIfSpaceAvailable(ContentDesc& result, Occupancy& occupa
         if (!isCellPresent(occupancy, space, energy._pos, distance)) {
             result._energies.emplace_back(energy);
             occupancy[toIntVector2D(energy._pos)].emplace_back(energy._pos);
+        }
+    }
+    for (auto const& spawningPoint : toAdd._spawningPoints) {
+        if (!isCellPresent(occupancy, space, spawningPoint._pos, distance)) {
+            result._spawningPoints.emplace_back(spawningPoint);
+            occupancy[toIntVector2D(spawningPoint._pos)].emplace_back(spawningPoint._pos);
         }
     }
 }
@@ -338,13 +351,16 @@ void DescEditService::setCenter(ContentDesc& description, RealVector2D const& ce
 RealVector2D DescEditService::calcCenter(ContentDesc const& description) const
 {
     RealVector2D result;
-    auto numEntities = description._objects.size() + description._energies.size();
+    auto numEntities = description._objects.size() + description._energies.size() + description._spawningPoints.size();
     for (auto const& object : description._objects) {
         result += object._pos;
     }
 
     for (auto const& energyParticle : description._energies) {
         result += energyParticle._pos;
+    }
+    for (auto const& spawningPoint : description._spawningPoints) {
+        result += spawningPoint._pos;
     }
     result /= numEntities;
     return result;
@@ -358,6 +374,9 @@ void DescEditService::shift(ContentDesc& description, RealVector2D const& delta)
 
     for (auto& energyParticle : description._energies) {
         energyParticle._pos += delta;
+    }
+    for (auto& spawningPoint : description._spawningPoints) {
+        spawningPoint._pos += delta;
     }
 }
 
@@ -376,6 +395,9 @@ void DescEditService::rotate(ContentDesc& description, float angle) const
     }
     for (auto& energyParticle : description._energies) {
         rotate(energyParticle._pos);
+    }
+    for (auto& spawningPoint : description._spawningPoints) {
+        rotate(spawningPoint._pos);
     }
 }
 
@@ -516,28 +538,37 @@ bool DescEditService::isCellPresent(Occupancy const& cellPosBySlot, SpaceCalcula
     return false;
 }
 
-uint64_t DescEditService::getId(ExtendedObjectOrEnergyDesc const& entity) const
+uint64_t DescEditService::getId(EntityDesc const& entity) const
 {
     if (std::holds_alternative<ExtendedObjectDesc>(entity)) {
         return std::get<ExtendedObjectDesc>(entity).object._id;
     }
+    if (std::holds_alternative<SpawningPointDesc>(entity)) {
+        return std::get<SpawningPointDesc>(entity)._id;
+    }
     return std::get<EnergyDesc>(entity)._id;
 }
 
-RealVector2D DescEditService::getPos(ExtendedObjectOrEnergyDesc const& entity) const
+RealVector2D DescEditService::getPos(EntityDesc const& entity) const
 {
     if (std::holds_alternative<ExtendedObjectDesc>(entity)) {
         return std::get<ExtendedObjectDesc>(entity).object._pos;
     }
+    if (std::holds_alternative<SpawningPointDesc>(entity)) {
+        return std::get<SpawningPointDesc>(entity)._pos;
+    }
     return std::get<EnergyDesc>(entity)._pos;
 }
 
-std::vector<ExtendedObjectOrEnergyDesc> DescEditService::getObjects(ContentDesc const& description) const
+std::vector<EntityDesc> DescEditService::getObjects(ContentDesc const& description) const
 {
-    std::vector<ExtendedObjectOrEnergyDesc> result;
-    result.reserve(description._energies.size() + description._objects.size());
+    std::vector<EntityDesc> result;
+    result.reserve(description._energies.size() + description._objects.size() + description._spawningPoints.size());
     for (auto const& energyParticle : description._energies) {
         result.emplace_back(energyParticle);
+    }
+    for (auto const& spawningPoint : description._spawningPoints) {
+        result.emplace_back(spawningPoint);
     }
 
     std::unordered_map<uint64_t, GenomeDesc const*> genomeById;

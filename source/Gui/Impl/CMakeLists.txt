@@ -43,6 +43,8 @@ add_library(GuiImpl
     ColorMatrixDialog.h
     ConsoleModeController.cpp
     ConsoleModeController.h
+    CreateSpawningPointDialog.cpp
+    CreateSpawningPointDialog.h
     CreateUserDialog.cpp
     CreateUserDialog.h
     CreatorController.cpp

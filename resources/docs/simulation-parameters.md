@@ -161,6 +161,12 @@ These parameters exist for layers only.
 | --- | --- | --- |
 | Connection distance | 3.5 | When a constructor places the first cell of a construction or of a further branch, the construction is postponed if the new connection would cross existing connections within this distance. Later cells are not checked. Per color. |
 
+## Spawning points
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| Genome uptake interval | 10000 | Number of time steps after which each spawning point in the mode Collecting adds the genome of the most frequent lineage that passes its color filter and is not yet in its genome list. |
+
 ## Mutations
 
 | Parameter | Default | Meaning |

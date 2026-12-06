@@ -165,9 +165,10 @@ McpToolResult McpEditTools::selectAt(boost::json::object const& arguments) const
     auto selection = _SimulationFacade::get()->getSelectionShallowData();
     return {
         .text = std::format(
-            "The selection contains {} objects and {} energy particles.",
+            "The selection contains {} objects, {} energy particles and {} spawning points.",
             StringHelper::format(static_cast<uint64_t>(selection.numObjects)),
-            StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)))};
+            StringHelper::format(static_cast<uint64_t>(selection.numEnergyParticles)),
+            StringHelper::format(static_cast<uint64_t>(selection.numSpawningPoints)))};
 }
 
 McpToolResult McpEditTools::glueSelection(boost::json::object const& arguments) const
@@ -287,7 +288,7 @@ SelectionShallowData McpEditTools::getNonEmptySelection() const
 {
     _SimulationFacade::get()->updateSelection();
     auto result = _SimulationFacade::get()->getSelectionShallowData();
-    if (result.numObjects == 0 && result.numEnergyParticles == 0) {
+    if (result.numObjects == 0 && result.numEnergyParticles == 0 && result.numSpawningPoints == 0) {
         throw std::invalid_argument("Nothing is selected. Select objects with select_area or select_at first.");
     }
     return result;

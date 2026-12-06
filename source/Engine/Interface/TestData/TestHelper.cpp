@@ -47,6 +47,8 @@ bool TestHelper::compare(ContentDesc left, ContentDesc right)
     std::sort(right._creatures.begin(), right._creatures.end(), [](auto const& left, auto const& right) { return left._id < right._id; });
     std::sort(left._genomes.begin(), left._genomes.end(), [](auto const& left, auto const& right) { return left._id < right._id; });
     std::sort(right._genomes.begin(), right._genomes.end(), [](auto const& left, auto const& right) { return left._id < right._id; });
+    std::sort(left._spawningPoints.begin(), left._spawningPoints.end(), [](auto const& left, auto const& right) { return left._id < right._id; });
+    std::sort(right._spawningPoints.begin(), right._spawningPoints.end(), [](auto const& left, auto const& right) { return left._id < right._id; });
 
     return left == right;
 }

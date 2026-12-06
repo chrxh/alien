@@ -17,6 +17,8 @@ namespace
 
         // Object
         {EntityAttribute::ObjectId, "Unique 64 bit id of the object. It is assigned by the simulation and cannot be changed."},
+        {EntityAttribute::ObjectSpawningPointId,
+         "This cell is the seed of the spawning point with this id. It builds the creatures of the spawning point and is controlled by it."},
         {EntityAttribute::Position, "Position of the object in world coordinates."},
         {EntityAttribute::Velocity, "Velocity of the object in world units per time step."},
         {EntityAttribute::Stiffness, "Resistance of the object against deformation of its connections."},
@@ -389,6 +391,30 @@ namespace
         {EntityAttribute::CreatureResistanceToInjection, "If active, injector cells cannot overwrite the genome of this creature."},
         {EntityAttribute::CreatureApplyMetaMutations, "If active, the mutation rates stored in the genome are themselves subject to mutation."},
         {EntityAttribute::CreatureEditGenome, "Opens the genome of the creature in the genome editor."},
+
+        // Spawning point
+        {EntityAttribute::SpawningPointId, "Unique 64 bit id of the spawning point."},
+        {EntityAttribute::SpawningPointPosition, "Position of the spawning point in world coordinates. New creatures are built here."},
+        {EntityAttribute::SpawningPointVelocity,
+         "Velocity of the spawning point. Its seed moves along with it and pulls the creature under construction, until the creature is released."},
+        {EntityAttribute::SpawningPointMode,
+         "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
+        {EntityAttribute::SpawningPointSeparation,
+         "If enabled, the spawning point builds one creature at a time and releases it when it is finished. If disabled, one creature "
+         "grows attached to a cell at the spawning point and is built again from a random genome of the list as soon as it gets separated."},
+        {EntityAttribute::SpawningPointInterval,
+         "Minimum number of time steps between two creatures. A new creature is only started when the previous one has been released and the "
+         "external energy pool holds the energy for it. Only applies with separation."},
+        {EntityAttribute::SpawningPointNumConcatenations,
+         "How often the gene is built in a row, each attached to the previous one. With separation, the creature is released after the last "
+         "repetition. With infinitely many repetitions, it grows until it gets separated."},
+        {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
+        {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
+        {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},
+        {EntityAttribute::SpawningPointColor, "Color of the circle that marks the spawning point in the world."},
+        {EntityAttribute::SpawningPointRadius, "Radius of the circle that marks the spawning point in the world."},
+        {EntityAttribute::SpawningPointGenomes,
+         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes."},
     });
 
     constexpr bool isComplete()

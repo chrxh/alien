@@ -18,16 +18,18 @@ public:
     bool isObjectInspectionPossible() const;
     bool isGenomeInspectionPossible() const;
     bool isCreatureInspectionPossible() const;
+    bool isSpawningPointInspectionPossible() const;
     void onInspectSelectedObjects();
     void onInspectSelectedGenomes();
     void onInspectSelectedCreatures();
+    void onInspectSelectedSpawningPoints();
 
 private:
     void init() override {}
     void process() override;
     void shutdown() override {}
 
-    bool inspectObjects(std::vector<ExtendedObjectOrEnergyDesc> const& entities, bool creatureMode);
+    bool inspectObjects(std::vector<EntityDesc> const& entities, bool creatureMode);
 
     std::vector<InspectionWindow> _inspectorWindows;
 };

@@ -254,6 +254,13 @@ void EditKernelsService::changeSimulationData(KernelLaunchSettings const& launch
         cudaDeviceSynchronize();
         CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
     }
+    if (copyToHost(changeTO.numSpawningPoints) == 1) {
+        launchKernelOnDefaultStream(KERNEL(cudaAdaptNumberGenerator), LaunchConfig{launchSettings.numBlocks, 8}, data.primaryNumberGen, changeTO);
+        launchKernelOnDefaultStream(KERNEL(cudaSetGenomeDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, changeTO);
+        launchKernelOnDefaultStream(KERNEL(cudaChangeSpawningPoint), LaunchConfig{launchSettings.numBlocks, 8}, data, changeTO);
+        cudaDeviceSynchronize();
+        CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
+    }
     cudaDeviceSynchronize();
 
     GarbageCollectorKernelsService::get().cleanupAfterDataManipulation(launchSettings, data);

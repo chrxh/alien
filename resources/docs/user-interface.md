@@ -63,7 +63,7 @@ The [Sandbox and editing](sandbox.md) chapter explains these tools in detail.
 | **Simulation** | New (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save picture, Run and Pause (Space) |
 | **Network** | Browser (Alt+B), Login (Alt+L), Logout, Delete user |
 | **Windows** | Temporal control (Alt+1), Spatial control (Alt+2), Statistics (Alt+3), Simulation parameters (Alt+4), MCP server (Alt+5), Log (Alt+6) |
-| **Editor** | Genome editor (Alt+W), Allow object editing (Alt+E), Inspect objects (Alt+N), Inspect genomes (Alt+F), Inspect creatures (Alt+P), Close inspections and Deselect (Esc), Copy (Ctrl+C), Paste (Ctrl+V), Delete (Del) |
+| **Editor** | Genome editor (Alt+W), Allow object editing (Alt+E), Inspect objects (Alt+N), Inspect genomes (Alt+F), Inspect creatures (Alt+P), Inspect spawning points (Alt+S), Close inspections and Deselect (Esc), Copy (Ctrl+C), Paste (Ctrl+V), Delete (Del) |
 | **View** | Cell info overlay (Alt+O), Message overlay (Alt+X), Render UI (Alt+U), Render simulation (Alt+I), Console mode (Alt+C) |
 | **Tools** | Mass operations (Alt+H), Image converter (Alt+Y), Recorder (Alt+V) |
 | **Settings** | Save on exit, Dark mode, Display settings, Network settings, Debug mode |
@@ -105,7 +105,7 @@ Designs and edits genomes, the blueprints of creatures. It shows the genome on t
 
 ### Inspection windows
 
-In edit mode, select objects and press **Alt+N** to open an inspection window for each of them. At most 20 inspection windows can be open at the same time. If objects and energy particles are selected together, only the objects get a window. Each window shows all properties: position, velocity, energy, connections, the cell type with its settings and the neural network. Most of them can be edited, but the object id, the connections and almost all creature values, such as the generation, are only displayed. **Alt+P** shows the creature of a selected cell and **Alt+F** opens the genome of that creature in the genome editor. **Esc** closes all inspection windows.
+In edit mode, select objects and press **Alt+N** to open an inspection window for each of them. At most 20 inspection windows can be open at the same time. If objects and energy particles are selected together, only the objects get a window. Each window shows all properties: position, velocity, energy, connections, the cell type with its settings and the neural network. Most of them can be edited, but the object id, the connections and almost all creature values, such as the generation, are only displayed. **Alt+P** shows the creature of a selected cell and **Alt+F** opens the genome of that creature in the genome editor. **Alt+N** leaves out spawning points. **Alt+S** opens a window for each selected spawning point. **Esc** closes all inspection windows.
 
 ### Browser
 

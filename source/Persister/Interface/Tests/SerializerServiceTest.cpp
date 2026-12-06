@@ -378,6 +378,36 @@ TEST_F(SerializerServiceTests, singleEnergyParticle)
     testSerializationAndDeserialization(data);
 }
 
+TEST_F(SerializerServiceTests, spawningPoints)
+{
+    ContentDesc data;
+    data._spawningPoints.emplace_back(
+        SpawningPointDesc()
+            .pos({12.0f, 34.0f})
+            .vel({0.4f, -0.1f})
+            .mode(SpawningPointMode_Collecting)
+            .separation(false)
+            .interval(123)
+            .numConcatenations(ConstructorDesc::NumConcatenations_Infinite)
+            .autoTriggerInterval(30)
+            .restrictToColors(0b101)
+            .maxNumGenomes(7)
+            .color({0.1f, 0.3f, 0.5f})
+            .radius(2.5f)
+            .timestepsSinceSpawn(45)
+            .genomes({
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(3)})})).lineageId(3),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second")).lineageId(5),
+            }));
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({1.0f, 2.0f}));
+    data.addCreature(
+        {ObjectDesc().pos({12.0f, 34.0f}).type(CellDesc().constructor(ConstructorDesc().spawningPointId(data._spawningPoints.front()._id)))},
+        CreatureDesc(),
+        GenomeDesc());
+
+    testSerializationAndDeserialization(data);
+}
+
 using ObjectParameter = DescTestDataFactory::ObjectParameter;
 class SerializerServiceTests_AllCellTypes
     : public SerializerServiceTests

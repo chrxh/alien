@@ -126,8 +126,10 @@ void SimulationKernelsService::launchTimestepKernels(
         // Cell type-specific functions
         launchKernel(KERNEL(cudaNextTimestep_cellType_prepare_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_generator), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_processSpawnedSeeds), LaunchConfig{numBlocks, 8}, _stream, data);
         // The constructor mutates the host genome before cloning; the mutation needs NEURAL_NET_INPUTS threads per block.
         launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, false);
+        launchKernel(KERNEL(cudaNextTimestep_spawningPoints_createSeeds), LaunchConfig{1, 64}, _stream, data);
         launchGeneGraphKernels(_stream, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_construct), LaunchConfig{numBlocks, 1}, _stream, data, statistics, false);
         launchKernel(KERNEL(cudaNextTimestep_constructor_countConstructorsNeedingEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
@@ -403,6 +405,16 @@ void SimulationKernelsService::calcTimestepForPreview(
         // Wait for the graph to complete before garbage collection
         CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     }
+}
+
+void SimulationKernelsService::takeUpGenomesBySpawningPoints(
+    SettingsForSimulation const& settings,
+    SimulationData const& data,
+    SimulationStatistics const& statistics)
+{
+    auto const& launchSettings = settings.kernelLaunchSettings;
+    launchKernelOnDefaultStream(KERNEL(cudaSelectGenomesForUptakeBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 64}, data, statistics);
+    launchKernelOnDefaultStream(KERNEL(cudaTakeUpGenomesBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data);
 }
 
 void SimulationKernelsService::prepareForSimulationParametersChanges(SettingsForSimulation const& settings, SimulationData const& data)

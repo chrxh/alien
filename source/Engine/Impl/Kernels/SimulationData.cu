@@ -46,7 +46,9 @@ bool SimulationData::shouldResize(ArraySizesForGpuEntities const& sizeDelta)
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
     calcArraySizes(cellArraySizeResult, particleArraySizeResult, sizeDelta.objectArray, sizeDelta.energyArray);
+    // Spawning points are only added by the host, so their array cannot fill up without a size delta
     return entities.objects.shouldResize_host(cellArraySizeResult) || entities.energies.shouldResize_host(particleArraySizeResult)
+        || (sizeDelta.spawningPointArray > 0 && entities.spawningPoints.shouldResize_host(sizeDelta.spawningPointArray))
         || entities.heap.shouldResize_host(sizeDelta.heap);
 }
 
@@ -57,6 +59,7 @@ void SimulationData::resizeTempObjects(ArraySizesForGpuEntities const& size)
 
     resizeTargetIntern(entities.objects, tempEntities.objects, cellArraySizeResult);
     resizeTargetIntern(entities.energies, tempEntities.energies, particleArraySizeResult);
+    resizeTargetIntern(entities.spawningPoints, tempEntities.spawningPoints, size.spawningPointArray);
     resizeTargetIntern(entities.heap, tempEntities.heap, size.heap);
 }
 
@@ -67,9 +70,11 @@ void SimulationData::resizeObjectsAndTempObjects(ArraySizesForGpuEntities const&
 
     entities.objects.resize(cellArraySizeResult);
     entities.energies.resize(particleArraySizeResult);
+    entities.spawningPoints.resize(size.spawningPointArray);
     entities.heap.resize(size.heap);
     tempEntities.objects.resize(cellArraySizeResult);
     tempEntities.energies.resize(particleArraySizeResult);
+    tempEntities.spawningPoints.resize(size.spawningPointArray);
     tempEntities.heap.resize(size.heap);
 
     resizeAuxiliaryData();
@@ -79,6 +84,7 @@ void SimulationData::resizeObjectsByMatchingTempObjects()
 {
     entities.objects.resize(tempEntities.objects.getCapacity_host());
     entities.energies.resize(tempEntities.energies.getCapacity_host());
+    entities.spawningPoints.resize(tempEntities.spawningPoints.getCapacity_host());
     entities.heap.resize(tempEntities.heap.getCapacity_host());
 
     resizeAuxiliaryData();

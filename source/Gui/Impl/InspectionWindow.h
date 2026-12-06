@@ -20,14 +20,20 @@ public:
 
     bool isClosed() const;
     uint64_t getId() const;
+    RealVector2D getInitialPos() const;
 
 private:
     bool isExtendedObject() const;
+    bool isSpawningPoint() const;
     std::string generateTitle() const;
 
     void processObject(ExtendedObjectDesc& extendedObject);
     void processCreature(ExtendedObjectDesc& extendedObject);
     void processParticle(EnergyDesc particle);
+    void processSpawningPoint(SpawningPointDesc spawningPoint);
+    void processSpawningPointAppearanceNode(SpawningPointDesc& spawningPoint);
+    void processSpawningPointPropertiesNode(SpawningPointDesc& spawningPoint);
+    void processSpawningPointGenomesNode(SpawningPointDesc& spawningPoint);
     void applyPendingSignalEntries(ExtendedObjectDesc& extendedObject);
 
     void processObjectNode(ObjectDesc& object);

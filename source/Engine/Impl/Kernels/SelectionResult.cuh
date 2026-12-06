@@ -30,6 +30,7 @@ public:
         _selectionShallowData->numCreatures = 0;
         _selectionShallowData->numClusterCells = 0;
         _selectionShallowData->numEnergyParticles = 0;
+        _selectionShallowData->numSpawningPoints = 0;
 
         _selectionShallowData->centerPosX = 0;
         _selectionShallowData->centerPosY = 0;
@@ -87,9 +88,20 @@ public:
         collectClusterBounds(pos);
     }
 
+    __device__ void collectSpawningPoint(float2 pos)
+    {
+        atomicAdd(&_selectionShallowData->numSpawningPoints, 1);
+        atomicAdd(&_selectionShallowData->centerPosX, pos.x);
+        atomicAdd(&_selectionShallowData->centerPosY, pos.y);
+        atomicAdd(&_selectionShallowData->clusterCenterPosX, pos.x);
+        atomicAdd(&_selectionShallowData->clusterCenterPosY, pos.y);
+        collectBounds(pos);
+        collectClusterBounds(pos);
+    }
+
     __device__ void finalize(WorldGeometry const& world, bool mapCorrection)
     {
-        auto numEntities = _selectionShallowData->numObjects + _selectionShallowData->numEnergyParticles;
+        auto numEntities = _selectionShallowData->numObjects + _selectionShallowData->numEnergyParticles + _selectionShallowData->numSpawningPoints;
         if (numEntities > 0) {
             _selectionShallowData->centerPosX /= numEntities;
             _selectionShallowData->centerPosY /= numEntities;
@@ -112,7 +124,7 @@ public:
             _selectionShallowData->maxPosY = 0;
         }
 
-        auto numExtEntities = _selectionShallowData->numClusterCells + _selectionShallowData->numEnergyParticles;
+        auto numExtEntities = _selectionShallowData->numClusterCells + _selectionShallowData->numEnergyParticles + _selectionShallowData->numSpawningPoints;
         if (numExtEntities > 0) {
             _selectionShallowData->clusterCenterPosX /= numExtEntities;
             _selectionShallowData->clusterCenterPosY /= numExtEntities;

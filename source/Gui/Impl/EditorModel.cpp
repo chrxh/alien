@@ -23,7 +23,8 @@ void EditorModel::update()
 
 bool EditorModel::isSelectionEmpty() const
 {
-    return 0 == _selectionShallowData.numObjects && 0 == _selectionShallowData.numClusterCells && 0 == _selectionShallowData.numEnergyParticles;
+    return 0 == _selectionShallowData.numObjects && 0 == _selectionShallowData.numClusterCells && 0 == _selectionShallowData.numEnergyParticles
+        && 0 == _selectionShallowData.numSpawningPoints;
 }
 
 bool EditorModel::isCellSelectionEmpty() const
@@ -41,17 +42,17 @@ bool EditorModel::existsInspectedEntity(uint64_t id) const
     return _inspectedEntityById.find(id) != _inspectedEntityById.end();
 }
 
-ExtendedObjectOrEnergyDesc EditorModel::getInspectedEntity(uint64_t id) const
+EntityDesc EditorModel::getInspectedEntity(uint64_t id) const
 {
     return _inspectedEntityById.at(id);
 }
 
-void EditorModel::addInspectedEntity(ExtendedObjectOrEnergyDesc const& entity)
+void EditorModel::addInspectedEntity(EntityDesc const& entity)
 {
     _inspectedEntityById.insert_or_assign(DescEditService::get().getId(entity), entity);
 }
 
-void EditorModel::setInspectedEntities(std::vector<ExtendedObjectOrEnergyDesc> const& inspectedEntities)
+void EditorModel::setInspectedEntities(std::vector<EntityDesc> const& inspectedEntities)
 {
     _inspectedEntityById.clear();
     for (auto const& entity : inspectedEntities) {

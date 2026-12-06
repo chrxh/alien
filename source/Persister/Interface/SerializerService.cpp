@@ -1029,6 +1029,26 @@ namespace
     auto constexpr Id_Creature_AccumulatedMutationsInLineage = SerializationKey(10, "accumulatedMutationsInLineage");
     auto constexpr Id_Creature_NextConstructionId = SerializationKey(11, "nextConstructionId");
 
+    auto constexpr Id_SpawningPointGenome_Genome = SerializationKey(0, "genome");
+    auto constexpr Id_SpawningPointGenome_LineageId = SerializationKey(1, "lineageId");
+
+    auto constexpr Id_SpawningPoint_Id = SerializationKey(0, "id");
+    auto constexpr Id_SpawningPoint_Pos = SerializationKey(1, "pos");
+    auto constexpr Id_SpawningPoint_Mode = SerializationKey(2, "mode");
+    auto constexpr Id_SpawningPoint_Interval = SerializationKey(3, "interval");
+    auto constexpr Id_SpawningPoint_RestrictToColors = SerializationKey(4, "restrictToColors");
+    auto constexpr Id_SpawningPoint_MaxNumGenomes = SerializationKey(5, "maxNumGenomes");
+    auto constexpr Id_SpawningPoint_Genomes = SerializationKey(6, "genomes");
+    auto constexpr Id_SpawningPoint_TimestepsSinceSpawn = SerializationKey(7, "timestepsSinceSpawn");
+    auto constexpr Id_SpawningPoint_ColorR = SerializationKey(8, "colorR");
+    auto constexpr Id_SpawningPoint_ColorG = SerializationKey(9, "colorG");
+    auto constexpr Id_SpawningPoint_ColorB = SerializationKey(10, "colorB");
+    auto constexpr Id_SpawningPoint_Radius = SerializationKey(11, "radius");
+    auto constexpr Id_SpawningPoint_Separation = SerializationKey(12, "separation");
+    auto constexpr Id_SpawningPoint_NumConcatenations = SerializationKey(13, "numConcatenations");
+    auto constexpr Id_SpawningPoint_AutoTriggerInterval = SerializationKey(14, "autoTriggerInterval");
+    auto constexpr Id_SpawningPoint_Vel = SerializationKey(15, "vel");
+
     auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
 
     auto constexpr Id_Fluid_Energy = SerializationKey(0, "energy");
@@ -1088,6 +1108,7 @@ namespace
     auto constexpr Id_Constructor_Separation = SerializationKey(11, "separation");
     auto constexpr Id_Constructor_NumBranches = SerializationKey(12, "numBranches");
     auto constexpr Id_Constructor_NumConcatenations = SerializationKey(13, "numConcatenations");
+    auto constexpr Id_Constructor_SpawningPointId = SerializationKey(16, "spawningPointId");
 
     auto constexpr Id_Defender_Mode = SerializationKey(0, "mode");
 
@@ -1212,6 +1233,7 @@ namespace
     auto constexpr Id_Desc_Energies = SerializationKey(1, "energies");
     auto constexpr Id_Desc_Creatures = SerializationKey(2, "creatures");
     auto constexpr Id_Desc_Genomes = SerializationKey(3, "genomes");
+    auto constexpr Id_Desc_SpawningPoints = SerializationKey(4, "spawningPoints");
 
     // Serialized type ids
     auto constexpr Id_ObjectType_Solid = SerializationKey(0, "solid");
@@ -1334,6 +1356,7 @@ namespace cereal
         scope.addMember(Id_Constructor_Separation, data._separation, defaultObject._separation);
         scope.addMember(Id_Constructor_NumBranches, data._numBranches, defaultObject._numBranches);
         scope.addMember(Id_Constructor_NumConcatenations, data._numConcatenations, defaultObject._numConcatenations);
+        scope.addMember(Id_Constructor_SpawningPointId, data._spawningPointId, defaultObject._spawningPointId);
     }
     SPLIT_SERIALIZATION(ConstructorDesc)
 
@@ -1858,6 +1881,40 @@ namespace cereal
     SPLIT_SERIALIZATION(EnergyDesc)
 
     template <class Archive>
+    void loadSave(SerializationTask task, Archive& ar, SpawningPointGenomeDesc& data)
+    {
+        SpawningPointGenomeDesc defaultObject;
+        auto scope = getSerializationScope(task, ar);
+        scope.addMember(Id_SpawningPointGenome_LineageId, data._lineageId, defaultObject._lineageId);
+        scope.addDesc(Id_SpawningPointGenome_Genome, data._genome);
+    }
+    SPLIT_SERIALIZATION(SpawningPointGenomeDesc)
+
+    template <class Archive>
+    void loadSave(SerializationTask task, Archive& ar, SpawningPointDesc& data)
+    {
+        SpawningPointDesc defaultObject;
+        auto scope = getSerializationScope(task, ar);
+        scope.addMember(Id_SpawningPoint_Id, data._id, defaultObject._id);
+        scope.addMember(Id_SpawningPoint_Pos, data._pos, defaultObject._pos);
+        scope.addMember(Id_SpawningPoint_Vel, data._vel, defaultObject._vel);
+        scope.addMember(Id_SpawningPoint_Mode, data._mode, defaultObject._mode);
+        scope.addMember(Id_SpawningPoint_Separation, data._separation, defaultObject._separation);
+        scope.addMember(Id_SpawningPoint_Interval, data._interval, defaultObject._interval);
+        scope.addMember(Id_SpawningPoint_NumConcatenations, data._numConcatenations, defaultObject._numConcatenations);
+        scope.addMember(Id_SpawningPoint_AutoTriggerInterval, data._autoTriggerInterval, defaultObject._autoTriggerInterval);
+        scope.addMember(Id_SpawningPoint_RestrictToColors, data._restrictToColors, defaultObject._restrictToColors);
+        scope.addMember(Id_SpawningPoint_MaxNumGenomes, data._maxNumGenomes, defaultObject._maxNumGenomes);
+        scope.addMember(Id_SpawningPoint_ColorR, data._color.r, defaultObject._color.r);
+        scope.addMember(Id_SpawningPoint_ColorG, data._color.g, defaultObject._color.g);
+        scope.addMember(Id_SpawningPoint_ColorB, data._color.b, defaultObject._color.b);
+        scope.addMember(Id_SpawningPoint_Radius, data._radius, defaultObject._radius);
+        scope.addMember(Id_SpawningPoint_TimestepsSinceSpawn, data._timestepsSinceSpawn, defaultObject._timestepsSinceSpawn);
+        scope.addDesc(Id_SpawningPoint_Genomes, data._genomes);
+    }
+    SPLIT_SERIALIZATION(SpawningPointDesc)
+
+    template <class Archive>
     void loadSave(SerializationTask task, Archive& ar, ContentDesc& description)
     {
         auto scope = getSerializationScope(task, ar);
@@ -1865,6 +1922,7 @@ namespace cereal
         scope.addDesc(Id_Desc_Energies, description._energies);
         scope.addDesc(Id_Desc_Creatures, description._creatures);
         scope.addDesc(Id_Desc_Genomes, description._genomes);
+        scope.addDesc(Id_Desc_SpawningPoints, description._spawningPoints);
     }
     SPLIT_SERIALIZATION(ContentDesc)
 }

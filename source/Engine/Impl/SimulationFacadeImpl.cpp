@@ -188,6 +188,11 @@ void _SimulationFacadeImpl::changeParticle(EnergyDesc const& changedParticle)
     _worker.changeParticle(changedParticle);
 }
 
+void _SimulationFacadeImpl::changeSpawningPoint(SpawningPointDesc const& changedSpawningPoint)
+{
+    _worker.changeSpawningPoint(changedSpawningPoint);
+}
+
 int _SimulationFacadeImpl::injectGenomeToSelectedCreatures(GenomeDesc const& genome)
 {
     return _worker.injectGenomeToSelectedCreatures(genome);

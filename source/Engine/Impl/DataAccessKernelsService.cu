@@ -49,6 +49,7 @@ void DataAccessKernelsService::getData(
     launchKernelOnDefaultStream(KERNEL(cudaGetObjectDataWithoutConnections), LaunchConfig{launchSettings.numBlocks, 8}, rectUpperLeft, rectLowerRight, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaResolveConnections), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaGetParticleData), LaunchConfig{launchSettings.numBlocks, 8}, rectUpperLeft, rectLowerRight, data, to);
+    launchKernelOnDefaultStream(KERNEL(cudaGetSpawningPointData), LaunchConfig{launchSettings.numBlocks, 8}, rectUpperLeft, rectLowerRight, data, to);
 }
 
 void DataAccessKernelsService::getSelectedData(KernelLaunchSettings const& launchSettings, SimulationData const& data, bool includeClusters, TOs const& to)
@@ -60,6 +61,7 @@ void DataAccessKernelsService::getSelectedData(KernelLaunchSettings const& launc
     launchKernelOnDefaultStream(KERNEL(cudaGetSelectedObjectDataWithoutConnections), LaunchConfig{launchSettings.numBlocks, 8}, data, includeClusters, to);
     launchKernelOnDefaultStream(KERNEL(cudaResolveConnections), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaGetSelectedEnergyData), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
+    launchKernelOnDefaultStream(KERNEL(cudaGetSelectedSpawningPointData), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
 }
 
 void DataAccessKernelsService::getInspectedData(
@@ -75,6 +77,7 @@ void DataAccessKernelsService::getInspectedData(
     launchKernelOnDefaultStream(KERNEL(cudaGetInspectedObjectDataWithoutConnections), LaunchConfig{launchSettings.numBlocks, 8}, entityIds, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaResolveConnections), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaGetInspectedEnergyData), LaunchConfig{launchSettings.numBlocks, 8}, entityIds, data, to);
+    launchKernelOnDefaultStream(KERNEL(cudaGetInspectedSpawningPointData), LaunchConfig{launchSettings.numBlocks, 8}, entityIds, data, to);
 }
 
 void DataAccessKernelsService::getOverlayData(
@@ -105,6 +108,7 @@ void DataAccessKernelsService::addData(KernelLaunchSettings const& launchSetting
     launchKernelOnDefaultStream(KERNEL(cudaGetArraysBasedOnTO), LaunchConfig{1, 1}, data, to, _cudaCellArray);
     launchKernelOnDefaultStream(KERNEL(cudaSetGenomeDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
     launchKernelOnDefaultStream(KERNEL(cudaSetCreatureDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to);
+    launchKernelOnDefaultStream(KERNEL(cudaSetSpawningPointDataFromTO), LaunchConfig{1, 1}, data, to, selectData);
     launchKernelOnDefaultStream(KERNEL(cudaSetCellAndParticleDataFromTO), LaunchConfig{launchSettings.numBlocks, 8}, data, to, _cudaCellArray, selectData);
     GarbageCollectorKernelsService::get().cleanupAfterDataManipulation(launchSettings, data);
     if (selectData) {

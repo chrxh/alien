@@ -7,7 +7,10 @@
 
 #include <imgui.h>
 
+#include <Fonts/IconsFontAwesome5.h>
+
 #include <Base/Math.h>
+#include <Base/NumberGenerator.h>
 
 #include <Data/CellTypeConstants.h>
 #include <Data/DescEditService.h>
@@ -20,6 +23,7 @@
 #include "EditorModel.h"
 #include "EntityAttributeHelp.h"
 #include "GenomeEditorWindow.h"
+#include "GenomeTabWidget.h"
 #include "NeuralNetEditorWidget.h"
 #include "SignalsBufferDialog.h"
 #include "StyleService.h"
@@ -252,6 +256,8 @@ void _InspectionWindow::process()
         height = scale(295.0f);
     } else if (isExtendedObject()) {
         height = scale(500.0f);
+    } else if (isSpawningPoint()) {
+        height = scale(420.0f);
     } else {
         height = scale(180.0f);
     }
@@ -273,6 +279,8 @@ void _InspectionWindow::process()
                 processObject(extendedObject);
             }
             EditorModel::get().addInspectedEntity(extendedObject);
+        } else if (isSpawningPoint()) {
+            processSpawningPoint(std::get<SpawningPointDesc>(entity));
         } else {
             processParticle(std::get<EnergyDesc>(entity));
         }
@@ -301,10 +309,21 @@ uint64_t _InspectionWindow::getId() const
     return _entityId;
 }
 
+RealVector2D _InspectionWindow::getInitialPos() const
+{
+    return _initialPos;
+}
+
 bool _InspectionWindow::isExtendedObject() const
 {
     auto entity = EditorModel::get().getInspectedEntity(_entityId);
     return std::holds_alternative<ExtendedObjectDesc>(entity);
+}
+
+bool _InspectionWindow::isSpawningPoint() const
+{
+    auto entity = EditorModel::get().getInspectedEntity(_entityId);
+    return std::holds_alternative<SpawningPointDesc>(entity);
 }
 
 std::string _InspectionWindow::generateTitle() const
@@ -316,6 +335,9 @@ std::string _InspectionWindow::generateTitle() const
     }
     if (isExtendedObject()) {
         return "Cell with id " + std::to_string(_entityId);
+    }
+    if (isSpawningPoint()) {
+        return "Spawning point with id " + std::to_string(_entityId);
     }
     return "Energy particle with id " + std::to_string(_entityId);
 }
@@ -439,11 +461,194 @@ void _InspectionWindow::processParticle(EnergyDesc particle)
     }
 }
 
+void _InspectionWindow::processSpawningPoint(SpawningPointDesc spawningPoint)
+{
+    auto origSpawningPoint = spawningPoint;
+    AlienGui::DynamicTableLayout table(TableColumnWidth);
+    if (table.begin()) {
+        processSpawningPointAppearanceNode(spawningPoint);
+        processSpawningPointPropertiesNode(spawningPoint);
+        processSpawningPointGenomesNode(spawningPoint);
+        table.next();
+        table.end();
+    }
+    if (spawningPoint != origSpawningPoint) {
+        _SimulationFacade::get()->changeSpawningPoint(spawningPoint);
+        EditorModel::get().addInspectedEntity(spawningPoint);
+    }
+}
+
+void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& spawningPoint)
+{
+    processPropertiesSubNode("Spawning point", [&] {
+        inspectorId("Spawning point id", spawningPoint._id, EntityAttribute::SpawningPointId);
+        AlienGui::InputFloat2(
+            AlienGui::InputFloat2Parameters()
+                .name("Position")
+                .format("%.2f")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointPosition)),
+            spawningPoint._pos.x,
+            spawningPoint._pos.y);
+        AlienGui::InputFloat2(
+            AlienGui::InputFloat2Parameters()
+                .name("Velocity")
+                .format("%.3f")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointVelocity)),
+            spawningPoint._vel.x,
+            spawningPoint._vel.y);
+        AlienGui::ComboParameters modeParameters;
+        modeParameters.name("Mode")
+            .values(Const::SpawningPointModeStrings)
+            .textWidth(TextWidth)
+            .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMode));
+        AlienGui::Combo(modeParameters, spawningPoint._mode);
+        AlienGui::Checkbox(
+            AlienGui::CheckboxParameters().name("Separation").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointSeparation)),
+            &spawningPoint._separation);
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters()
+                .name("Concatenations")
+                .infinity(true)
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointNumConcatenations)),
+            spawningPoint._numConcatenations);
+        spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters()
+                .name("Interval")
+                .readOnly(!spawningPoint._separation)
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
+            spawningPoint._interval);
+        spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
+        AlienGui::InputInt(
+            AlienGui::InputIntParameters()
+                .name("Auto trigger interval")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointAutoTriggerInterval)),
+            spawningPoint._autoTriggerInterval);
+        spawningPoint._autoTriggerInterval = std::max(Const::SpawningPointAutoTriggerInterval_Min, spawningPoint._autoTriggerInterval);
+        if (spawningPoint._mode == SpawningPointMode_Collecting) {
+            AlienGui::InputInt(
+                AlienGui::InputIntParameters()
+                    .name("Max genomes")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointMaxNumGenomes)),
+                spawningPoint._maxNumGenomes);
+            spawningPoint._maxNumGenomes = std::max(Const::SpawningPointMaxNumGenomes_Min, spawningPoint._maxNumGenomes);
+            AlienGui::ColorCheckboxes(
+                AlienGui::ColorCheckboxesParameters()
+                    .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
+                    .name("Color filter")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointRestrictToColors)),
+                spawningPoint._restrictToColors);
+        }
+    });
+}
+
+void _InspectionWindow::processSpawningPointAppearanceNode(SpawningPointDesc& spawningPoint)
+{
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Appearance").rank(AlienGui::TreeNodeRank::Default).defaultOpen(true))) {
+        AlienGui::ColorButton(
+            AlienGui::ColorButtonParameters().name("Color").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
+            spawningPoint._color);
+        AlienGui::InputFloat(
+            AlienGui::InputFloatParameters().name("Radius").format("%.2f").step(0.25f).textWidth(TextWidth).tooltip(
+                EntityAttributeHelp::get(EntityAttribute::SpawningPointRadius)),
+            spawningPoint._radius);
+        spawningPoint._radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
+    }
+    AlienGui::EndTreeNode();
+}
+
+namespace
+{
+    int getLineageIdForGenome(std::vector<SpawningPointGenomeDesc> const& entries, GenomeDesc const& genome)
+    {
+        for (auto const& entry : entries) {
+            if (_GenomeTabWidget::normalizeForEditor(entry._genome).equalWithoutId(genome)) {
+                return entry._lineageId;
+            }
+        }
+        return toInt(NumberGenerator::get().createLineageId());
+    }
+
+    SpawningPointGenomeDesc createSpawningPointGenomeFromEditor(std::vector<SpawningPointGenomeDesc> const& entries)
+    {
+        auto genome = GenomeEditorWindow::get().getCurrentGenome();
+        auto lineageId = getLineageIdForGenome(entries, genome);
+        genome._id = NumberGenerator::get().createEntityId();
+        return SpawningPointGenomeDesc().genome(genome).lineageId(lineageId);
+    }
+}
+
+void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawningPoint)
+{
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Genomes").rank(AlienGui::TreeNodeRank::Default).defaultOpen(true))) {
+        std::optional<int> removedIndex;
+        if (ImGui::BeginTable("##SpawningPointGenomes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+            ImGui::TableSetupColumn("Genome", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Lineage", ImGuiTableColumnFlags_WidthFixed, scale(70.0f));
+            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableHeadersRow();
+            for (auto const& [index, entry] : spawningPoint._genomes | boost::adaptors::indexed(0)) {
+                ImGui::PushID(toInt(index));
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                AlienGui::Text(entry._genome._name);
+                ImGui::TableSetColumnIndex(1);
+                AlienGui::Text(std::to_string(entry._lineageId));
+                ImGui::TableSetColumnIndex(2);
+                if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_EDIT).tooltip("Open the genome in the genome editor"))) {
+                    GenomeEditorWindow::get().openTab(entry._genome, false, true, entry._lineageId);
+                }
+                ImGui::SameLine();
+                if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_TRASH).tooltip("Remove the genome from the list"))) {
+                    removedIndex = toInt(index);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        if (removedIndex.has_value()) {
+            spawningPoint._genomes.erase(spawningPoint._genomes.begin() + removedIndex.value());
+        }
+
+        auto isListFull = spawningPoint._mode == SpawningPointMode_Collecting && toInt(spawningPoint._genomes.size()) >= spawningPoint._maxNumGenomes;
+        ImGui::BeginDisabled(isListFull);
+        if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
+                                       .buttonText(ICON_FA_PLUS "  Add current genome")
+                                       .transparentBackground(false)
+                                       .tooltip("Add the genome of the selected genome editor tab to the list"))) {
+            spawningPoint._genomes.emplace_back(createSpawningPointGenomeFromEditor(spawningPoint._genomes));
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(spawningPoint._genomes.empty());
+        if (AlienGui::ActionButton(AlienGui::ActionButtonParameters()
+                                       .buttonText(ICON_FA_BROOM "  Clear")
+                                       .transparentBackground(false)
+                                       .tooltip("Remove all genomes from the list"))) {
+            spawningPoint._genomes.clear();
+        }
+        ImGui::EndDisabled();
+        AlienGui::HelpMarker(EntityAttributeHelp::get(EntityAttribute::SpawningPointGenomes));
+    }
+    AlienGui::EndTreeNode();
+}
+
 void _InspectionWindow::processObjectNode(ObjectDesc& object)
 {
     if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Object").rank(AlienGui::TreeNodeRank::High))) {
         processPropertiesSubNode("Object", [&] {
             inspectorId("Object id", object._id, EntityAttribute::ObjectId);
+            if (object.getObjectType() == ObjectType_Cell && object.getCellRef()._constructor.has_value()
+                && object.getCellRef()._constructor->_spawningPointId.has_value()) {
+                inspectorId("Spawning point id", object.getCellRef()._constructor->_spawningPointId.value(), EntityAttribute::ObjectSpawningPointId);
+            }
             AlienGui::InputFloat2(
                 AlienGui::InputFloat2Parameters()
                     .name("Position")
@@ -455,7 +660,7 @@ void _InspectionWindow::processObjectNode(ObjectDesc& object)
             AlienGui::InputFloat2(
                 AlienGui::InputFloat2Parameters()
                     .name("Velocity")
-                    .format("%.2f")
+                    .format("%.3f")
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::Velocity)),
                 object._vel.x,
@@ -1282,7 +1487,7 @@ float _InspectionWindow::calcWindowWidth() const
     if (_creatureMode) {
         return StyleService::get().scale(CreatureWindowWidth);
     }
-    if (isExtendedObject()) {
+    if (isExtendedObject() || isSpawningPoint()) {
         return StyleService::get().scale(CellWindowWidth);
     }
     return StyleService::get().scale(ParticleWindowWidth);

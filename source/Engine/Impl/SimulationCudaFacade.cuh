@@ -89,6 +89,7 @@ public:
     ArraySizesForTOs estimateCapacityNeededForTO() const;
 
     void updateStatistics();
+    void takeUpGenomesBySpawningPointsIfDue();
     StatisticsHistory const& getStatisticsHistory() const;
     void setStatisticsHistory(StatisticsHistoryData const& data);
     StatisticsEntry getStatisticsEntry();
@@ -134,6 +135,7 @@ private:
     void calcTimestepsInternal(uint64_t timesteps, bool forceUpdateStatistics, bool forceCellFunctionExecution);
     void resizeArrays(ArraySizesForGpuEntities const& sizeDelta = ArraySizesForGpuEntities());
     void checkAndProcessSimulationParameterChanges();
+    void updateSpawningPointsPresent();
 
     // Adds the launch configuration, the entity counts and the occupancy of the fluid kernel to the profiling
     // report; no-op outside debug mode
@@ -153,6 +155,7 @@ private:
     mutable std::mutex _mutexForSimulationData;
     uint64_t _simulationTimestep = 0;
     std::shared_ptr<SimulationData> _cudaSimulationData;  // std::shared_ptr to prevent include in header
+    bool _spawningPointsPresent = false;  // Kept on the host to avoid reading the device in every timestep
 
     uint64_t _previewTimestep = 0;
     std::shared_ptr<SimulationData> _cudaPreviewData;

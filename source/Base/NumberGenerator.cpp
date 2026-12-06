@@ -62,6 +62,7 @@ void NumberGenerator::adaptMaxLineageId(uint32_t id)
 void NumberGenerator::adaptMaxIds(Ids const& ids)
 {
     adaptMaxEntityId(ids.entityId);
+    adaptMaxLineageId(ids.lineageId);
 }
 
 void NumberGenerator::setIds(Ids const& ids)

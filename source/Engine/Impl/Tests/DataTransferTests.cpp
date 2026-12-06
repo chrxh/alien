@@ -153,6 +153,84 @@ TEST_F(DataTransferTests, multipleCells_genome_multipleGenes_multipleNodes)
     EXPECT_TRUE(compare(data, actualData));
 }
 
+TEST_F(DataTransferTests, spawningPoints)
+{
+    auto data = ContentDesc().spawningPoints({
+        SpawningPointDesc()
+            .pos({50.0f, 60.0f})
+            .vel({0.3f, -0.2f})
+            .mode(SpawningPointMode_Collecting)
+            .separation(false)
+            .interval(321)
+            .numConcatenations(4)
+            .autoTriggerInterval(77)
+            .restrictToColors(0b110)
+            .maxNumGenomes(5)
+            .color({0.2f, 0.4f, 0.6f})
+            .radius(3.5f)
+            .timestepsSinceSpawn(12)
+            .genomes({
+                SpawningPointGenomeDesc()
+                    .genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc(), NodeDesc()})}))
+                    .lineageId(4),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second").genes({GeneDesc().nodes({NodeDesc().color(1), NodeDesc()})})).lineageId(9),
+            }),
+        SpawningPointDesc()
+            .pos({70.0f, 80.0f})
+            .genomes({SpawningPointGenomeDesc().genome(GenomeDesc().name("Third").genes({GeneDesc().nodes({NodeDesc()})})).lineageId(1)}),
+    });
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_zeroTransferData();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(compare(data, actualData));
+    EXPECT_TRUE(actualData._genomes.empty());
+}
+
+TEST_F(DataTransferTests, spawningPoint_manyGenomesWithMemoryNodes)
+{
+    std::vector<SpawningPointGenomeDesc> genomes;
+    for (int i = 0; i < 50; ++i) {
+        auto memoryNode =
+            NodeDesc().color(i % 7).cellType(MemoryGenomeDesc().signalEntries({SignalEntryGenomeDesc().channels({toFloat(i), 0, 0, 0, 0, 0, 0, 1.0f})}));
+        genomes.emplace_back(SpawningPointGenomeDesc()
+                                 .genome(GenomeDesc().name("Genome " + std::to_string(i)).genes({GeneDesc().nodes({memoryNode, NodeDesc()})}))
+                                 .lineageId(i + 1));
+    }
+    auto data =
+        ContentDesc()
+            .addCreature(
+                {ObjectDesc().pos({10.0f, 10.0f}).type(CellDesc().cellType(MemoryDesc().signalEntries({SignalEntryDesc()})))}, CreatureDesc(), GenomeDesc())
+            .spawningPoints({
+                SpawningPointDesc().pos({50.0f, 60.0f}).mode(SpawningPointMode_Collecting).maxNumGenomes(100).genomes(genomes),
+                SpawningPointDesc().pos({70.0f, 80.0f}),
+            });
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_zeroTransferData();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(compare(data, actualData));
+}
+
+TEST_F(DataTransferTests, spawningPointWithBoundConstructor)
+{
+    auto spawningPoint = SpawningPointDesc().pos({50.0f, 60.0f}).separation(false).genomes({SpawningPointGenomeDesc().genome(GenomeDesc()).lineageId(1)});
+    auto data = ContentDesc()
+                    .addCreature(
+                        {ObjectDesc().pos({50.0f, 60.0f}).isStatic(true).type(CellDesc().constructor(ConstructorDesc().spawningPointId(spawningPoint._id)))},
+                        CreatureDesc(),
+                        GenomeDesc())
+                    .spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_zeroTransferData();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(compare(data, actualData));
+}
+
 TEST_F(DataTransferTests, setSimulationData_keepIdsStable)
 {
     auto data = ContentDesc()

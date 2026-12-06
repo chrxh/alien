@@ -7,6 +7,7 @@ enum class EntityAttribute
 {
     // Object
     ObjectId,
+    ObjectSpawningPointId,
     Position,
     Velocity,
     Stiffness,
@@ -197,6 +198,21 @@ enum class EntityAttribute
     CreatureResistanceToInjection,
     CreatureApplyMetaMutations,
     CreatureEditGenome,
+
+    // Spawning point
+    SpawningPointId,
+    SpawningPointPosition,
+    SpawningPointVelocity,
+    SpawningPointMode,
+    SpawningPointSeparation,
+    SpawningPointInterval,
+    SpawningPointNumConcatenations,
+    SpawningPointAutoTriggerInterval,
+    SpawningPointMaxNumGenomes,
+    SpawningPointRestrictToColors,
+    SpawningPointColor,
+    SpawningPointRadius,
+    SpawningPointGenomes,
 
     Count
 };

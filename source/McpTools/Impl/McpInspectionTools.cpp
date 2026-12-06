@@ -170,7 +170,7 @@ boost::json::object McpInspectionTools::createInspectionResult(
     auto const& serializer = SerializerService::get();
 
     // The inspected data also contains the connected objects so that the connections can be resolved, but they are not returned
-    std::unordered_map<uint64_t, ExtendedObjectOrEnergyDesc> entityById;
+    std::unordered_map<uint64_t, EntityDesc> entityById;
     for (auto& entity : DescEditService::get().getObjects(inspectedData)) {
         auto id = DescEditService::get().getId(entity);
         entityById.emplace(id, std::move(entity));
@@ -178,6 +178,7 @@ boost::json::object McpInspectionTools::createInspectionResult(
 
     boost::json::array objects;
     boost::json::array energyParticles;
+    boost::json::array spawningPoints;
     boost::json::object genomes;
     boost::json::array missingIds;
     std::set<uint64_t> processedIds;
@@ -195,6 +196,21 @@ boost::json::object McpInspectionTools::createInspectionResult(
             energyParticles.emplace_back(serializer.serializeToJson(std::get<EnergyDesc>(entity), omitDefaultValues));
             continue;
         }
+        if (std::holds_alternative<SpawningPointDesc>(entity)) {
+            auto const& spawningPoint = std::get<SpawningPointDesc>(entity);
+            spawningPoints.emplace_back(boost::json::object{
+                {"id", std::to_string(spawningPoint._id)},
+                {"position", toJson(spawningPoint._pos)},
+                {"velocity", toJson(spawningPoint._vel)},
+                {"mode", Const::SpawningPointModeStrings.at(spawningPoint._mode)},
+                {"separation", spawningPoint._separation},
+                {"interval", spawningPoint._interval},
+                {"num_concatenations", spawningPoint._numConcatenations},
+                {"auto_trigger_interval", spawningPoint._autoTriggerInterval},
+                {"num_genomes", spawningPoint._genomes.size()},
+            });
+            continue;
+        }
         auto const& extendedObject = std::get<ExtendedObjectDesc>(entity);
         boost::json::object entry{{"object", serializer.serializeToJson(extendedObject.object, omitDefaultValues)}};
         if (extendedObject.creature) {
@@ -207,6 +223,9 @@ boost::json::object McpInspectionTools::createInspectionResult(
     }
 
     boost::json::object result{{"objects", std::move(objects)}, {"energy_particles", std::move(energyParticles)}};
+    if (!spawningPoints.empty()) {
+        result["spawning_points"] = std::move(spawningPoints);
+    }
     if (includeGenomes) {
         result["genomes_by_id"] = std::move(genomes);
     }
@@ -227,6 +246,9 @@ McpToolResult McpInspectionTools::changeObject(boost::json::object const& argume
     auto entity = getInspectedEntity(id);
     auto const& serializer = SerializerService::get();
 
+    if (std::holds_alternative<SpawningPointDesc>(entity)) {
+        throw std::invalid_argument("A spawning point cannot be changed with this tool.");
+    }
     if (std::holds_alternative<EnergyDesc>(entity)) {
         if (creaturePatch) {
             throw std::invalid_argument("An energy particle has no creature.");
@@ -328,7 +350,7 @@ boost::json::object McpInspectionTools::describeBriefly(ObjectDesc const& object
     return result;
 }
 
-ExtendedObjectOrEnergyDesc McpInspectionTools::getInspectedEntity(uint64_t id) const
+EntityDesc McpInspectionTools::getInspectedEntity(uint64_t id) const
 {
     auto entities = DescEditService::get().getObjects(_SimulationFacade::get()->getInspectedSimulationData({id}));
     auto findResult = std::ranges::find_if(entities, [&](auto const& entity) { return DescEditService::get().getId(entity) == id; });
