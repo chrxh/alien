@@ -1,47 +1,52 @@
 # Getting started
 
-**ALIEN** (**A**rtificial **LI**fe **EN**vironment) is an artificial life simulator built on a GPU-accelerated 2D particle engine for soft bodies and fluids. Everything in a simulated world consists of particles. They can be bonded into solid structures, flow as liquids or act as cells with specialized functions such as sensors, muscles and constructors, each controlled by a small neural network. Networks of such cells form creatures that perceive their environment, move, feed, compete and build offspring according to their genome. With mutations enabled, populations evolve and whole ecosystems can emerge. The engine runs entirely on the graphics card and simulates worlds with millions of particles in real time.
+**ALIEN** (**A**rtificial **LI**fe **EN**vironment) is an artificial life simulation that runs on the graphics card. Creatures made of cells grow from genomes, sense their surroundings, move, feed, reproduce and evolve over many generations.
+
+At the first start, ALIEN shows a welcome scene behind this window. It is paused. Press **Space** to run it and press **Space** again to pause it. Press **F1** to hide this documentation and **Alt+B** to close the **Browser**, then look at the scene. Press **F1** again to come back. The welcome scene demonstrates the physics engine. Worlds in which creatures live and evolve are in the **Browser**.
+
+## Open a living world
+
+The **Browser** covers this window while it is in front, so read the steps first:
+
+1. Click the **Browser** window to bring it to the front. It is partly hidden behind this window. If it is closed, press **Alt+B**.
+2. Select the **Simulations** tab and the **Featured** workspace on the left, if they are not selected yet. Type *Hanging Garden/Base* into the filter field above the pictures.
+3. Double-click the picture that remains. ALIEN downloads the world and replaces the current one.
+4. Press **Alt+B** to close the **Browser**. This window comes back into view.
+5. Press **Space**. Every world opens paused.
+
+In this world, a garden keeps regrowing from rings and ledges, and creatures evolve from a few seed cells to feed on it. If the world runs slowly on your computer, open *Matrix/Base* the same way. It is a much smaller world.
+
+## The way into ALIEN
+
+ALIEN has many settings, and they are easiest to learn with worlds that already work. What you learn there also helps you to judge what an AI agent builds for you. The chapters of **Start here** follow this order:
+
+1. [Watch a living world](watch-a-world.md). Explore a running world, follow a creature and read the statistics.
+2. [Play with parameters](play-with-parameters.md). Change the rules of the running world and watch how life reacts.
+3. [Work with AI agents](ai-agents.md). Connect an AI agent to ALIEN, describe in plain language what you want and let it build complex worlds and creatures.
+
+The buttons at the bottom of each chapter open the previous and the next chapter. The table of contents on the left opens any chapter, also to return after you have followed a link.
+
+> **Note:** An empty world is not a good place to start. **Simulation > New** creates a world without any creatures or matter. Bringing it to life requires creatures that feed and reproduce, an energy supply that they can use and parameters that keep both in balance. That needs much of what this documentation explains. The chapters of **Go further** lead there step by step.
+
+## What ALIEN is
+
+ALIEN is built on a 2D particle engine for soft bodies and fluids that runs entirely on the graphics card. Everything in a simulated world consists of particles. They can be bonded into solid structures, flow as liquids or act as cells with specialized functions such as sensors, muscles and constructors, each controlled by a small neural network. Networks of such cells form creatures that perceive their environment, move, feed, compete and build offspring according to their genome. With mutations enabled, populations evolve and whole ecosystems can emerge. The engine simulates worlds with millions of particles in real time.
 
 ![Cells are particles with a neural network, genes and a function. Cells form creatures, and creatures form populations that evolve.](images/particles-to-ecosystems.png)
 
-This documentation is organized into three parts. **Start here** covers the first steps, the user interface and how to control ALIEN with AI agents. **Explore** introduces the central concepts step by step, from the physics sandbox to creature design, evolution and generative art. **Reference** documents every cell type, the genome format, the neural networks, all simulation parameters and the controls in detail. The search field above the table of contents finds any term across all chapters.
-
-> **Tip:** In the ALIEN program, press **F1** to open or close this documentation at any time.
-
-## What you can do with ALIEN
-
 ALIEN serves three main purposes:
 
-- **Evolution simulations.** Seed a world with self-replicating creatures, switch on mutations and watch how populations adapt, compete and form ecosystems. ALIEN is used to study how complexity arises from simple building blocks. See [Evolution experiments](evolution.md).
-- **Sandbox game.** Draw rocks, pour liquids and build machines or creatures, then push, throw or cut them apart with the mouse. The physics engine reacts immediately while the simulation is running. See [Sandbox and editing](sandbox.md).
-- **Generative art.** Evolution and physics produce a great variety of forms. With colors, glow, force fields and painted backgrounds, ALIEN can create pictures and animated scenes. See [Generative art](generative-art.md).
+- **Evolution simulations.** Watch how populations adapt, compete and form ecosystems, and run your own experiments. ALIEN is used to study how complexity arises from simple building blocks. After **Start here**, continue with [Evolution experiments](evolution.md).
+- **Sandbox game.** Push and throw objects with the mouse while the world runs, as described in [Push the world](watch-a-world.md#push-the-world). The physics engine reacts immediately. Drawing rocks, pouring liquids and cutting objects apart follow in [Sandbox and editing](sandbox.md).
+- **Generative art.** Evolution and physics produce a great variety of forms. With colors, glow, force fields and painted backgrounds, ALIEN creates pictures and animated scenes. The Featured worlds in the folder *Artwork* show examples, and [Generative art](generative-art.md) explains how to create your own.
 
-> **AI agents.** ALIEN contains a built-in MCP server. An AI agent connected to it carries out tasks that you describe in plain language, for example *"Build a coral reef with swimming creatures"* or *"Find out why my population dies out"*. The agent can create worlds, design genomes, change parameters and take screenshots. See [AI agents](ai-agents.md) for the setup and example prompts.
+## Finding help
 
-## Your first five minutes
+- The documentation has three parts. **Start here** leads into ALIEN. **Go further** explains how life works and how to run evolution experiments, change and design creatures, edit worlds and create art. **Reference** documents every window, cell type, parameter and file format in detail.
+- The search field above the table of contents finds any term across all chapters.
+- The switch **Show after startup** at the bottom of this window decides whether the documentation opens at the next start.
+- [The user interface](user-interface.md) and [Keyboard and mouse](keyboard-and-mouse.md) describe all windows and controls. The [Glossary](glossary.md) explains the terms used in ALIEN.
+- [Troubleshooting](troubleshooting.md) helps with common problems, for example when the **Browser** stays empty.
+- The community on the [ALIEN Discord server](https://discord.gg/7bjyZdXXQ2) answers questions. The [YouTube channel](https://youtube.com/channel/UCtotfE3yvG0wwAZ4bDfPGYw) has many videos about ALIEN.
 
-ALIEN starts with a simulation already loaded. Try the following steps:
-
-1. **Run and pause.** Press **Space** to start the simulation and press it again to pause it. The **Simulation** menu offers the same commands.
-2. **Look around.** Turn the mouse wheel to zoom in and out. Hold the middle mouse button and drag to move the view. Outside edit mode (see step 5), you can also hold the left mouse button to zoom in continuously and the right mouse button to zoom out.
-3. **Watch closely.** Zoom in until you see individual cells. Creatures consist of connected cells. Press **Alt+O** to switch on the cell info overlay, which labels each cell with its type when you have zoomed in far enough.
-4. **Open another world.** When ALIEN starts for the first time, the **Browser** window is already open, partly hidden behind this documentation window. Click it to bring it to the front. If you have closed it, press **Alt+B** to open it again. In the **Simulations** tab, the **Featured** workspace holds the simulations of the ALIEN project and the **Community** workspace holds those shared by other users. Double-click a simulation to download and open it.
-5. **Interact with the world.** Press **Alt+E** or click the round button in the lower left corner to enter edit mode. While the simulation runs, choose the **Apply forces** tool in the tool bar next to the button and drag across the world to push the objects under the cursor. Press **Alt+E** again to return to navigation mode.
-
-> **Note:** Large simulations need a powerful graphics card. If a world runs slowly, open a smaller one from the **Browser**. The **Temporal control** window (Alt+1) shows the number of time steps per second.
-
-## Where to go next
-
-Choose the path that matches your interest:
-
-| If you want to... | Read |
-| --- | --- |
-| understand the windows and controls | [The user interface](user-interface.md) |
-| control ALIEN with an AI agent | [AI agents](ai-agents.md) |
-| draw, build and play with physics | [Sandbox and editing](sandbox.md) |
-| learn what cells and creatures are | [How life works](how-life-works.md) |
-| design a creature yourself | [Your first creature](first-creature.md) |
-| run your own evolution experiment | [Evolution experiments](evolution.md) |
-| create pictures and animated scenes | [Generative art](generative-art.md) |
-
-If you run into problems, see [Troubleshooting](troubleshooting.md) or ask the community on the [ALIEN Discord server](https://discord.gg/7bjyZdXXQ2). The [YouTube channel](https://youtube.com/channel/UCtotfE3yvG0wwAZ4bDfPGYw) has many videos about ALIEN.
+Continue with [Watch a living world](watch-a-world.md), which shows how to explore the world that you have opened.

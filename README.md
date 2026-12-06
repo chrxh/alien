@@ -86,7 +86,7 @@ ALIEN contains a built-in server for the [Model Context Protocol](https://modelc
 - *"Set up an evolution experiment with simple self-replicators and report how the population develops."*
 - *"My population dies out after a while. Check the energy balance and suggest better parameters."*
 
-The chapter [AI agents](resources/docs/ai-agents.md) of the documentation explains the setup in detail and contains many more example prompts.
+The chapter [Work with AI agents](resources/docs/ai-agents.md) of the documentation explains the setup in detail and contains many more example prompts.
 
 ## ❓ But what is this useful for?
 
@@ -211,9 +211,9 @@ runs the simulation file `example.sim` for 1000 time steps and writes the result
 
 ALIEN comes with a complete documentation built into the program. Press **F1** to open it. It is organized in three parts:
 
-- **Start here:** [Getting started](resources/docs/getting-started.md), [the user interface](resources/docs/user-interface.md) and [AI agents](resources/docs/ai-agents.md)
-- **Explore:** the central concepts step by step, from the [physics sandbox](resources/docs/sandbox.md) and [how life works](resources/docs/how-life-works.md) to [your first creature](resources/docs/first-creature.md), [evolution experiments](resources/docs/evolution.md) and [generative art](resources/docs/generative-art.md)
-- **Reference:** [cell types](resources/docs/cell-types.md), [genomes](resources/docs/genomes.md), [neural networks](resources/docs/neural-networks.md), [energy](resources/docs/energy.md), [simulation parameters](resources/docs/simulation-parameters.md) and more
+- **Start here:** the recommended path into ALIEN, from [getting started](resources/docs/getting-started.md) to [watching a living world](resources/docs/watch-a-world.md), [playing with its parameters](resources/docs/play-with-parameters.md) and [working with AI agents](resources/docs/ai-agents.md)
+- **Go further:** [how life works](resources/docs/how-life-works.md), [evolution experiments](resources/docs/evolution.md), [changing creatures](resources/docs/change-a-creature.md), the [physics sandbox](resources/docs/sandbox.md), [your first creature](resources/docs/first-creature.md) and [generative art](resources/docs/generative-art.md)
+- **Reference:** [the user interface](resources/docs/user-interface.md), [cell types](resources/docs/cell-types.md), [genomes](resources/docs/genomes.md), [mutations](resources/docs/mutations.md), [neural networks](resources/docs/neural-networks.md), [energy](resources/docs/energy.md), [simulation parameters](resources/docs/simulation-parameters.md) and more
 
 The same chapters can also be read here on GitHub in [resources/docs](resources/docs).
 

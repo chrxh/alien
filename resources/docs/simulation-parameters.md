@@ -2,23 +2,29 @@
 
 The simulation parameters are the rules of a world, for example how matter moves, how much energy cells need and how strong attacks are. They are stored together with every simulation. This chapter explains the parameter window, layers and radiation sources, and lists every parameter with its default value.
 
+If you are new to the parameters, start with [Play with parameters](play-with-parameters.md). It shows how to change the parameters of a running world, what to watch and how to undo the changes.
+
+The tables follow the order of the groups in the window. The **Default** column gives the built-in default values. A world from the **Browser** usually has values of its own, and the window always shows the current values. **Simulation > New** keeps the current parameters as long as **Adopt parameters** is switched on, which it is by default.
+
 ## The parameter window
 
-Open the window with **Windows > Simulation parameters** (Alt+4).
+Open the window with **Windows > Simulation parameters** (**Alt+4**). Changes take effect at once, even while the simulation is running. To change the position of a moving layer or radiation source, pause the simulation first.
 
-- The **Overview** at the top lists the base parameters, all layers and all radiation sources. Select an entry to show its parameters below.
+- The **Overview** at the top lists the base parameters, all layers and all radiation sources. Select an entry to show its parameters below. For a layer or a radiation source, the magnifier button in the **Position** column moves the view to it.
 - The tool bar loads, saves, copies and pastes parameter sets, adds layers and radiation sources, and clones, deletes and reorders them. **Open in new window** shows the selected entry in a separate window. This also works for the base parameters.
-- The **filter field** above the parameters shows only the parameters whose names contain the given text, regardless of upper and lower case. If the name of a group contains the text, the whole group is shown. A parameter such as **Shape** also stays visible if one of its sub-parameters matches, for example **Core radius**.
-- Every changed parameter has a button to revert it to its **reference value**. The reference values are the parameters at the time the simulation was loaded or created. **Open parameters** and **Paste parameters** replace them with the new parameter set. Resizing the world and **Mass operations** without **Restrict to selection** also make the current parameters the new reference values.
+- The **filter field** above the parameters shows only the parameters of the selected entry whose names contain the given text, regardless of upper and lower case. If the name of a group contains the text, the whole group is shown. A parameter such as **Shape** also stays visible if one of its sub-parameters matches, for example **Core radius**. Typing while the window has the focus enters the text into the filter field.
+- Every parameter has a revert button with a curved arrow and the tooltip "Revert changes". It is enabled while the value differs from its **reference value**, and a click restores that value. The reference values are the parameters at the time the simulation was loaded or created. **Open parameters** and **Paste parameters** replace them with the new parameter set. Resizing the world and **Mass operations** without **Restrict to selection** also make the current parameters the new reference values. **Settings > Save on exit** is on by default, so closing ALIEN saves the changed parameters and the next start uses them as the new reference values.
 - **Paste reference parameters** replaces only the reference values with the copied parameter set, which is useful for comparing two parameter sets. Both sets must have the same number of layers and radiation sources.
 - **Expert settings** at the bottom of the window has a checkbox for the optional **Object color transition rules** group, which is off by default. When the checkbox is on, the group appears among the parameters as **Expert settings: Object color transition rules**.
-- Hover over the question mark after a parameter name to read its tooltip.
+- Hover over the question mark after a parameter name to read its tooltip. To type in a precise value, hold **Ctrl** and click the slider.
+
+**Load flashback** in the **Temporal control** window restores the objects of the world but keeps the changed parameters, except the **External energy amount** and the positions of moving layers and radiation sources. Use the revert buttons to undo parameter changes.
 
 Parameter sets can be saved as *.settings.json* files and loaded into other simulations.
 
 ## Values per color
 
-Many parameters can be set separately for each of the ten customization colors. For example, green cells can live long while red cells attack strongly. Such parameters first show a single control for all colors. The plus button in front of it expands the control into one row per color, and the minus button collapses it again. As long as the control is collapsed, a change sets all colors to the same value. If the colors have different values, the collapsed control shows this. A slider, for example, then shows the range of the values. The food chain color matrix and the customization transition matrix are tables with one value for each pair of colors.
+Every object has one of ten customization colors. With the default **Object coloring**, the objects are drawn in these colors. Many parameters can be set separately for each customization color. For example, green cells can live long while red cells attack strongly. Such parameters first show a single control for all colors. The plus button in front of it expands the control into one row per color, and the minus button collapses it again. As long as the control is collapsed, a change sets all colors to the same value. If the colors have different values, the collapsed control shows this. A slider, for example, then shows the range of the values. The food chain color matrix and the customization transition matrix are tables with one value for each pair of colors.
 
 ## Layers and radiation sources
 
@@ -26,12 +32,14 @@ The **base parameters** apply to the whole world. **Layers** override some of th
 
 - A layer has a **position**, an optional **velocity** with which it moves through the world, and a **shape**: a circle with a core radius or a rectangle with a core size. Around the core, the effect fades out over the **fade-out radius**.
 - The **opacity** blends the layer with what lies below it. At 1, the layer completely replaces the values in its core. At 0, it has no effect.
-- Within a layer, a parameter is only overridden if its override is switched on. All other parameters keep the value of the base or of other layers.
+- Within a layer, a parameter is only overridden if the checkbox in front of it is ticked. All other parameters keep the value of the base or of other layers.
 - If layers overlap, the later layer in the list takes precedence for the parameters it overrides. Use the arrow buttons to change the order. Force fields follow the same rule, so overlapping force fields do not add up. The color transition rules work differently. See [Object color transition rules](#object-color-transition-rules).
 - A layer can exert a **force field** on all objects and energy particles inside it. See [Force field](#force-field).
 - A layer can tint the background with its own color and draw its force field. This is often used for [generative art](generative-art.md).
 
 The following parameters can be overridden by layers: background color, friction, rigidity of solids, maximum force, fusion velocity, absorption factor, radiation type I strength, minimum energy, decay rate of dying cells, attacker energy cost, food chain color matrix, size protection and color transition rules. In addition, **Disable radiation sources** switches off the radiation sources whose center lies in the core of the layer. This only works at an opacity of 1.
+
+Featured worlds often use layers. *Evolution/Presets/Hanging Garden/Base*, for example, creates its gravity with two layers. Select a layer in the **Overview** to see which parameters it overrides before you create a layer of your own.
 
 **Radiation sources** are places where energy particles appear. They have a position, a velocity, a circular or rectangular shape, a relative strength and an optional radiation angle. With hardware ray tracing, they also shine with their own brightness, color and range. See [Energy](energy.md#radiation-sources).
 
@@ -68,6 +76,8 @@ The following parameters can be overridden by layers: background color, friction
 
 ## Guided energy supply
 
+The external energy pool is a store of energy outside the world. Constructors, radiation sources and spawning points can draw energy from it, and released energy can flow back into it. See [Energy](energy.md#the-external-energy-pool) for how these parameters work together.
+
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | External energy amount | 0 | Energy in the external energy pool. |
@@ -79,13 +89,13 @@ The following parameters can be overridden by layers: background color, friction
 | Backflow | 0 | Fraction of released energy that flows back into the pool. Per color. |
 | Backflow limit | infinity | Backflow stops while the pool holds more energy than this limit. |
 
-See [Energy](energy.md#the-external-energy-pool) for how these parameters work together.
-
 ## Location and shape
+
+In the window, these parameters form the two groups *Location* and *Shape*.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| Position (x,y) | | Center of a layer or radiation source. |
+| Position (x,y) | | Center of a layer or radiation source. To pick it with the mouse, click the crosshairs button next to it and then click into the world. |
 | Velocity (x,y) | 0, 0 | Velocity with which the layer or radiation source moves. In each time step, it moves by this velocity multiplied by the **Time step size**. |
 | Shape | Circular | Circular or rectangular. |
 | Core radius, Core size (width,height) | one sixth of the shorter world side | For layers: the area of full effect. For a rectangular core, width and height both start at this value. |
@@ -164,11 +174,15 @@ These parameters exist for layers only.
 
 ## Spawning points
 
+A spawning point builds creatures again and again from a list of genomes, see [Spawning points](energy.md#spawning-points).
+
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | Genome uptake interval | 10000 | Number of time steps after which each spawning point in the mode Collecting adds the genome of the most frequent lineage that passes its color filter and is not yet in its genome list. |
 
 ## Mutations
+
+The mutation rates are not simulation parameters. Every genome stores its own rates, see [Mutation rates](mutations.md#mutation-rates). This group only decides when a new lineage begins.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -176,7 +190,7 @@ These parameters exist for layers only.
 
 ## Meta-mutations
 
-Meta-mutations change the mutation rates stored in genomes whose **Apply meta-mutations** option is enabled. Each sigma parameter is the standard deviation of the random change of the [main probability](evolution.md#ingredient-2-variation) of one kind of mutation. Like all mutations, this change happens once per creature, shortly before it builds its first offspring, so all offspring of a creature inherit the same rates. All sigma parameters are 0 by default, which means the mutation rates stay fixed.
+Meta-mutations change the mutation rates stored in genomes whose **Apply meta-mutations** option is enabled, see [Letting evolution choose the rates](mutations.md#letting-evolution-choose-the-rates). Each sigma parameter is the standard deviation of the random change of the [main probability](mutations.md#mutation-rates) of one kind of mutation. Like all mutations, this change happens once per creature, shortly before it builds its first offspring, so all offspring of a creature inherit the same rates. All sigma parameters are 0 by default, which means the mutation rates stay fixed.
 
 | Group | Parameters |
 | --- | --- |
