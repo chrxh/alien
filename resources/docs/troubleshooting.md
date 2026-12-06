@@ -76,7 +76,7 @@ If ALIEN cannot reach the ALIEN server, the workspaces of the server stay empty,
 - The agent must connect to ALIEN from the same computer. Chat applications that connect through their provider's servers on the internet cannot reach ALIEN.
 - An agent inside WSL on Windows cannot reach ALIEN in the default network mode of WSL. Start the agent in Windows itself, or switch WSL to mirrored networking, which needs Windows 11 22H2 or newer. To switch, open the file *.wslconfig* in your Windows user folder, or create it, and add the line *networkingMode=mirrored* below the line *[wsl2]*. Then enter `wsl --shutdown` in a Windows terminal and start WSL again.
 - The URL configured in the agent must match the one shown in the **MCP server** window, including the port.
-- If another program uses the port, choose a different port with the **Settings** button of the **MCP server** window, click **Start server** again and update the URL in the agent. In Claude Code, remove the old entry with `claude mcp remove --scope user alien` and add ALIEN again as described in [Connecting an agent](ai-agents.md#connecting-an-agent), with the new port in the URL.
+- If another program uses the port, choose a different port with the **Settings** button of the **MCP server** window, click **Start server** again and update the URL in the agent. If the agent cannot change the URL of an MCP server, remove ALIEN from it and add it again as described in [Connecting an agent](ai-agents.md#connecting-an-agent), with the new port in the URL.
 - *alien-cli* only runs an MCP server if it has been started with --mcp. The option --mcp-port chooses a different port.
 - Some agents need to be restarted after adding a new MCP server.
 

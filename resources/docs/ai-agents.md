@@ -13,9 +13,7 @@ Agents work best after [Watch a living world](watch-a-world.md) and [Play with p
 
 ALIEN does not contain an AI model itself. It contains a built-in **MCP server**, to which you connect an agent of your choice. MCP, the Model Context Protocol, is an open standard that lets AI agents use other programs.
 
-If you have never used an AI agent, try Claude Code. It runs in a terminal and needs a paid account with Anthropic. Its installation is described at [claude.com/claude-code](https://claude.com/claude-code). Claude Code meets the conditions below, so you can skip them and continue with [Connecting an agent](#connecting-an-agent). If you run it inside WSL on Windows, see [My AI agent cannot connect](troubleshooting.md#my-ai-agent-cannot-connect) first.
-
-Any other agent or MCP client works as well, regardless of the AI provider, if it meets these two conditions:
+Any agent or MCP client works, regardless of the AI provider, if it meets these two conditions:
 
 - It runs on the same computer as ALIEN. The MCP server only accepts connections from this computer. An agent inside WSL on Windows needs a change to the network settings of WSL, see [My AI agent cannot connect](troubleshooting.md#my-ai-agent-cannot-connect).
 - It supports MCP servers of type *HTTP*, which some agents call *Streamable HTTP*. The older type *SSE* does not work.
@@ -30,17 +28,11 @@ This chapter is optional. If you do not want to set up an agent now, continue wi
 2. Click **Start server**. The status changes to *Running*. ALIEN remembers this and starts the server automatically next time.
 3. In your AI agent, add an MCP server of type *HTTP*, which some agents call *Streamable HTTP*. Use the URL shown in the window. By default it is `http://127.0.0.1:8765/mcp`. The **Copy** button copies it to the clipboard.
 
-   With Claude Code, open a terminal, for example Windows Terminal on Windows. Type the following command and press **Enter**:
-
-   ```
-   claude mcp add --scope user --transport http alien http://127.0.0.1:8765/mcp
-   ```
-
-   The option --scope user makes ALIEN available wherever you start Claude Code. Then type `claude` and press **Enter** to start Claude Code, and ask the question of step 4 there. If the agent asks for permission to use the tools of ALIEN, allow it.
+   Agents that run in a terminal usually add an MCP server with a single command. The documentation of your agent describes it. If the agent asks for permission to use the tools of ALIEN, allow it.
 
 4. Check the connection. Ask the agent "How large is the world in ALIEN, and is the simulation running?" The commands of the agent then appear in the **Command log** below the URL. If nothing appears, see [My AI agent cannot connect](troubleshooting.md#my-ai-agent-cannot-connect).
 
-> **Note:** If ALIEN reports that the port is not available, choose another one with the **Settings** button of the **MCP server** window, click **Start server** again and update the URL in your agent. In Claude Code, first remove the old entry with `claude mcp remove --scope user alien`, then run the command of step 3 again with the new port in the URL.
+> **Note:** If ALIEN reports that the port is not available, choose another one with the **Settings** button of the **MCP server** window, click **Start server** again and update the URL in your agent. If your agent cannot change the URL of an MCP server, remove ALIEN from it and add it again with the new port in the URL.
 
 ## First requests
 
