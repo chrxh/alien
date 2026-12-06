@@ -32,7 +32,7 @@ private:
     void processParticle(EnergyDesc particle);
     void processSpawningPoint(SpawningPointDesc spawningPoint);
     void processSpawningPointAppearanceNode(SpawningPointDesc& spawningPoint);
-    void processSpawningPointNode(SpawningPointDesc& spawningPoint);
+    void processSpawningPointPropertiesNode(SpawningPointDesc& spawningPoint);
     void processSpawningPointGenomesNode(SpawningPointDesc& spawningPoint);
     void applyPendingSignalEntries(ExtendedObjectDesc& extendedObject);
 
