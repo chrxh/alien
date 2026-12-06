@@ -519,6 +519,7 @@ struct SpawningPointTO
     uint64_t id;
     float2 pos;
     float2 vel;
+    int color;
     SpawningPointMode mode;
     bool separation;
     uint32_t interval;  // For separation = true
@@ -528,7 +529,6 @@ struct SpawningPointTO
     uint32_t maxNumGenomes;
     uint32_t numGenomes;
     uint64_t genomesDataIndex;  // Heap index to SpawningPointGenomeTO[numGenomes], aligned to alignof(SpawningPointGenomeTO)
-    float3 color;
     float radius;
 
     // Process data

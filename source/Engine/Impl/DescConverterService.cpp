@@ -1026,6 +1026,7 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
                       .id(spawningPointTO.id)
                       .pos({spawningPointTO.pos.x, spawningPointTO.pos.y})
                       .vel({spawningPointTO.vel.x, spawningPointTO.vel.y})
+                      .color(spawningPointTO.color)
                       .mode(spawningPointTO.mode)
                       .separation(spawningPointTO.separation)
                       .interval(toInt(spawningPointTO.interval))
@@ -1033,7 +1034,6 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
                       .autoTriggerInterval(toInt(spawningPointTO.autoTriggerInterval))
                       .restrictToColors(spawningPointTO.restrictToColors)
                       .maxNumGenomes(toInt(spawningPointTO.maxNumGenomes))
-                      .color({spawningPointTO.color.x, spawningPointTO.color.y, spawningPointTO.color.z})
                       .radius(spawningPointTO.radius)
                       .timestepsSinceSpawn(toInt(spawningPointTO.timestepsSinceSpawn));
     for (auto const& genomeEntryTO : getArrayFromHeap<SpawningPointGenomeTO>(to.heap, spawningPointTO.genomesDataIndex, spawningPointTO.numGenomes)) {
@@ -1704,6 +1704,7 @@ void DescConverterService::convertSpawningPointToTO(
     NumberGenerator::get().adaptMaxEntityId(spawningPointTO.id);
     spawningPointTO.pos = {spawningPoint._pos.x, spawningPoint._pos.y};
     spawningPointTO.vel = {spawningPoint._vel.x, spawningPoint._vel.y};
+    spawningPointTO.color = std::clamp(spawningPoint._color, 0, MAX_COLORS - 1);
     spawningPointTO.mode = spawningPoint._mode;
     spawningPointTO.separation = spawningPoint._separation;
     spawningPointTO.interval = static_cast<uint32_t>(std::max(Const::SpawningPointInterval_Min, spawningPoint._interval));
@@ -1711,7 +1712,6 @@ void DescConverterService::convertSpawningPointToTO(
     spawningPointTO.autoTriggerInterval = static_cast<uint32_t>(std::max(Const::SpawningPointAutoTriggerInterval_Min, spawningPoint._autoTriggerInterval));
     spawningPointTO.restrictToColors = static_cast<uint16_t>(spawningPoint._restrictToColors);
     spawningPointTO.maxNumGenomes = static_cast<uint32_t>(std::max(Const::SpawningPointMaxNumGenomes_Min, spawningPoint._maxNumGenomes));
-    spawningPointTO.color = {spawningPoint._color.r, spawningPoint._color.g, spawningPoint._color.b};
     spawningPointTO.radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
     spawningPointTO.timestepsSinceSpawn = static_cast<uint32_t>(std::max(0, spawningPoint._timestepsSinceSpawn));
     spawningPointTO.spawningPointIndexOnGpu = VALUE_NOT_SET_UINT64;

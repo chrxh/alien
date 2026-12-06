@@ -116,6 +116,12 @@ protected:
         _simulationFacade->setSimulationParameters(_parameters);
     }
 
+    void setInflowForSpawningPoints(int color, float value)
+    {
+        _parameters.externalEnergyInflowForSpawningPoints.value[color] = value;
+        _simulationFacade->setSimulationParameters(_parameters);
+    }
+
     void setGenomeUptakeInterval(int value)
     {
         _parameters.spawningPointGenomeUptakeInterval.value = value;
@@ -348,6 +354,39 @@ TEST_F(SpawningPointTests, seedWithLimitedInflow)
     EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
+TEST_F(SpawningPointTests, seedInflowOfSpawningPointColor)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(0, 0.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3, 0), 7).color(2)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(getSeeds(actualData, true).empty());
+    EXPECT_EQ(3, actualData._objects.size());
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
+}
+
+TEST_F(SpawningPointTests, seedWithoutInflowOfSpawningPointColor)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(2, 0.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3, 0), 7).color(2)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto seeds = getSeeds(actualData, true);
+    ASSERT_EQ(1, seeds.size());
+    EXPECT_EQ(1, actualData._objects.size());
+    EXPECT_EQ(0, seeds.front()._color);
+    EXPECT_NEAR(0.0, getEnergy(actualData), 0.01);
+    EXPECT_NEAR(10000.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
 TEST_F(SpawningPointTests, noSpawn_beforeInterval)
 {
     setExternalEnergy(10000.0f);
@@ -530,6 +569,22 @@ TEST_F(SpawningPointTests, withoutSeparation_noInflow)
     setExternalEnergy(10000.0f);
     setInflowForSpawningPoints(0.0f);
     auto data = ContentDesc().spawningPoints({createSpawningPointWithoutSeparation(createGenome("Genome", 3), 7)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(200);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1, actualData._objects.size());
+    EXPECT_EQ(1, getBoundConstructors(actualData).size());
+    EXPECT_NEAR(0.0, getEnergy(actualData), 0.01);
+    EXPECT_NEAR(10000.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_noInflowOfSpawningPointColor)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(3, 0.0f);
+    auto data = ContentDesc().spawningPoints({createSpawningPointWithoutSeparation(createGenome("Genome", 3, 0), 7).color(3)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(200);
@@ -936,6 +991,7 @@ TEST_F(SpawningPointTests, changeSpawningPoint)
 
     auto spawningPoint = _simulationFacade->getSimulationData()._spawningPoints.front();
     spawningPoint._interval = 77;
+    spawningPoint._color = 5;
     spawningPoint._genomes.emplace_back(SpawningPointGenomeDesc().genome(createGenome("Added", 4)).lineageId(8));
     _simulationFacade->changeSpawningPoint(spawningPoint);
 
@@ -943,6 +999,7 @@ TEST_F(SpawningPointTests, changeSpawningPoint)
     ASSERT_EQ(1, actualData._spawningPoints.size());
     auto const& actualSpawningPoint = actualData._spawningPoints.front();
     EXPECT_EQ(77, actualSpawningPoint._interval);
+    EXPECT_EQ(5, actualSpawningPoint._color);
     ASSERT_EQ(2, actualSpawningPoint._genomes.size());
     EXPECT_EQ("Added", actualSpawningPoint._genomes.at(1)._genome._name);
     EXPECT_EQ(8, actualSpawningPoint._genomes.at(1)._lineageId);

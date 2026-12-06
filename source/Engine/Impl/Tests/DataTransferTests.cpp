@@ -166,7 +166,7 @@ TEST_F(DataTransferTests, spawningPoints)
             .autoTriggerInterval(77)
             .restrictToColors(0b110)
             .maxNumGenomes(5)
-            .color({0.2f, 0.4f, 0.6f})
+            .color(3)
             .radius(3.5f)
             .timestepsSinceSpawn(12)
             .genomes({

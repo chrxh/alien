@@ -498,6 +498,13 @@ void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& sp
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointVelocity)),
             spawningPoint._vel.x,
             spawningPoint._vel.y);
+        AlienGui::ComboColor(
+            AlienGui::ComboColorParameters()
+                .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
+                .name("Customization color")
+                .textWidth(TextWidth)
+                .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
+            spawningPoint._color);
         AlienGui::ComboParameters modeParameters;
         modeParameters.name("Mode")
             .values(Const::SpawningPointModeStrings)
@@ -552,9 +559,6 @@ void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& sp
 void _InspectionWindow::processSpawningPointAppearanceNode(SpawningPointDesc& spawningPoint)
 {
     if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Appearance").rank(AlienGui::TreeNodeRank::Default).defaultOpen(true))) {
-        AlienGui::ColorButton(
-            AlienGui::ColorButtonParameters().name("Color").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
-            spawningPoint._color);
         AlienGui::InputFloat(
             AlienGui::InputFloatParameters().name("Radius").format("%.2f").step(0.25f).textWidth(TextWidth).tooltip(
                 EntityAttributeHelp::get(EntityAttribute::SpawningPointRadius)),

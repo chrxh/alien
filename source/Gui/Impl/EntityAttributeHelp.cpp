@@ -414,7 +414,9 @@ namespace
         {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
         {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
         {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},
-        {EntityAttribute::SpawningPointColor, "Color of the circle that marks the spawning point in the world."},
+        {EntityAttribute::SpawningPointColor,
+         "Color of the spawning point. It selects the value of the 'Inflow for spawning points' simulation parameter that applies to its seeds and colors the circle "
+         "that marks it in the world."},
         {EntityAttribute::SpawningPointRadius, "Radius of the circle that marks the spawning point in the world."},
         {EntityAttribute::SpawningPointGenomes,
          "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes."},

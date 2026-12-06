@@ -771,7 +771,8 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
     for (int i = 0, numSpawningPoints = toInt(data.entities.spawningPoints.getNumEntries()); i < numSpawningPoints; ++i) {
         auto const& spawningPoint = data.entities.spawningPoints.at(i);
         auto brightness = spawningPoint->selected != 0 ? SelectedSpawningPointBrightness : SpawningPointBrightness;
-        float3 color = {spawningPoint->color.x * brightness, spawningPoint->color.y * brightness, spawningPoint->color.z * brightness};
+        auto const& customizationColor = cudaSimulationParameters.customizationColors.value[calcMod(spawningPoint->color, MAX_COLORS)];
+        float3 color = {customizationColor.r * brightness, customizationColor.g * brightness, customizationColor.b * brightness};
         float offsets[5][2] = {
             {0.0f, 0.0f},
             {static_cast<float>(worldSize.x), 0.0f},

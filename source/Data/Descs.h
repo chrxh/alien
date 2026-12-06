@@ -615,6 +615,7 @@ struct SpawningPointDesc
     SpawningPointDesc id(uint64_t id);
     MEMBER(SpawningPointDesc, RealVector2D, pos, RealVector2D());
     MEMBER(SpawningPointDesc, RealVector2D, vel, RealVector2D());
+    MEMBER(SpawningPointDesc, int, color, 0);
     MEMBER(SpawningPointDesc, SpawningPointMode, mode, SpawningPointMode_Fixed);
     MEMBER(SpawningPointDesc, bool, separation, true);
     MEMBER(SpawningPointDesc, int, interval, Const::SpawningPointInterval_Default);  // For separation = true
@@ -623,7 +624,6 @@ struct SpawningPointDesc
     MEMBER(SpawningPointDesc, int, restrictToColors, Const::RestrictToColors_Default);
     MEMBER(SpawningPointDesc, int, maxNumGenomes, Const::SpawningPointMaxNumGenomes_Default);
     MEMBER(SpawningPointDesc, std::vector<SpawningPointGenomeDesc>, genomes, {});
-    MEMBER(SpawningPointDesc, FloatColorRGB, color, Const::SpawningPointColor_Default);
     MEMBER(SpawningPointDesc, float, radius, Const::SpawningPointRadius_Default);
 
     // Process data

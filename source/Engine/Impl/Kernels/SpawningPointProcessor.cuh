@@ -20,6 +20,7 @@ public:
     __inline__ __device__ static SpawningPoint* tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor);
     __inline__ __device__ static void exchangeGenome(SimulationData& data, SpawningPoint* spawningPoint, Object* boundConstructor);
     __inline__ __device__ static float calcEnergyForSpawnedCreature(Object* seed);
+    __inline__ __device__ static int getInflowColor(SimulationData& data, Object* seed);
 
 private:
     __inline__ __device__ static void tryCreateSeed(SimulationData& data, uint32_t spawningPointIndex);
@@ -207,6 +208,13 @@ __inline__ __device__ float SpawningPointProcessor::calcEnergyForSpawnedCreature
         min(static_cast<uint64_t>(genome.genes[0].transitiveNumCells) * ConstructorHelper::calcNumConcatenationsToSupply(cell.constructor),
             ConstructorHelper::MaxNumCellsToSupply);
     return toFloat(numCells) * cudaSimulationParameters.normalCellEnergy.value[seed->color] * (1.0f + RoundingErrorMargin);
+}
+
+// The inflow of a seed is set by the color of its spawning point, a seed of a removed spawning point keeps the inflow of its own color
+__inline__ __device__ int SpawningPointProcessor::getInflowColor(SimulationData& data, Object* seed)
+{
+    auto spawningPoint = getSpawningPoint(data, seed);
+    return spawningPoint != nullptr ? spawningPoint->color : seed->color;
 }
 
 // The seed starts without energy and receives it through the external energy inflow

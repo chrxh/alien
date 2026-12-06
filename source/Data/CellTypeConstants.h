@@ -551,7 +551,6 @@ namespace Const
     auto constexpr SpawningPointMaxNumGenomes_Default = 10;
     auto constexpr SpawningPointAutoTriggerInterval_Min = 1;
     auto constexpr SpawningPointAutoTriggerInterval_Default = 50;
-    auto constexpr SpawningPointColor_Default = FloatColorRGB{0.55f, 1.0f, 0.65f};
     auto constexpr SpawningPointRadius_Min = 0.1f;
     auto constexpr SpawningPointRadius_Max = 10.0f;
     auto constexpr SpawningPointRadius_Default = 1.25f;

@@ -205,7 +205,8 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::externalEnergyInflowForSpawningPoints).min(0.0f).max(50.0f).format("%.1f"))
                         .description(
                             "The maximum amount of energy that is transferred from the external energy pool to the seed of a spawning point each time it "
-                            "needs energy. A separating seed collects the energy for its whole creature before it starts building.\n\nIf the external "
+                            "needs energy. The value of the spawning point's color applies. A separating seed collects the energy for its whole creature "
+                            "before it starts building.\n\nIf the external "
                             "energy pool cannot satisfy all requesting constructor cells and seeds, the available energy is distributed proportionally."),
                     ParameterSpec()
                         .name("Inflow for sources")

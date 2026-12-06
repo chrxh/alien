@@ -787,6 +787,7 @@ struct SpawningPoint
     uint64_t id;
     float2 pos;
     float2 vel;
+    int color;
     SpawningPointMode mode;
     bool separation;
     uint32_t interval;  // For separation = true
@@ -797,7 +798,6 @@ struct SpawningPoint
     uint32_t numGenomes;
     uint32_t genomesCapacity;
     SpawningPointGenome* genomes;
-    float3 color;
     float radius;
 
     // Process data
