@@ -377,6 +377,9 @@ namespace
         {EntityAttribute::NeuralSignal, "Value of the signal channel. It is the output of the neural network and the input for the connected cells."},
         {EntityAttribute::NeuralMemory,
          "Value of the memory neuron. It is retained across cycles and is only recalculated when the gate input exceeds the trigger threshold."},
+        {EntityAttribute::NeuralConnectionWeights,
+         "One weight for each connection of the cell. The signals of each connected cell are multiplied by its weight and added up to the inputs In 0 "
+         "to In 7 of the neural network. By default, only the first connection has the weight 1."},
 
         // Creature
         {EntityAttribute::CreatureId, "Unique 64 bit id of the creature."},

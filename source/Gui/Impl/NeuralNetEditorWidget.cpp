@@ -15,6 +15,7 @@
 #include <Data/CellTypeConstants.h>
 
 #include "AlienGui.h"
+#include "EntityAttributeHelp.h"
 #include "StyleService.h"
 
 namespace
@@ -506,6 +507,7 @@ void _NeuralNetEditorWidget::processConnectionWeightSliders(std::vector<float>& 
 
     ImGui::AlignTextToFramePadding();
     AlienGui::Text("Connection weights");
+    AlienGui::HelpMarker(EntityAttributeHelp::get(EntityAttribute::NeuralConnectionWeights));
     ImGui::SameLine();
 
     auto contentMin = ImGui::GetCursorScreenPos();
@@ -1153,7 +1155,8 @@ float _NeuralNetEditorWidget::calcMinEditorHeight(std::vector<CellFunctionModule
 
     // Connection weight sliders, which share their line with the label and may wrap into several rows
     auto indexWidth = calcNodeLabelSize(smallLabelFont(), std::to_string(MAX_OBJECT_CONNECTIONS)).x + scale(ConnectionWeightIndexMargin);
-    auto sliderAreaWidth = availableWidth - 2 * scale(GraphHorizontalMargin) - ImGui::CalcTextSize("Connection weights").x - style.ItemSpacing.x;
+    auto labelWidth = ImGui::CalcTextSize("Connection weights").x + style.ItemSpacing.x + ImGui::CalcTextSize(ICON_FA_QUESTION_CIRCLE).x;
+    auto sliderAreaWidth = availableWidth - 2 * scale(GraphHorizontalMargin) - labelWidth - style.ItemSpacing.x;
     auto numRows = MAX_OBJECT_CONNECTIONS / calcConnectionWeightSlidersPerRow(sliderAreaWidth, indexWidth);
     auto slidersHeight = toFloat(numRows) * ImGui::GetFrameHeight() + toFloat(numRows - 1) * style.ItemSpacing.y;
 

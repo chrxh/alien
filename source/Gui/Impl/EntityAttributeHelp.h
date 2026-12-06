@@ -186,6 +186,7 @@ enum class EntityAttribute
     // Neural activity
     NeuralSignal,
     NeuralMemory,
+    NeuralConnectionWeights,
 
     // Creature
     CreatureId,
