@@ -145,6 +145,7 @@ namespace Const
     auto constexpr ConstructorConstructionAngle_Min = -180.0f;
     auto constexpr ConstructorConstructionAngle_Max = 180.0f;
     auto constexpr MaxGenesWithSeparation = 2;
+    auto constexpr SeparatedCellDistance = 1.65f;  // In smoothing lengths, cells repel each other up to two smoothing lengths
 }
 
 using ConstructorShape = int;

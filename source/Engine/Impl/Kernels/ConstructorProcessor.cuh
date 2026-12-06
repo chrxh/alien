@@ -461,8 +461,12 @@ __inline__ __device__ Object* ConstructorProcessor::startConstructionOnNewBranch
     }
     auto anglesForNewConnection = ObjectConnectionProcessor::calcLargestGapReferenceAndActualAngle(data, hostObject, constructionData.shapeResult.angle);
 
+    // Only the repulsion keeps a separated cell apart from its host, so it starts where the repulsion is weak
+    auto separation = constructionData.isSeparation && constructionData.isLastNodeOfLastConcatenation;
+    auto newObjectDistance = separation ? cudaSimulationParameters.smoothingLength.value * Const::SeparatedCellDistance : 0.5f;
+
     auto newObjectDirection = Math::unitVectorOfAngle(anglesForNewConnection.actualAngle);
-    float2 newObjectPos = hostObject->pos + newObjectDirection / 2;
+    float2 newObjectPos = hostObject->pos + newObjectDirection * newObjectDistance;
 
     if (ObjectConnectionProcessor::existCrossingConnections(
             data, hostObject->pos, newObjectPos, cudaSimulationParameters.constructorConnectingCellDistance.value[hostObject->color], hostObject->detached())) {
@@ -489,7 +493,7 @@ __inline__ __device__ Object* ConstructorProcessor::startConstructionOnNewBranch
                 // Update newObject position and direction for corrected angle
                 anglesForNewConnection = ObjectConnectionProcessor::calcLargestGapReferenceAndActualAngle(data, hostObject, constructionData.shapeResult.angle);
                 newObjectDirection = Math::unitVectorOfAngle(anglesForNewConnection.actualAngle);
-                newObjectPos = hostObject->pos + newObjectDirection / 2;
+                newObjectPos = hostObject->pos + newObjectDirection * newObjectDistance;
             }
         }
     }
@@ -503,7 +507,7 @@ __inline__ __device__ Object* ConstructorProcessor::startConstructionOnNewBranch
         return nullptr;
     }
 
-    if (!constructionData.isLastNodeOfLastConcatenation || !constructionData.isSeparation) {
+    if (!separation) {
         auto distance = constructionData.gene->connectionDistance;
         if (!ObjectConnectionProcessor::tryAddConnectionWithRelAngle(data, hostObject, newObject, distance, anglesForNewConnection.referenceAngle)) {
             ObjectConnectionProcessor::scheduleDeleteObject(data, cellPointerIndex);
