@@ -466,6 +466,8 @@ void _InspectionWindow::processSpawningPoint(SpawningPointDesc spawningPoint)
     auto origSpawningPoint = spawningPoint;
     AlienGui::DynamicTableLayout table(TableColumnWidth);
     if (table.begin()) {
+        processSpawningPointAppearanceNode(spawningPoint);
+        table.next();
         processSpawningPointNode(spawningPoint);
         table.next();
         processSpawningPointGenomesNode(spawningPoint);
@@ -550,15 +552,22 @@ void _InspectionWindow::processSpawningPointNode(SpawningPointDesc& spawningPoin
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointRestrictToColors)),
                     spawningPoint._restrictToColors);
             }
-            AlienGui::ColorButton(
-                AlienGui::ColorButtonParameters().name("Color").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
-                spawningPoint._color);
-            AlienGui::InputFloat(
-                AlienGui::InputFloatParameters().name("Radius").format("%.2f").step(0.25f).textWidth(TextWidth).tooltip(
-                    EntityAttributeHelp::get(EntityAttribute::SpawningPointRadius)),
-                spawningPoint._radius);
-            spawningPoint._radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
         });
+    }
+    AlienGui::EndTreeNode();
+}
+
+void _InspectionWindow::processSpawningPointAppearanceNode(SpawningPointDesc& spawningPoint)
+{
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Appearance").rank(AlienGui::TreeNodeRank::High))) {
+        AlienGui::ColorButton(
+            AlienGui::ColorButtonParameters().name("Color").textWidth(TextWidth).tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointColor)),
+            spawningPoint._color);
+        AlienGui::InputFloat(
+            AlienGui::InputFloatParameters().name("Radius").format("%.2f").step(0.25f).textWidth(TextWidth).tooltip(
+                EntityAttributeHelp::get(EntityAttribute::SpawningPointRadius)),
+            spawningPoint._radius);
+        spawningPoint._radius = std::clamp(spawningPoint._radius, Const::SpawningPointRadius_Min, Const::SpawningPointRadius_Max);
     }
     AlienGui::EndTreeNode();
 }
