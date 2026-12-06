@@ -39,6 +39,7 @@ protected:
     }
 
     static float getOffspringDistance() { return 1.0f; }
+    float getSeparatedCellDistance() const { return _parameters.smoothingLength.value * Const::SeparatedCellDistance; }
     static float getReservedEnergy(CellDesc const& cell) { return cell._constructor.has_value() ? cell._constructor->_reservedEnergy : 0.0f; }
 
     DescTestDataFactory* _descTestDataFactory;
@@ -435,7 +436,7 @@ TEST_P(ConstructorTests_AllNodeTypes, creature_1__node_0_1__concatenation_0_1__b
     EXPECT_EQ(CellState_BeingActivated, newObject.getCellRef()._cellState);
     EXPECT_TRUE(newObject.getCellRef()._headCell);
     EXPECT_EQ(newCreature._headUpdateId, newObject.getCellRef()._headUpdateId);
-    EXPECT_TRUE(approxCompare(0.5f, Math::length(hostObject._pos - newObject._pos)));
+    EXPECT_TRUE(approxCompare(getSeparatedCellDistance(), Math::length(hostObject._pos - newObject._pos)));
     EXPECT_FALSE(actualData.hasConnection(hostObject._id, newObject._id));
 
     EXPECT_TRUE(_descTestDataFactory->compare(newObject, randomNode));
@@ -557,7 +558,7 @@ TEST_F(ConstructorTests, creature_1__node_0_1__concatenation_0_1__branch_0_0__ge
     auto newObject = actualData.getObjectsForCreature(newCreature._id).front();
     EXPECT_EQ(CellState_BeingActivated, newObject.getCellRef()._cellState);
     EXPECT_TRUE(newObject.getCellRef()._headCell);
-    EXPECT_TRUE(approxCompare(0.5f, Math::length(hostObject._pos - newObject._pos)));
+    EXPECT_TRUE(approxCompare(getSeparatedCellDistance(), Math::length(hostObject._pos - newObject._pos)));
     EXPECT_FALSE(actualData.hasConnection(hostObject._id, newObject._id));
 
     auto hostConstructor = hostObject.getCellRef()._constructor.value();
@@ -1091,7 +1092,7 @@ TEST_F(ConstructorTests, creature_2__node_0_1__concatenation_0_1__branch_0_0)
     auto newObject = actualData.getObjectsForCreature(newCreature._id).front();
     EXPECT_EQ(CellState_BeingActivated, newObject.getCellRef()._cellState);
     EXPECT_TRUE(newObject.getCellRef()._headCell);
-    EXPECT_TRUE(approxCompare(hostObject._pos - RealVector2D(0.5f, 0.0f), newObject._pos));
+    EXPECT_TRUE(approxCompare(hostObject._pos - RealVector2D(getSeparatedCellDistance(), 0.0f), newObject._pos));
     EXPECT_FALSE(actualData.hasConnection(0, newObject._id));
     EXPECT_FALSE(actualData.hasConnection(1, newObject._id));
     EXPECT_TRUE(actualData.hasConnection(0, 1));
