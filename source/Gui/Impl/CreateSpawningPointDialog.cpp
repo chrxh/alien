@@ -17,7 +17,7 @@
 
 namespace
 {
-    auto constexpr TextWidth = 140.0f;
+    auto constexpr TextWidth = 190.0f;
 }
 
 void CreateSpawningPointDialog::open(GenomeDesc const& genome)
