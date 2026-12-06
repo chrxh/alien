@@ -446,7 +446,7 @@ void _InspectionWindow::processParticle(EnergyDesc particle)
                 AlienGui::ComboColor(
                     AlienGui::ComboColorParameters()
                         .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
-                        .name("Color")
+                        .name("Customization color")
                         .textWidth(TextWidth)
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::Color)),
                     particle._color);
@@ -676,7 +676,7 @@ void _InspectionWindow::processObjectNode(ObjectDesc& object)
             AlienGui::ComboColor(
                 AlienGui::ComboColorParameters()
                     .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
-                    .name("Color")
+                    .name("Customization color")
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::Color)),
                 object._color);
