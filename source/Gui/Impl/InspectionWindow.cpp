@@ -517,7 +517,7 @@ void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& sp
         spawningPoint._numConcatenations = std::max(1, spawningPoint._numConcatenations);
         AlienGui::InputInt(
             AlienGui::InputIntParameters()
-                .name("Interval")
+                .name("Spawn interval")
                 .readOnly(!spawningPoint._separation)
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
@@ -525,7 +525,7 @@ void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& sp
         spawningPoint._interval = std::max(Const::SpawningPointInterval_Min, spawningPoint._interval);
         AlienGui::InputInt(
             AlienGui::InputIntParameters()
-                .name("Auto trigger interval")
+                .name("Build interval")
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointAutoTriggerInterval)),
             spawningPoint._autoTriggerInterval);

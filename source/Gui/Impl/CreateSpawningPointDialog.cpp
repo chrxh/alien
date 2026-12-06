@@ -54,7 +54,7 @@ void CreateSpawningPointDialog::processIntern()
     _numConcatenations = std::max(1, _numConcatenations);
     AlienGui::InputInt(
         AlienGui::InputIntParameters()
-            .name("Interval")
+            .name("Spawn interval")
             .readOnly(!_separation)
             .textWidth(TextWidth)
             .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointInterval)),
@@ -62,7 +62,7 @@ void CreateSpawningPointDialog::processIntern()
     _interval = std::max(Const::SpawningPointInterval_Min, _interval);
     AlienGui::InputInt(
         AlienGui::InputIntParameters()
-            .name("Auto trigger interval")
+            .name("Build interval")
             .textWidth(TextWidth)
             .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointAutoTriggerInterval)),
         _autoTriggerInterval);
