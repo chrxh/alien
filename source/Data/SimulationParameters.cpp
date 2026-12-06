@@ -201,6 +201,13 @@ ParametersSpec const& SimulationParameters::getSpec()
                                      "This option can be used to limit the external energy supply. Constructors that build parts of their own creature are "
                                      "not restricted.\n\nThe setting is evaluated for the customization color of the cell with the constructor."),
                     ParameterSpec()
+                        .name("Inflow for spawning points")
+                        .reference(FloatSpec().member(&SimulationParameters::externalEnergyInflowForSpawningPoints).min(0.0f).max(50.0f).format("%.1f"))
+                        .description(
+                            "The maximum amount of energy that is transferred from the external energy pool to the seed of a spawning point each time it "
+                            "needs energy. A separating seed collects the energy for its whole creature before it starts building.\n\nIf the external "
+                            "energy pool cannot satisfy all requesting constructor cells and seeds, the available energy is distributed proportionally."),
+                    ParameterSpec()
                         .name("Inflow for sources")
                         .reference(
                             FloatSpec().member(&SimulationParameters::externalEnergyInflowForSources).min(0.0f).max(10000.0f).format("%.1f").logarithmic(true))

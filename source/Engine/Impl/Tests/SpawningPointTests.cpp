@@ -110,6 +110,12 @@ protected:
         _simulationFacade->setSimulationParameters(_parameters);
     }
 
+    void setInflowForSpawningPoints(float value)
+    {
+        _parameters.externalEnergyInflowForSpawningPoints.value = ColorVector<float>::uniform(value);
+        _simulationFacade->setSimulationParameters(_parameters);
+    }
+
     void setGenomeUptakeInterval(int value)
     {
         _parameters.spawningPointGenomeUptakeInterval.value = value;
@@ -216,6 +222,7 @@ TEST_F(SpawningPointTests, spawnCreature_manyConcatenations)
 
     ASSERT_EQ(1, actualData._creatures.size());
     EXPECT_EQ(10, actualData._objects.size());
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, spawnCreature_infiniteConcatenations)
@@ -229,7 +236,7 @@ TEST_F(SpawningPointTests, spawnCreature_infiniteConcatenations)
     auto actualData = _simulationFacade->getSimulationData();
 
     EXPECT_EQ(1, getSeeds(actualData, true).size());
-    EXPECT_GT(toInt(actualData._objects.size()), 20);
+    EXPECT_GT(toInt(actualData._objects.size()), 10);
     EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
@@ -245,6 +252,8 @@ TEST_F(SpawningPointTests, spawnCreature_infiniteConcatenationsWaitForExternalEn
 
     EXPECT_EQ(1, getSeeds(actualData, true).size());
     EXPECT_EQ(2, actualData._objects.size());
+    EXPECT_NEAR(0.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+    EXPECT_NEAR(1.5 * _parameters.normalCellEnergy.value[0], getEnergy(actualData), 0.01);
 }
 
 TEST_F(SpawningPointTests, spawnCreatures_oneSeedAtATime)
@@ -261,6 +270,7 @@ TEST_F(SpawningPointTests, spawnCreatures_oneSeedAtATime)
     auto actualData = _simulationFacade->getSimulationData();
     EXPECT_LE(toInt(getSeeds(actualData, true).size()), 1);
     EXPECT_GE(toInt(actualData._objects.size()), 6);
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, seedMovesWithSpawningPoint)
@@ -281,7 +291,7 @@ TEST_F(SpawningPointTests, seedMovesWithSpawningPoint)
     EXPECT_TRUE(approxCompare(spawningPoint._vel, seeds.front()._vel));
 }
 
-TEST_F(SpawningPointTests, noSpawn_insufficientExternalEnergy)
+TEST_F(SpawningPointTests, seedWaitsForEnergyOfWholeCreature)
 {
     setExternalEnergy(250.0f);
     auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3), 7)});
@@ -290,8 +300,52 @@ TEST_F(SpawningPointTests, noSpawn_insufficientExternalEnergy)
     _simulationFacade->calcTimesteps(600);
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(actualData._objects.empty());
-    EXPECT_NEAR(250.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+    auto seeds = getSeeds(actualData, true);
+    ASSERT_EQ(1, seeds.size());
+    EXPECT_EQ(1, actualData._objects.size());
+    EXPECT_NEAR(250.0f, seeds.front().getCellRef()._constructor->_reservedEnergy, 0.01f);
+    EXPECT_NEAR(0.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, seedWithoutInflow)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(0.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3), 7)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1, getSeeds(actualData, true).size());
+    EXPECT_EQ(1, actualData._objects.size());
+    EXPECT_NEAR(0.0, getEnergy(actualData), 0.01);
+    EXPECT_NEAR(10000.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, seedWithLimitedInflow)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(5.0f);
+    auto data = ContentDesc().spawningPoints({createDueSpawningPoint(createGenome("Genome", 3), 7)});
+
+    // 300 energy at 5 per cell function step take about 360 time steps
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(300);
+    auto actualData = _simulationFacade->getSimulationData();
+    auto seeds = getSeeds(actualData, true);
+    ASSERT_EQ(1, seeds.size());
+    EXPECT_EQ(1, actualData._objects.size());
+    auto reservedEnergy = seeds.front().getCellRef()._constructor->_reservedEnergy;
+    EXPECT_GT(reservedEnergy, 0.0f);
+    EXPECT_LE(reservedEnergy, 5.0f * 300 / TIMESTEPS_PER_CELL_FUNCTION + 0.01f);
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
+
+    _simulationFacade->calcTimesteps(600);
+    actualData = _simulationFacade->getSimulationData();
+    EXPECT_TRUE(getSeeds(actualData, true).empty());
+    EXPECT_EQ(3, actualData._objects.size());
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, noSpawn_beforeInterval)
@@ -337,7 +391,7 @@ TEST_F(SpawningPointTests, seedExceedingMaxAgeDies)
              .pos({100.0f, 100.0f})
              .isStatic(true)
              .type(CellDesc().usableEnergy(0).headCell(true).age(1000000).constructor(
-                 ConstructorDesc().spawningPointId(1).separation(true).reservedEnergy(200.0f)))},
+                 ConstructorDesc().spawningPointId(1).separation(true).reservedEnergy(400.0f)))},
         CreatureDesc().lineageId(1),
         createGenome("Genome", 3));
 
@@ -346,7 +400,38 @@ TEST_F(SpawningPointTests, seedExceedingMaxAgeDies)
     auto actualData = _simulationFacade->getSimulationData();
 
     EXPECT_TRUE(actualData._objects.empty());
+    EXPECT_NEAR(1400.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, waitingSeedWithoutSpawningPointDies)
+{
+    setExternalEnergy(1000.0f);
+    auto data = ContentDesc().addCreature({createSeparatingSeed(1, 200.0f)}, CreatureDesc().lineageId(1), createGenome("Genome", 3));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(actualData._objects.empty());
     EXPECT_NEAR(1200.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, waitingSeedDoesNotAge)
+{
+    setExternalEnergy(0.0f);
+    auto spawningPoint = createDueSpawningPoint(createGenome("Genome", 3), 1);
+    auto data = ContentDesc()
+                    .addCreature({createSeparatingSeed(spawningPoint._id, 200.0f)}, CreatureDesc().lineageId(1), createGenome("Genome", 3))
+                    .spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(10000);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto seeds = getSeeds(actualData, true);
+    ASSERT_EQ(1, seeds.size());
+    EXPECT_EQ(0, seeds.front().getCellRef()._age);
+    EXPECT_NEAR(200.0f, seeds.front().getCellRef()._constructor->_reservedEnergy, 0.01f);
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_growAttachedCreature)
@@ -407,6 +492,7 @@ TEST_F(SpawningPointTests, withoutSeparation_concatenations)
     auto actualData = _simulationFacade->getSimulationData();
 
     EXPECT_EQ(7, actualData._objects.size());
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_infiniteConcatenations)
@@ -420,6 +506,7 @@ TEST_F(SpawningPointTests, withoutSeparation_infiniteConcatenations)
 
     EXPECT_GT(toInt(actualData._objects.size()), 10);
     EXPECT_EQ(1, getBoundConstructors(actualData).size());
+    EXPECT_NEAR(10000.0, _simulationFacade->getSimulationParameters().externalEnergy.value + getEnergy(actualData), 1.0);
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_insufficientExternalEnergy)
@@ -432,8 +519,26 @@ TEST_F(SpawningPointTests, withoutSeparation_insufficientExternalEnergy)
     auto actualData = _simulationFacade->getSimulationData();
 
     EXPECT_EQ(1, actualData._objects.size());
+    auto boundConstructors = getBoundConstructors(actualData);
+    ASSERT_EQ(1, boundConstructors.size());
+    EXPECT_NEAR(50.0f, boundConstructors.front().getCellRef()._constructor->_reservedEnergy, 0.01f);
+    EXPECT_NEAR(0.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
+TEST_F(SpawningPointTests, withoutSeparation_noInflow)
+{
+    setExternalEnergy(10000.0f);
+    setInflowForSpawningPoints(0.0f);
+    auto data = ContentDesc().spawningPoints({createSpawningPointWithoutSeparation(createGenome("Genome", 3), 7)});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(200);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_EQ(1, actualData._objects.size());
     EXPECT_EQ(1, getBoundConstructors(actualData).size());
-    EXPECT_NEAR(50.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+    EXPECT_NEAR(0.0, getEnergy(actualData), 0.01);
+    EXPECT_NEAR(10000.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
 }
 
 TEST_F(SpawningPointTests, withoutSeparation_rebuildWithGenomeOfListAfterSeparation)

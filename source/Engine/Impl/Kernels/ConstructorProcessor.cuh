@@ -77,12 +77,15 @@ private:
     __inline__ __device__ static float calcReservedEnergyToProvide(Constructor const& hostConstructor, Genome const& genome, Node const& node, int color);
     __inline__ __device__ static bool checkHostEnergyAndRequestExternalEnergyIfNeeded(SimulationData& data, Object* hostObject);
     __inline__ __device__ static bool checkAndReduceHostEnergy(SimulationData& data, Object* hostObject, ConstructionData const& constructionData);
-    __inline__ __device__ static bool hasEnergyForConstructionOrRequestExternalEnergy(SimulationData& data, Object* hostObject, float requiredEnergy);
+    __inline__ __device__ static bool hasEnergyForConstructionOrRequestExternalEnergy(Object* hostObject, float requiredEnergy);
+    __inline__ __device__ static float calcAvailableEnergyForConstruction(Object* hostObject);
     __inline__ __device__ static bool isExternalEnergyInflowAllowed(Object* hostObject);
+    __inline__ __device__ static bool isSpawnedSeedWaitingForEnergy(Object* object);
+    __inline__ __device__ static void requestExternalEnergyForSpawnedSeed(Object* seed);
     __inline__ __device__ static void
     activateNewObjectOnLastNodeOfConcatenation(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
     __inline__ __device__ static void setHeadCellOnFirstNode(Object* newObject, Object* hostObject, ConstructionData const& constructionData);
-    __inline__ __device__ static bool hasSpawnedSeedFailed(Object* object);
+    __inline__ __device__ static bool hasSpawnedSeedFailed(SimulationData& data, Object* object);
     __inline__ __device__ static void processSeparatingSeed(SimulationData& data, Object* object);
     __inline__ __device__ static void processBoundConstructor(SimulationData& data, Object* object);
     __inline__ __device__ static void returnEnergyToExternalPoolAndDie(SimulationData& data, Object* object);
@@ -107,7 +110,7 @@ __inline__ __device__ void ConstructorProcessor::processSpawnedSeeds(SimulationD
         }
 
         // processSeparatingSeed may have turned the seed into a bound constructor
-        if (constructor.diesAfterOffspring() && hasSpawnedSeedFailed(object)) {
+        if (constructor.diesAfterOffspring() && hasSpawnedSeedFailed(data, object)) {
             returnEnergyToExternalPoolAndDie(data, object);
         } else if (constructor.isBoundToSpawningPoint()) {
             processBoundConstructor(data, object);
@@ -140,6 +143,12 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
         if (!CellProcessor::isCellReady(data, object)) {
             continue;
         }
+        if (isSpawnedSeedWaitingForEnergy(object)) {
+            if (threadIdx.x == 0) {
+                requestExternalEnergyForSpawnedSeed(object);
+            }
+            continue;
+        }
         mutateCell(data, statistics, object, isPreview);
     }
 }
@@ -167,14 +176,18 @@ __inline__ __device__ void ConstructorProcessor::construct(SimulationData& data,
 __inline__ __device__ void ConstructorProcessor::countConstructorsNeedingEnergy(SimulationData& data)
 {
     __shared__ uint32_t sharedNumConstructorsNeedingEnergyByColor[MAX_COLORS];
+    __shared__ uint32_t sharedNumSpawnedSeedsNeedingEnergyByColor[MAX_COLORS];
     for (int color = threadIdx.x; color < MAX_COLORS; color += blockDim.x) {
         sharedNumConstructorsNeedingEnergyByColor[color] = 0;
+        sharedNumSpawnedSeedsNeedingEnergyByColor[color] = 0;
     }
     __syncthreads();
 
     uint32_t numConstructorsNeedingEnergyByColor[MAX_COLORS];
+    uint32_t numSpawnedSeedsNeedingEnergyByColor[MAX_COLORS];
     for (int color = 0; color < MAX_COLORS; ++color) {
         numConstructorsNeedingEnergyByColor[color] = 0;
+        numSpawnedSeedsNeedingEnergyByColor[color] = 0;
     }
 
     auto const partition = calcSystemThreadPartition(data.entities.objects.getNumOrigEntries());
@@ -185,7 +198,11 @@ __inline__ __device__ void ConstructorProcessor::countConstructorsNeedingEnergy(
         }
         auto const& cell = object->typeData.cell;
         if (cell.constructorAvailable && cell.constructor.energyNeeded) {
-            ++numConstructorsNeedingEnergyByColor[object->color];
+            if (cell.constructor.isSpawnedSeed()) {
+                ++numSpawnedSeedsNeedingEnergyByColor[object->color];
+            } else {
+                ++numConstructorsNeedingEnergyByColor[object->color];
+            }
         }
     }
 
@@ -193,12 +210,18 @@ __inline__ __device__ void ConstructorProcessor::countConstructorsNeedingEnergy(
         if (numConstructorsNeedingEnergyByColor[color] > 0) {
             atomicAdd_block(&sharedNumConstructorsNeedingEnergyByColor[color], numConstructorsNeedingEnergyByColor[color]);
         }
+        if (numSpawnedSeedsNeedingEnergyByColor[color] > 0) {
+            atomicAdd_block(&sharedNumSpawnedSeedsNeedingEnergyByColor[color], numSpawnedSeedsNeedingEnergyByColor[color]);
+        }
     }
     __syncthreads();
 
     for (int color = threadIdx.x; color < MAX_COLORS; color += blockDim.x) {
         if (sharedNumConstructorsNeedingEnergyByColor[color] > 0) {
             atomicAdd(&data.numConstructorsNeedingEnergyByColor[color], sharedNumConstructorsNeedingEnergyByColor[color]);
+        }
+        if (sharedNumSpawnedSeedsNeedingEnergyByColor[color] > 0) {
+            atomicAdd(&data.numSpawnedSeedsNeedingEnergyByColor[color], sharedNumSpawnedSeedsNeedingEnergyByColor[color]);
         }
     }
 }
@@ -213,7 +236,8 @@ __inline__ __device__ void ConstructorProcessor::provideExternalEnergy(Simulatio
         }
         auto& cell = object->typeData.cell;
         if (cell.constructorAvailable && cell.constructor.energyNeeded) {
-            cell.constructor.reservedEnergy += data.externalEnergyInflowPerConstructorByColor[object->color];
+            cell.constructor.reservedEnergy += cell.constructor.isSpawnedSeed() ? data.externalEnergyInflowPerSpawnedSeedByColor[object->color]
+                                                                                : data.externalEnergyInflowPerConstructorByColor[object->color];
         }
     }
 }
@@ -759,7 +783,7 @@ __inline__ __device__ bool ConstructorProcessor::checkHostEnergyAndRequestExtern
         }
     }
 
-    return hasEnergyForConstructionOrRequestExternalEnergy(data, hostObject, requiredEnergy);
+    return hasEnergyForConstructionOrRequestExternalEnergy(hostObject, requiredEnergy);
 }
 
 __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(SimulationData& data, Object* hostObject, ConstructionData const& constructionData)
@@ -773,7 +797,7 @@ __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(Simula
     // Energy actually required for the node being constructed (derived from the offspring genome via constructionData). The early gate only
     // estimates this from the host genome, which may diverge from the offspring genome during ongoing construction, so re-check here.
     auto requiredEnergy = constructionData.neededUsableEnergy + constructionData.neededReservedEnergy;
-    if (!hasEnergyForConstructionOrRequestExternalEnergy(data, hostObject, requiredEnergy)) {
+    if (!hasEnergyForConstructionOrRequestExternalEnergy(hostObject, requiredEnergy)) {
         return false;
     }
 
@@ -788,17 +812,14 @@ __inline__ __device__ bool ConstructorProcessor::checkAndReduceHostEnergy(Simula
     return true;
 }
 
-__inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrRequestExternalEnergy(SimulationData& data, Object* hostObject, float requiredEnergy)
+__inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrRequestExternalEnergy(Object* hostObject, float requiredEnergy)
 {
-    auto& hostCell = hostObject->typeData.cell;
-    auto& constructor = hostCell.constructor;
-    auto normalCellEnergy = cudaSimulationParameters.normalCellEnergy.value[hostObject->color];
-
-    // The reserve is earmarked for the construction, so a host slightly below normal energy must not block it
-    auto availableEnergyForConstruction = constructor.reservedEnergy + max(0.0f, hostCell.usableEnergy - normalCellEnergy);
+    auto& constructor = hostObject->typeData.cell.constructor;
+    auto availableEnergyForConstruction = calcAvailableEnergyForConstruction(hostObject);
     if (availableEnergyForConstruction < requiredEnergy) {
         if (constructor.isSpawnedSeed()) {
-            return SpawningPointProcessor::tryProvideEnergy(data, hostObject, requiredEnergy - availableEnergyForConstruction);
+            requestExternalEnergyForSpawnedSeed(hostObject);
+            return false;
         }
 
         // ... if not = > requesting external energy if possible
@@ -811,6 +832,15 @@ __inline__ __device__ bool ConstructorProcessor::hasEnergyForConstructionOrReque
         return false;
     }
     return true;
+}
+
+__inline__ __device__ float ConstructorProcessor::calcAvailableEnergyForConstruction(Object* hostObject)
+{
+    auto const& hostCell = hostObject->typeData.cell;
+    auto normalCellEnergy = cudaSimulationParameters.normalCellEnergy.value[hostObject->color];
+
+    // The reserve is earmarked for the construction, so a host slightly below normal energy must not block it
+    return hostCell.constructor.reservedEnergy + max(0.0f, hostCell.usableEnergy - normalCellEnergy);
 }
 
 __inline__ __device__ bool ConstructorProcessor::isExternalEnergyInflowAllowed(Object* hostObject)
@@ -834,6 +864,23 @@ __inline__ __device__ bool ConstructorProcessor::isExternalEnergyInflowAllowed(O
     return true;
 }
 
+// A separating seed starts building only when it holds the energy for its whole creature, so that the creature is always completed
+__inline__ __device__ bool ConstructorProcessor::isSpawnedSeedWaitingForEnergy(Object* object)
+{
+    auto const& constructor = object->typeData.cell.constructor;
+    if (!constructor.diesAfterOffspring() || constructor.lastConstructedCellId != VALUE_NOT_SET_UINT64) {
+        return false;
+    }
+    return calcAvailableEnergyForConstruction(object) < SpawningPointProcessor::calcEnergyForSpawnedCreature(object);
+}
+
+__inline__ __device__ void ConstructorProcessor::requestExternalEnergyForSpawnedSeed(Object* seed)
+{
+    if (cudaSimulationParameters.externalEnergyInflowForSpawningPoints.value[seed->color] > 0) {
+        seed->typeData.cell.constructor.energyNeeded = true;
+    }
+}
+
 __inline__ __device__ void
 ConstructorProcessor::activateNewObjectOnLastNodeOfConcatenation(Object* newObject, Object* hostObject, ConstructionData const& constructionData)
 {
@@ -852,14 +899,19 @@ __inline__ __device__ void ConstructorProcessor::setHeadCellOnFirstNode(Object* 
     }
 }
 
-__inline__ __device__ bool ConstructorProcessor::hasSpawnedSeedFailed(Object* object)
+__inline__ __device__ bool ConstructorProcessor::hasSpawnedSeedFailed(SimulationData& data, Object* object)
 {
     auto& cell = object->typeData.cell;
     auto const& constructor = cell.constructor;
-    cell.age += TIMESTEPS_PER_CELL_FUNCTION;
     if (ConstructorHelper::hasLostConstruction(object)) {
         return true;
     }
+
+    // A seed that waits for the energy of its creature does not age, but gives up when its spawning point was removed
+    if (isSpawnedSeedWaitingForEnergy(object)) {
+        return SpawningPointProcessor::getSpawningPoint(data, object) == nullptr;
+    }
+    cell.age += TIMESTEPS_PER_CELL_FUNCTION;
 
     // With infinite concatenations, the seed builds until its creature gets separated
     if (ConstructorHelper::hasInfiniteConcatenations(constructor)) {

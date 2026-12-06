@@ -33,6 +33,8 @@ struct SimulationData
     double* externalEnergy;
     uint32_t* numConstructorsNeedingEnergyByColor;
     float* externalEnergyInflowPerConstructorByColor;
+    uint32_t* numSpawnedSeedsNeedingEnergyByColor;
+    float* externalEnergyInflowPerSpawnedSeedByColor;
     PreprocessedSimulationData preprocessedSimulationData;
 
     // Temporary memory for operations

@@ -24,7 +24,7 @@ public:
     __inline__ __device__ SpawningPoint* createSpawningPointFromTO(TOs const& to, int spawningPointIndex);
     __inline__ __device__ uint32_t getSpawningPointIndex(TOs const& to, ConstructorTO const& constructorTO, uint32_t currentSpawningPointIndex);
     __inline__ __device__ void changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint);
-    __inline__ __device__ Object* createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color, float reservedEnergy);
+    __inline__ __device__ Object* createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color);
 
     __inline__ __device__ Energy* createEnergy(float energy, float2 const& pos, float2 const& vel, int color);
     __inline__ __device__ Object* createFreeCell(float energy, float2 const& pos, float2 const& vel);
@@ -711,13 +711,12 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     }
     spawningPoint->color = spawningPointTO.color;
     spawningPoint->radius = spawningPointTO.radius;
-    spawningPoint->pendingGenomeIndex = -1;
     spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
     spawningPoint->uptakeLineageId = 0;
     spawningPoint->hasSeed = 0;
 }
 
-__inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color, float reservedEnergy)
+__inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color)
 {
     auto spawningPoint = _data->entities.spawningPoints.at(spawningPointIndex);
     auto creature = createEmptyCreature();
@@ -797,7 +796,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     constructor.autoTriggerInterval = spawningPoint->autoTriggerInterval;
     constructor.constructionAngle = 0.0f;
     constructor.provideEnergy = ProvideEnergy_TransitiveCells;
-    constructor.reservedEnergy = reservedEnergy;
+    constructor.reservedEnergy = 0.0f;
     constructor.separation = spawningPoint->separation;
     constructor.numBranches = 1;
     constructor.numConcatenations = spawningPoint->numConcatenations;

@@ -39,6 +39,8 @@ __global__ void cudaNextTimestep_prepare(SimulationData data)
     for (int i = 0; i < MAX_COLORS; ++i) {
         data.numConstructorsNeedingEnergyByColor[i] = 0;
         data.externalEnergyInflowPerConstructorByColor[i] = 0.0f;
+        data.numSpawnedSeedsNeedingEnergyByColor[i] = 0;
+        data.externalEnergyInflowPerSpawnedSeedByColor[i] = 0.0f;
     }
 
     data.entities.saveNumEntries();
@@ -175,6 +177,7 @@ __global__ void cudaNextTimestep_constructor_prepareExternalEnergyInflow(Simulat
     auto totalEnergyNeeded = 0.0;
     for (int color = 0; color < MAX_COLORS; ++color) {
         totalEnergyNeeded += data.numConstructorsNeedingEnergyByColor[color] * cudaSimulationParameters.externalEnergyInflowForConstructor.value[color];
+        totalEnergyNeeded += data.numSpawnedSeedsNeedingEnergyByColor[color] * cudaSimulationParameters.externalEnergyInflowForSpawningPoints.value[color];
     }
     auto externalEnergy = *data.externalEnergy;
     auto factor = 0.0;
@@ -183,6 +186,7 @@ __global__ void cudaNextTimestep_constructor_prepareExternalEnergyInflow(Simulat
     }
     for (int color = 0; color < MAX_COLORS; ++color) {
         data.externalEnergyInflowPerConstructorByColor[color] = toFloat(cudaSimulationParameters.externalEnergyInflowForConstructor.value[color] * factor);
+        data.externalEnergyInflowPerSpawnedSeedByColor[color] = toFloat(cudaSimulationParameters.externalEnergyInflowForSpawningPoints.value[color] * factor);
     }
     if (factor > 0.0 && externalEnergy != Infinity<float>::value) {
         *data.externalEnergy = max(0.0, externalEnergy - totalEnergyNeeded);

@@ -53,6 +53,7 @@ struct SimulationParameters
     BaseParameter<ColorVector<float>> externalEnergyInflowForConstructor = {ColorVector<float>::uniform(50.0f)};
     BaseParameter<ColorVector<float>> externalEnergyInflowThresholdFactor = {ColorVector<float>::uniform(0.0f)};
     BaseParameter<ColorVector<bool>> externalEnergyInflowOnlyForFirstOffspring = {ColorVector<bool>::uniform(false)};
+    BaseParameter<ColorVector<float>> externalEnergyInflowForSpawningPoints = {ColorVector<float>::uniform(50.0f)};
     BaseParameter<ColorVector<float>> externalEnergyInflowForSources = {ColorVector<float>::uniform(100.0f)};
     BaseParameter<ColorVector<float>> externalEnergyBackflowFactor = {ColorVector<float>::uniform(0.0f)};
     BaseParameter<float> externalEnergyBackflowLimit = {Infinity<float>::value};

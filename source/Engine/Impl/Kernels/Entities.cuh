@@ -807,13 +807,10 @@ struct SpawningPoint
     uint8_t selected;
 
     // Temporary data
-    int pendingGenomeIndex;
     uint64_t uptakeCellId;
     uint32_t uptakeLineageId;
     int hasSeed;  // Set by the seeds of this spawning point in each cell function step
     uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
-
-    __device__ __inline__ bool hasPendingGenome() const { return pendingGenomeIndex >= 0 && static_cast<uint32_t>(pendingGenomeIndex) < numGenomes; }
 };
 
 // Compact 40-byte mirror of Object for the neighbor scan: avoids touching the full ~500-byte Object per neighbor.

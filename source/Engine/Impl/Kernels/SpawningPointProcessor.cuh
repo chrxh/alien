@@ -19,12 +19,10 @@ public:
     __inline__ __device__ static void moveSeedWithSpawningPoint(SpawningPoint const* spawningPoint, Object* seed);
     __inline__ __device__ static SpawningPoint* tryClaimSpawningPoint(SimulationData& data, Object* boundConstructor);
     __inline__ __device__ static void exchangeGenome(SimulationData& data, SpawningPoint* spawningPoint, Object* boundConstructor);
-    __inline__ __device__ static bool tryProvideEnergy(SimulationData& data, Object* seed, float missingEnergy);
+    __inline__ __device__ static float calcEnergyForSpawnedCreature(Object* seed);
 
 private:
-    __inline__ __device__ static void trySpawnSeparatingSeed(SimulationData& data, uint32_t spawningPointIndex);
-    __inline__ __device__ static void createBoundConstructor(SimulationData& data, uint32_t spawningPointIndex);
-    __inline__ __device__ static bool tryTakeExternalEnergy(SimulationData& data, float energy);
+    __inline__ __device__ static void tryCreateSeed(SimulationData& data, uint32_t spawningPointIndex);
     __inline__ __device__ static bool hasNodes(Genome const* genome);
     __inline__ __device__ static int getGenomeColor(Genome const* genome);
     __inline__ __device__ static bool containsLineage(SpawningPoint const* spawningPoint, uint32_t lineageId);
@@ -69,11 +67,7 @@ __inline__ __device__ void SpawningPointProcessor::createMissingSeeds(Simulation
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto spawningPoint = spawningPoints.at(index);
         if (spawningPoint->hasSeed == 0) {
-            if (spawningPoint->separation) {
-                trySpawnSeparatingSeed(data, static_cast<uint32_t>(index));
-            } else {
-                createBoundConstructor(data, static_cast<uint32_t>(index));
-            }
+            tryCreateSeed(data, static_cast<uint32_t>(index));
         }
         spawningPoint->hasSeed = 0;
     }
@@ -201,56 +195,32 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     boundConstructor->color = getGenomeColor(entry.genome);
 }
 
-__inline__ __device__ bool SpawningPointProcessor::tryProvideEnergy(SimulationData& data, Object* seed, float missingEnergy)
+// With infinite concatenations, only the energy of one repetition is needed
+__inline__ __device__ float SpawningPointProcessor::calcEnergyForSpawnedCreature(Object* seed)
 {
-    auto energy = missingEnergy * (1.0f + RoundingErrorMargin);
-    if (!tryTakeExternalEnergy(data, energy)) {
-        return false;
+    auto const& cell = seed->typeData.cell;
+    auto const& genome = *cell.creature->genome;
+    if (genome.numGenes == 0) {
+        return 0.0f;
     }
-    seed->typeData.cell.constructor.reservedEnergy += energy;
-    return true;
-}
-
-__inline__ __device__ void SpawningPointProcessor::trySpawnSeparatingSeed(SimulationData& data, uint32_t spawningPointIndex)
-{
-    auto spawningPoint = data.entities.spawningPoints.at(spawningPointIndex);
-    if (spawningPoint->timestepsSinceSpawn < spawningPoint->interval || spawningPoint->numGenomes == 0) {
-        return;
-    }
-
-    if (!spawningPoint->hasPendingGenome()) {
-        spawningPoint->pendingGenomeIndex = data.primaryNumberGen.random(toInt(spawningPoint->numGenomes) - 1);
-    }
-    auto const& entry = spawningPoint->genomes[spawningPoint->pendingGenomeIndex];
-    auto genome = entry.genome;
-    if (!hasNodes(genome)) {
-        spawningPoint->timestepsSinceSpawn = 0;
-        spawningPoint->pendingGenomeIndex = -1;
-        return;
-    }
-
-    auto color = getGenomeColor(genome);
     auto numCells =
-        min(static_cast<uint64_t>(genome->genes[0].transitiveNumCells) * ConstructorHelper::calcNumConcatenationsToSupply(*spawningPoint),
+        min(static_cast<uint64_t>(genome.genes[0].transitiveNumCells) * ConstructorHelper::calcNumConcatenationsToSupply(cell.constructor),
             ConstructorHelper::MaxNumCellsToSupply);
-    auto energy = toFloat(numCells) * cudaSimulationParameters.normalCellEnergy.value[color] * (1.0f + RoundingErrorMargin);
-    if (!tryTakeExternalEnergy(data, energy)) {
-        return;
-    }
-
-    EntityFactory factory;
-    factory.init(&data);
-    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(genome), entry.lineageId, color, energy);
-
-    spawningPoint->timestepsSinceSpawn = 0;
-    spawningPoint->pendingGenomeIndex = -1;
+    return toFloat(numCells) * cudaSimulationParameters.normalCellEnergy.value[seed->color] * (1.0f + RoundingErrorMargin);
 }
 
-__inline__ __device__ void SpawningPointProcessor::createBoundConstructor(SimulationData& data, uint32_t spawningPointIndex)
+// The seed starts without energy and receives it through the external energy inflow
+__inline__ __device__ void SpawningPointProcessor::tryCreateSeed(SimulationData& data, uint32_t spawningPointIndex)
 {
     auto spawningPoint = data.entities.spawningPoints.at(spawningPointIndex);
+    if (spawningPoint->separation && spawningPoint->timestepsSinceSpawn < spawningPoint->interval) {
+        return;
+    }
     if (spawningPoint->numGenomes == 0) {
         return;
+    }
+    if (spawningPoint->separation) {
+        spawningPoint->timestepsSinceSpawn = 0;
     }
     auto const& entry = spawningPoint->genomes[data.primaryNumberGen.random(toInt(spawningPoint->numGenomes) - 1)];
     if (!hasNodes(entry.genome)) {
@@ -258,21 +228,7 @@ __inline__ __device__ void SpawningPointProcessor::createBoundConstructor(Simula
     }
     EntityFactory factory;
     factory.init(&data);
-    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(entry.genome), entry.lineageId, getGenomeColor(entry.genome), 0.0f);
-}
-
-__inline__ __device__ bool SpawningPointProcessor::tryTakeExternalEnergy(SimulationData& data, float energy)
-{
-    if (*data.externalEnergy == Infinity<float>::value) {
-        return true;
-    }
-    auto requestedEnergy = toDouble(energy);
-    auto availableEnergy = atomicAdd(data.externalEnergy, -requestedEnergy);
-    if (availableEnergy >= requestedEnergy) {
-        return true;
-    }
-    atomicAdd(data.externalEnergy, requestedEnergy);
-    return false;
+    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(entry.genome), entry.lineageId, getGenomeColor(entry.genome));
 }
 
 __inline__ __device__ bool SpawningPointProcessor::hasNodes(Genome const* genome)
@@ -321,5 +277,4 @@ __inline__ __device__ void SpawningPointProcessor::addGenome(SimulationData& dat
     }
     spawningPoint->genomes[numGenomes] = SpawningPointGenome{clonedGenome, lineageId};
     spawningPoint->numGenomes = static_cast<uint32_t>(numGenomes + 1);
-    spawningPoint->pendingGenomeIndex = -1;
 }
