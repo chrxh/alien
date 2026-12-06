@@ -493,7 +493,7 @@ void _InspectionWindow::processSpawningPointPropertiesNode(SpawningPointDesc& sp
         AlienGui::InputFloat2(
             AlienGui::InputFloat2Parameters()
                 .name("Velocity")
-                .format("%.2f")
+                .format("%.3f")
                 .textWidth(TextWidth)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::SpawningPointVelocity)),
             spawningPoint._vel.x,
@@ -660,7 +660,7 @@ void _InspectionWindow::processObjectNode(ObjectDesc& object)
             AlienGui::InputFloat2(
                 AlienGui::InputFloat2Parameters()
                     .name("Velocity")
-                    .format("%.2f")
+                    .format("%.3f")
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::Velocity)),
                 object._vel.x,
