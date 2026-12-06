@@ -1,5 +1,27 @@
 # Release notes
 
+## [5.0.0-beta.8] - 2026-12-06
+### Added
+- gui/browser: simulations, genomes and autosaves of this computer in the browser
+- engine: spawning points that keep building new creatures from a list of genomes
+- engine: new mutations that let repeated body parts evolve separately
+- mcp: MCP server in alien-cli and in console mode
+- gui/recorder: looped camera flights
+
+### Changed
+- gui: one Save dialog for this computer and the server
+- gui: autosave moved into the browser and switched off after every start
+- rendering: feeding and digestion are shown instead of attack beams
+- engine: mutations create more varied new nodes
+- engine: communicators pass on the direction and distance of their information source
+- gui: evolution dashboard renamed to Statistics
+- gui/browser: hearts without an account
+
+### Fixed
+- gui: crash when pasting without text in the clipboard
+- engine: freezes in simulations with communicators
+- persister: crash when a simulation is created or resized during a save
+
 ## [5.0.0-beta.0] - 2026-11-07
 ### Added
 - mcp: built-in MCP server that lets AI agents build worlds, design genomes and run experiments
