@@ -1,8 +1,10 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <volk.h>
@@ -25,6 +27,8 @@ struct VulkanBuffer
     void* mapped = nullptr;
     void* sharedHandle = nullptr;  // Windows
     int sharedFd = -1;             // Linux
+    void const* importedHostPointer = nullptr;
+    std::shared_ptr<void const> hostOwner;
 
     // State after the commands recorded so far, only tracked for buffers used with VulkanBarriers
     VkPipelineStageFlags2 lastStages = VK_PIPELINE_STAGE_2_NONE;
@@ -94,12 +98,18 @@ enum class VulkanMemory
     DeviceLocal,
     DeviceLocalShareable,
     HostVisible,
+    DeviceLocalHostVisible,
 
     // Host visible memory that is cached on the host if possible, so that reading results back is fast
     HostReadback,
 };
 
 void checkVkResult(VkResult result, char const* operation);
+
+struct VulkanCommandBufferCompletion
+{
+    bool completed = false;
+};
 
 // Owns the Vulkan instance and device and provides the basic resource handling
 class VulkanContext
@@ -129,10 +139,14 @@ public:
 
     // Whether acceleration structures and ray queries are available, i.e. whether the GPU has ray tracing hardware
     bool isRayTracingSupported() const;
+    bool isGeometryShaderSupported() const;
     VkDeviceSize getAccelerationStructureScratchAlignment() const;
 
     // Buffers with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT get memory that provides a device address
     VulkanBuffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VulkanMemory memory);
+    VkDeviceSize getHostImportAlignment() const;
+    std::optional<VulkanBuffer>
+    tryImportHostBuffer(std::span<std::byte const> data, uint64_t allocationSize, std::shared_ptr<void const> owner, VkBufferUsageFlags usage);
     void destroyBuffer(VulkanBuffer& buffer);
     SharedGeometryMemory exportMemory(VulkanBuffer const& buffer);
     VkDeviceAddress getDeviceAddress(VulkanBuffer const& buffer) const;
@@ -146,6 +160,10 @@ public:
 
     // Records the commands into an own command buffer, submits it and waits for its completion
     void submitAndWait(std::function<void(VkCommandBuffer)> const& recordFunc);
+    void startCommandBufferTracking(VkCommandBuffer commandBuffer);
+    void notifyCommandBufferCompleted(VkCommandBuffer commandBuffer);
+    void forgetCommandBuffer(VkCommandBuffer commandBuffer);
+    std::shared_ptr<VulkanCommandBufferCompletion const> getCommandBufferCompletion(VkCommandBuffer commandBuffer) const;
     void waitIdle();
 
     // Waits for the GPU and destroys all resources whose destruction has been postponed
@@ -185,7 +203,9 @@ private:
     VkPhysicalDeviceMemoryProperties _memoryProperties = {};
     bool _memorySharingSupported = false;
     bool _largePointsSupported = false;
+    bool _geometryShaderSupported = false;
     bool _rayTracingSupported = false;
+    VkDeviceSize _hostImportAlignment = 0;
     VkDeviceSize _accelerationStructureScratchAlignment = 256;
     VkDevice _device = VK_NULL_HANDLE;
     uint32_t _queueFamily = 0;
@@ -205,4 +225,5 @@ private:
         std::function<void()> destroyFunc;
     };
     std::vector<PendingDestruction> _pendingDestructions;
+    std::unordered_map<VkCommandBuffer, std::shared_ptr<VulkanCommandBufferCompletion>> _commandBufferCompletions;
 };

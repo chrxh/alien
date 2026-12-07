@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Data/ContentSource.h>
+
 #include <optional>
 #include <string>
 
@@ -25,6 +27,15 @@ public:
 
     virtual void createSimulation(std::string const& projectName, IntVector2D const& worldSize) = 0;
     virtual void applySimulation(SimulationDesc const& simulation) = 0;
+    virtual void applySimulation(SimulationDesc&& simulation) { applySimulation(simulation); }
+    virtual void applyStreamedSimulation(SimulationDesc simulation, std::shared_ptr<ContentSource> source)
+    {
+        if (source)
+        {
+            simulation._mainData = source->readAll();
+        }
+        applySimulation(std::move(simulation));
+    }
     virtual void onSelectionChanged() = 0;
     virtual void onNetworkResourcesChanged() = 0;
 

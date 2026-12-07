@@ -1,5 +1,7 @@
 #include "TemporalControlService.h"
 
+#include <Data/ContentSource.h>
+
 #include <cmath>
 #include <ranges>
 
@@ -11,7 +13,14 @@ void TemporalControlService::calcSingleTimestep()
 {
     clearPreviousTimestepsOfOtherSessions();
     _previousTimesteps.emplace_back(createSnapshot());
-    if (_previousTimesteps.size() > MaxNumPreviousTimesteps) {
+    std::uint64_t bytes = 0;
+    for (auto const& snapshot : _previousTimesteps)
+    {
+        bytes += snapshot.data->getSize();
+    }
+    while (_previousTimesteps.size() > MaxNumPreviousTimesteps || bytes > MAX_UNDO_DISK_BYTES)
+    {
+        bytes -= _previousTimesteps.front().data->getSize();
         _previousTimesteps.pop_front();
     }
     _SimulationFacade::get()->calcTimesteps(1);
@@ -48,9 +57,15 @@ void TemporalControlService::createFlashback()
     _flashback = createSnapshot();
 }
 
-void TemporalControlService::createFlashback(ContentDesc&& simulationData)
+void TemporalControlService::createFlashback(ContentDesc const& simulationData)
 {
-    _flashback = createSnapshot(std::move(simulationData));
+    _flashback = createSnapshot(simulationData);
+}
+
+void TemporalControlService::clearSnapshots()
+{
+    _flashback.reset();
+    _previousTimesteps.clear();
 }
 
 bool TemporalControlService::hasFlashback() const
@@ -70,22 +85,70 @@ void TemporalControlService::restoreFlashback()
 
 TemporalControlService::Snapshot TemporalControlService::createSnapshot() const
 {
-    return createSnapshot(_SimulationFacade::get()->getSimulationData());
+    auto facade = _SimulationFacade::get();
+    Snapshot result;
+    auto running = facade->isSimulationRunning();
+    if (running)
+    {
+        facade->pauseSimulation();
+    }
+    try
+    {
+        result.timestep = facade->getCurrentTimestep();
+        result.realTime = facade->getRealTime();
+        result.parameters = facade->getSimulationParameters();
+        facade->readContentSource([&](ContentSource const& data)
+        {
+            result.data = ContentSnapshot::create(data);
+        });
+    }
+    catch (...)
+    {
+        if (running)
+        {
+            facade->runSimulation();
+        }
+        throw;
+    }
+    if (running)
+    {
+        facade->runSimulation();
+    }
+    return result;
 }
 
-TemporalControlService::Snapshot TemporalControlService::createSnapshot(ContentDesc&& simulationData) const
+TemporalControlService::Snapshot TemporalControlService::createSnapshot(ContentDesc const& simulationData) const
 {
     Snapshot result;
     result.timestep = _SimulationFacade::get()->getCurrentTimestep();
     result.realTime = _SimulationFacade::get()->getRealTime();
-    result.data = std::move(simulationData);
+    result.data = ContentSnapshot::create(simulationData);
     result.parameters = _SimulationFacade::get()->getSimulationParameters();
     return result;
 }
 
 void TemporalControlService::applySnapshot(Snapshot const& snapshot) const
 {
-    auto parameters = _SimulationFacade::get()->getSimulationParameters();
+    auto facade = _SimulationFacade::get();
+    auto simRunning = facade->isSimulationRunning();
+    if (simRunning)
+    {
+        facade->pauseSimulation();
+    }
+    std::shared_ptr<ContentSource> content;
+    try
+    {
+        content = snapshot.data->readSource();
+    }
+    catch (...)
+    {
+        if (simRunning)
+        {
+            facade->runSimulation();
+        }
+        throw;
+    }
+    auto parameters = facade->getSimulationParameters();
     auto const& origParameters = snapshot.parameters;
 
     if (origParameters.numLayers == parameters.numLayers) {
@@ -109,15 +172,21 @@ void TemporalControlService::applySnapshot(Snapshot const& snapshot) const
     }
 
     parameters.externalEnergy = origParameters.externalEnergy;
-    auto simRunning = _SimulationFacade::get()->isSimulationRunning();
-    if (simRunning) {
-        _SimulationFacade::get()->pauseSimulation();
+    try
+    {
+        facade->setContentSource(*content);
+        facade->setSimulationParameters(parameters);
+        facade->setCurrentTimestep(snapshot.timestep);
+        facade->setRealTime(snapshot.realTime);
     }
-    _SimulationFacade::get()->setCurrentTimestep(snapshot.timestep);
-    _SimulationFacade::get()->setRealTime(snapshot.realTime);
-    _SimulationFacade::get()->clear();
-    _SimulationFacade::get()->setSimulationData(snapshot.data);
-    _SimulationFacade::get()->setSimulationParameters(parameters);
+    catch (...)
+    {
+        if (simRunning)
+        {
+            facade->runSimulation();
+        }
+        throw;
+    }
     if (simRunning) {
         _SimulationFacade::get()->runSimulation();
     }

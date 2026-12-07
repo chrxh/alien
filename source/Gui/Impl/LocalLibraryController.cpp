@@ -328,7 +328,7 @@ void LocalLibraryController::onLoad(std::filesystem::path const& simulationPath)
     printOverlayMessage("Loading ...");
 
     auto senderInfo = SenderInfo{.senderId = SenderId{LoadSenderId}, .wishResultData = true, .wishErrorInfo = true};
-    auto readData = ReadSimulationRequestData{.filename = simulationPath};
+    auto readData = ReadSimulationRequestData{.filename = simulationPath, .streamContent = _SimulationFacade::get()->supportsStreamedContent()};
     _pendingLoads.emplace_back(
         PendingLoad{.requestId = _PersisterFacade::get()->scheduleReadSimulation(senderInfo, readData), .simulationPath = simulationPath});
 }
@@ -482,7 +482,7 @@ void LocalLibraryController::processPendingLoads()
         auto nameInLibrary = name.has_value() && service.isValidSimulationName(*name) && !isAutosave ? name : std::nullopt;
         auto data = _PersisterFacade::get()->fetchReadSimulationData(pendingLoad.requestId);
         if (auto errorMessage = NewSimulationService::get().loadSimulation(
-                std::move(data.simulationDesc), std::nullopt, nameInLibrary, service.normalize(pendingLoad.simulationPath))) {
+                std::move(data.simulationDesc), std::nullopt, nameInLibrary, service.normalize(pendingLoad.simulationPath), std::move(data.contentSource))) {
             GenericMessageDialog::get().information("Error", *errorMessage);
             continue;
         }

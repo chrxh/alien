@@ -499,7 +499,7 @@ Tissue gatherTissue(vec2 position, out Neighborhood neighborhood, out Dendrites 
     float totalDensity = 0.0;
     vec2 totalGradient = vec2(0.0);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xffu, vec3(position, CameraHeight), 0.0, vec3(0.0, 0.0, -1.0), 2.0 * CameraHeight);
+    rayQueryInitializeEXT(query, scene, RayFlagsNone, 0xffu, vec3(position, CameraHeight), 0.0, vec3(0.0, 0.0, -1.0), 2.0 * CameraHeight);
     while (rayQueryProceedEXT(query)) {
         uint kind = uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)) + 1u;
         uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));

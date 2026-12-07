@@ -12,7 +12,7 @@ class GenomeDescAccessServiceTests : public ::testing::Test
 {
 public:
     GenomeDescAccessServiceTests()
-        : _genomeDescriptionAccessService(_genomeDescriptionAccessService)
+        : _genomeDescriptionAccessService(GenomeDescAccessService::get())
     {}
 
     virtual ~GenomeDescAccessServiceTests() = default;

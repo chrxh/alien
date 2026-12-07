@@ -2,15 +2,6 @@
   "name": "alien",
   "dependencies": [
     {
-      "name": "glfw3",
-      "version>=": "3.4"
-    },
-    "volk",
-    {
-      "name": "glslang",
-      "version>=": "15.0.0"
-    },
-    {
       "name": "stb",
       "version>=": "2023-04-11#1"
     },
@@ -43,6 +34,11 @@
       "version>=": "1.84.0"
     },
     {
+      "name": "boost-unordered",
+      "version>=": "1.84.0",
+      "platform": "osx"
+    },
+    {
       "name": "cereal",
       "version>=": "1.3.2#1"
     },
@@ -65,17 +61,42 @@
     },
     {
       "name": "imgui",
-      "features": [
-        "glfw-binding",
-        "freetype"
-      ],
       "version>=": "1.90"
-    },
-    {
-      "name": "implot",
-      "version>=": "0.16"
     }
   ],
-  "builtin-baseline": "af752f21c9d79ba3df9cb0250ce2233933f58486"
+  "builtin-baseline": "af752f21c9d79ba3df9cb0250ce2233933f58486",
+  "default-features": [
+    "desktop"
+  ],
+  "features": {
+    "desktop": {
+      "description": "Vulkan rendering and desktop GUI dependencies",
+      "dependencies": [
+        {
+          "name": "glfw3",
+          "version>=": "3.4"
+        },
+        "volk",
+        {
+          "name": "vulkan-loader",
+          "platform": "osx"
+        },
+        {
+          "name": "glslang",
+          "version>=": "15.0.0"
+        },
+        {
+          "name": "imgui",
+          "features": [
+            "glfw-binding",
+            "freetype"
+          ]
+        },
+        {
+          "name": "implot",
+          "version>=": "0.16"
+        }
+      ]
+    }
+  }
 }
-  

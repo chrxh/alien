@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -90,6 +91,8 @@ public:
 
     void resetImageStates();
 
+    static std::string createShaderSource(std::string const& source, IntVector2D const& workGroupSize, bool hardwareRayQueries);
+
     // The pipelines share the layout of the descriptor set
     RayTracingComputePipeline createPipeline(std::string const& source, IntVector2D const& workGroupSize) const;
 
@@ -135,6 +138,12 @@ private:
         VulkanBuffer instanceBuffer;
         VkAccelerationStructureKHR bottomLevel = VK_NULL_HANDLE;
         VkAccelerationStructureKHR topLevel = VK_NULL_HANDLE;
+        bool built = false;
+        std::shared_ptr<VulkanCommandBufferCompletion const> completion;
+        bool activeMaskValid = false;
+        uint32_t numRefits = 0;
+        std::array<uint64_t, 3> primitiveCounts{};
+        std::vector<uint64_t> activeMask;
     };
     static SceneResources createSceneResources(uint64_t objectCapacity, uint64_t capsuleCapacity, uint64_t triangleCapacity);
     static void destroySceneResources(SceneResources& resources, bool immediately);
@@ -160,6 +169,7 @@ private:
         SimulationFacade const& simulationFacade);
     void updateLightReuse(std::span<std::byte const> lightConstants, SimulationFacade const& simulationFacade);
     void writeDescriptorSet(VulkanGeometryBuffers const& geometryBuffers, std::vector<TextureTarget> const& textures);
+    void prepareActiveMask(VulkanGeometryBuffers const& geometryBuffers, RenderView const& view);
 
     VulkanBuffer& getBuffer(RayTracingResource resource);
     VulkanImage* getImage(RayTracingResource resource);
@@ -173,6 +183,10 @@ private:
     VulkanBuffer _frameConstants;
 
     SceneResources _scene;
+    std::vector<uint64_t> _activeMask;
+    bool _activeMaskValid = false;
+    RayTracingComputePipeline _computeSceneBuild;
+    uint32_t _computeLeafCount = 1;
     ViewResources _view;
     int _current = 0;
 

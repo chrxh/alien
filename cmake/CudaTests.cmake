@@ -1,0 +1,40 @@
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES native)
+endif()
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_SEPARABLE_COMPILATION ON)
+set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -lineinfo --use_fast_math")
+enable_language(CUDA)
+find_package(CUDAToolkit REQUIRED)
+
+add_library(cudart INTERFACE)
+target_link_libraries(cudart INTERFACE CUDA::cudart)
+
+function(alien_mark_hip_target target)
+endfunction()
+
+add_executable(EngineTests)
+add_executable(PersisterTests)
+add_subdirectory(source/Engine/Impl)
+add_subdirectory(source/Engine/Impl/Kernels)
+add_subdirectory(source/Engine/Impl/Tests)
+add_subdirectory(source/Persister/Interface/Tests)
+add_subdirectory(source/Apps/Alien-cuda-reference)
+add_test(NAME EngineTests COMMAND EngineTests)
+add_test(NAME PersisterTests COMMAND PersisterTests)
+
+add_executable(alien-cli)
+target_link_libraries(alien-cli PRIVATE AlienCliCommon EngineImpl)
+
+add_executable(CudaPreviewTests "${PROJECT_SOURCE_DIR}/source/Engine/Impl/Facade/Tests/PreviewSimulationTests.cpp")
+target_link_libraries(CudaPreviewTests PRIVATE EngineImpl GTest::GTest GTest::Main)
+add_test(NAME CudaPreviewTests COMMAND CudaPreviewTests)
+
+add_executable(CudaGeometryTransferTests "${PROJECT_SOURCE_DIR}/source/Engine/Impl/Facade/Tests/GeometryTransferTests.cpp")
+target_link_libraries(CudaGeometryTransferTests PRIVATE EngineImpl GTest::GTest GTest::Main)
+add_test(NAME CudaGeometryTransferTests COMMAND CudaGeometryTransferTests)
+
+add_executable(CudaSelectionFacadeTests "${PROJECT_SOURCE_DIR}/source/Engine/Impl/Facade/Tests/SelectionFacadeTests.cpp")
+target_link_libraries(CudaSelectionFacadeTests PRIVATE EngineImpl GTest::GTest GTest::Main)
+add_test(NAME CudaSelectionFacadeTests COMMAND CudaSelectionFacadeTests)

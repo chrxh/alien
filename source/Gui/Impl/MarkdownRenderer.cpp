@@ -1,5 +1,7 @@
 #include "MarkdownRenderer.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -57,7 +59,7 @@ std::optional<std::string> MarkdownRenderer::render(MarkdownDocument const& docu
     _textureCreatedInFrame = false;
 
     ImGui::PushID(&document);
-    for (auto const& [index, block] : std::views::enumerate(document.blocks)) {
+    for (auto const& [index, block] : Views::enumerate(document.blocks)) {
         ImGui::PushID(static_cast<int>(index));
         if (auto heading = std::get_if<MarkdownHeading>(&block)) {
             renderHeading(*heading);
@@ -232,7 +234,7 @@ void MarkdownRenderer::renderNote(MarkdownNote const& note)
 
     ImGui::SetCursorScreenPos({start.x, start.y + padding});
     ImGui::Indent(padding + barWidth);
-    for (auto const& [index, block] : std::views::enumerate(note.blocks)) {
+    for (auto const& [index, block] : Views::enumerate(note.blocks)) {
         if (index > 0) {
             ImGui::Dummy({0.0f, scale(ListItemSpacing)});
         }

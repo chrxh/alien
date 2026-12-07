@@ -57,7 +57,7 @@ bool EngineWorker::isRenderingInteropWorking(GeometryBuffers const& geometryBuff
     return _SimulationCudaFacade::isRenderingInteropWorking(geometryBuffers);
 }
 
-void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
+void EngineWorker::tryCopyBuffersToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
 {
     EngineWorkerGuard access(this, FrameTimeout);
 

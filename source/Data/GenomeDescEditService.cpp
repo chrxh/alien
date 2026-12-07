@@ -364,6 +364,18 @@ auto GenomeDescEditService::createSeedCollectionForPreview(
         }
         currentPos.x += toFloat(PREVIEW_HEIGHT) / 2;  // Adjust position for the next sub-genome
     }
+    auto previewCache = result.description.createCache();
+    for (auto& creature : result.description._creatures)
+    {
+        creature._numCells = 0;
+    }
+    for (auto const& object : result.description._objects)
+    {
+        if (object.getObjectType() == ObjectType_Cell)
+        {
+            ++result.description._creatures.at(previewCache->creatureIdToIndex.at(object.getCellRef()._creatureId))._numCells;
+        }
+    }
     return result;
 }
 
@@ -440,7 +452,7 @@ ContentDesc GenomeDescEditService::createSeedForPreview(SubGenomeDesc const& sub
 {
     ContentDesc result;
     result._genomes.emplace_back(subGenome.genome);
-    auto creature = CreatureDesc().genomeId(subGenome.genome._id);
+    auto creature = CreatureDesc().genomeId(subGenome.genome._id).numCells(1);
     result._creatures.emplace_back(creature);
     result._objects.emplace_back(ObjectDesc()
                                      .color(PreviewColor)

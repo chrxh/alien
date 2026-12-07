@@ -83,7 +83,7 @@ private:
     PersisterRequestId generateNewRequestId();
 
     PersisterWorker _worker;
-    std::thread* _thread[MaxWorkerThreads];
+    std::thread* _thread[MaxWorkerThreads]{};
     int _latestRequestId = 0;
 };
 

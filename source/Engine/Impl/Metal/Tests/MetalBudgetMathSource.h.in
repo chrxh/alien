@@ -1,0 +1,44 @@
+#pragma once
+
+inline constexpr char METAL_BUDGET_MATH_TEST_SOURCE[] = R"ALIEN_METAL(
+@METAL_TYPES_SOURCE@
+@METAL_BUDGET_MATH_SOURCE@
+
+using namespace metal;
+using namespace AlienMetal;
+
+struct BudgetInput
+{
+    ulong first;
+    ulong second;
+    uint floatInput;
+    uint padding;
+};
+
+struct BudgetOutput
+{
+    ulong sum;
+    ulong difference;
+    ulong fromFloat;
+    uint toFloat;
+    uint padding;
+};
+
+kernel void checkBudgetMath(
+    device const BudgetInput* inputs [[buffer(0)]],
+    device BudgetOutput* outputs [[buffer(1)]],
+    constant uint& count [[buffer(2)]],
+    uint index [[thread_position_in_grid]])
+{
+    if (index < count)
+    {
+        auto input = inputs[index];
+        outputs[index] = {
+            budgetAdd(input.first, input.second),
+            budgetSubtract(input.first, input.second),
+            budgetFromFloat(as_type<float>(input.floatInput)),
+            as_type<uint>(budgetToFloat(input.first)),
+            0u};
+    }
+}
+)ALIEN_METAL";

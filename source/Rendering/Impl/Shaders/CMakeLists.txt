@@ -12,6 +12,7 @@ add_library(Shaders INTERFACE
     CellTypeOverlayFS.h
     CellTypeOverlayGS.h
     CellTypeOverlayVS.h
+    ComputeRayQueryCS.h
     DeNoiseFS.h
     DeNoiseVS.h
     DetonationEventFS.h

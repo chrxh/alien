@@ -4,8 +4,13 @@ PUBLIC
     Main.cpp)
 
 target_link_libraries(alien Base)
-target_link_libraries(alien EngineKernels)
-target_link_libraries(alien EngineImpl)
+if(ALIEN_BUILD_METAL_GUI)
+    target_link_libraries(alien EngineMetalWorker)
+    target_sources(alien PRIVATE MacosPackageSmoke.cpp)
+else()
+    target_link_libraries(alien EngineKernels)
+    target_link_libraries(alien EngineImpl)
+endif()
 target_link_libraries(alien GuiInterface)
 target_link_libraries(alien GuiImpl)
 target_link_libraries(alien McpToolsImpl)
@@ -17,7 +22,9 @@ target_include_directories(alien
         ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
 )
 
-target_link_libraries(alien cudart)
+if(NOT ALIEN_BUILD_METAL_GUI)
+    target_link_libraries(alien cudart)
+endif()
 
 if (MSVC)
     target_compile_options(alien PRIVATE "/MP")

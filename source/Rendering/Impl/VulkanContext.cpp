@@ -7,6 +7,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <ranges>
 #include <stdexcept>
@@ -68,6 +69,12 @@ void VulkanContext::setup(GLFWwindow* window, std::optional<GpuUuid> const& pref
     createDevice();
     createSampler();
     _active = true;
+    auto requireHardware = std::getenv("ALIEN_REQUIRE_HARDWARE_RAY_TRACING");
+    if (requireHardware != nullptr && std::strcmp(requireHardware, "1") == 0 && !_rayTracingSupported)
+    {
+        shutdown();
+        throw std::runtime_error("Native hardware ray tracing was requested but is unavailable on the selected graphics driver or GPU.");
+    }
 }
 
 void VulkanContext::shutdown()
@@ -95,6 +102,7 @@ void VulkanContext::shutdown()
         vkDestroyDebugUtilsMessengerEXT(_instance, _debugMessenger, nullptr);
     }
     vkDestroyInstance(_instance, nullptr);
+    _commandBufferCompletions.clear();
     _active = false;
 }
 
@@ -169,6 +177,11 @@ bool VulkanContext::isRayTracingSupported() const
     return _rayTracingSupported;
 }
 
+bool VulkanContext::isGeometryShaderSupported() const
+{
+    return _geometryShaderSupported;
+}
+
 VkDeviceSize VulkanContext::getAccelerationStructureScratchAlignment() const
 {
     return _accelerationStructureScratchAlignment;
@@ -196,8 +209,12 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
         VkMemoryRequirements requirements;
         vkGetBufferMemoryRequirements(_device, result.buffer, &requirements);
 
-        auto hostVisible = memory == VulkanMemory::HostVisible || memory == VulkanMemory::HostReadback;
+        auto hostVisible = memory == VulkanMemory::HostVisible || memory == VulkanMemory::HostReadback || memory == VulkanMemory::DeviceLocalHostVisible;
         auto properties = hostVisible ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        if (memory == VulkanMemory::DeviceLocalHostVisible)
+        {
+            properties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        }
         auto cachedMemoryType = memory == VulkanMemory::HostReadback
             ? tryFindMemoryType(requirements.memoryTypeBits, properties | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
             : std::nullopt;
@@ -248,6 +265,101 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
             exportSharedHandle(result);
         }
     } catch (...) {
+        destroyBuffer(result);
+        throw;
+    }
+    return result;
+}
+
+VkDeviceSize VulkanContext::getHostImportAlignment() const
+{
+    return _hostImportAlignment;
+}
+
+std::optional<VulkanBuffer> VulkanContext::tryImportHostBuffer(
+    std::span<std::byte const> data, uint64_t allocationSize, std::shared_ptr<void const> owner, VkBufferUsageFlags usage)
+{
+    if (_hostImportAlignment == 0 || data.empty() || !owner || allocationSize < data.size()
+        || allocationSize % _hostImportAlignment != 0 || reinterpret_cast<uintptr_t>(data.data()) % _hostImportAlignment != 0)
+    {
+        return std::nullopt;
+    }
+    VkPhysicalDeviceExternalBufferInfo externalInfo{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO,
+        .usage = usage,
+        .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+    };
+    VkExternalBufferProperties external{.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES};
+    vkGetPhysicalDeviceExternalBufferProperties(_physicalDevice, &externalInfo, &external);
+    if ((external.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) == 0)
+    {
+        return std::nullopt;
+    }
+    VkMemoryHostPointerPropertiesEXT hostProperties{.sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT};
+    auto status = vkGetMemoryHostPointerPropertiesEXT(_device, externalInfo.handleType, data.data(), &hostProperties);
+    if (status == VK_ERROR_INVALID_EXTERNAL_HANDLE)
+    {
+        return std::nullopt;
+    }
+    checkVkResult(status, "vkGetMemoryHostPointerPropertiesEXT");
+
+    VulkanBuffer result;
+    result.size = data.size();
+    VkExternalMemoryBufferCreateInfo externalBuffer{
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+    };
+    VkBufferCreateInfo bufferInfo{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .pNext = &externalBuffer,
+        .size = result.size,
+        .usage = usage,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    checkVkResult(vkCreateBuffer(_device, &bufferInfo, nullptr, &result.buffer), "vkCreateBuffer");
+    try
+    {
+        VkMemoryRequirements requirements;
+        vkGetBufferMemoryRequirements(_device, result.buffer, &requirements);
+        auto properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        auto type = tryFindMemoryType(requirements.memoryTypeBits & hostProperties.memoryTypeBits, properties);
+        if (!type || requirements.size > allocationSize)
+        {
+            destroyBuffer(result);
+            return std::nullopt;
+        }
+        VkImportMemoryHostPointerInfoEXT importInfo{
+            .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT,
+            .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+            .pHostPointer = const_cast<std::byte*>(data.data()),
+        };
+        result.dedicatedAllocation = (external.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT) != 0;
+        VkMemoryDedicatedAllocateInfo dedicated{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+            .pNext = &importInfo,
+            .buffer = result.buffer,
+        };
+        VkMemoryAllocateInfo allocate{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .pNext = result.dedicatedAllocation ? static_cast<void const*>(&dedicated) : &importInfo,
+            .allocationSize = allocationSize,
+            .memoryTypeIndex = *type,
+        };
+        status = vkAllocateMemory(_device, &allocate, nullptr, &result.memory);
+        if (status == VK_ERROR_INVALID_EXTERNAL_HANDLE)
+        {
+            destroyBuffer(result);
+            return std::nullopt;
+        }
+        checkVkResult(status, "vkAllocateMemory");
+        result.allocationSize = allocationSize;
+        checkVkResult(vkBindBufferMemory(_device, result.buffer, result.memory, 0), "vkBindBufferMemory");
+        checkVkResult(vkMapMemory(_device, result.memory, 0, VK_WHOLE_SIZE, 0, &result.mapped), "vkMapMemory");
+        result.importedHostPointer = data.data();
+        result.hostOwner = std::move(owner);
+    }
+    catch (...)
+    {
         destroyBuffer(result);
         throw;
     }
@@ -528,10 +640,15 @@ void VulkanContext::submitAndWait(std::function<void(VkCommandBuffer)> const& re
     };
     VkCommandBuffer commandBuffer;
     checkVkResult(vkAllocateCommandBuffers(_device, &allocateInfo, &commandBuffer), "vkAllocateCommandBuffers");
-    ExitScopeGuard freeCommandBuffer([&] { vkFreeCommandBuffers(_device, _commandPool, 1, &commandBuffer); });
+    ExitScopeGuard freeCommandBuffer([&]
+    {
+        forgetCommandBuffer(commandBuffer);
+        vkFreeCommandBuffers(_device, _commandPool, 1, &commandBuffer);
+    });
 
     VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     checkVkResult(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer");
+    startCommandBufferTracking(commandBuffer);
     recordFunc(commandBuffer);
 
     // A fence alone does not make the results of copies visible to reads of mapped memory
@@ -554,6 +671,31 @@ void VulkanContext::submitAndWait(std::function<void(VkCommandBuffer)> const& re
     checkVkResult(vkResetFences(_device, 1, &_submitFence), "vkResetFences");
     checkVkResult(vkQueueSubmit(_queue, 1, &submitInfo, _submitFence), "vkQueueSubmit");
     checkVkResult(vkWaitForFences(_device, 1, &_submitFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+    notifyCommandBufferCompleted(commandBuffer);
+}
+
+void VulkanContext::startCommandBufferTracking(VkCommandBuffer commandBuffer)
+{
+    _commandBufferCompletions[commandBuffer] = std::make_shared<VulkanCommandBufferCompletion>();
+}
+
+void VulkanContext::notifyCommandBufferCompleted(VkCommandBuffer commandBuffer)
+{
+    if (auto found = _commandBufferCompletions.find(commandBuffer); found != _commandBufferCompletions.end())
+    {
+        found->second->completed = true;
+    }
+}
+
+void VulkanContext::forgetCommandBuffer(VkCommandBuffer commandBuffer)
+{
+    _commandBufferCompletions.erase(commandBuffer);
+}
+
+std::shared_ptr<VulkanCommandBufferCompletion const> VulkanContext::getCommandBufferCompletion(VkCommandBuffer commandBuffer) const
+{
+    auto found = _commandBufferCompletions.find(commandBuffer);
+    return found == _commandBufferCompletions.end() ? nullptr : found->second;
 }
 
 void VulkanContext::waitIdle()
@@ -669,6 +811,19 @@ void VulkanContext::createInstance()
     }
     std::vector<char const*> extensions(glfwExtensions, glfwExtensions + numGlfwExtensions);
 
+    uint32_t numInstanceExtensions = 0;
+    checkVkResult(vkEnumerateInstanceExtensionProperties(nullptr, &numInstanceExtensions, nullptr), "vkEnumerateInstanceExtensionProperties");
+    std::vector<VkExtensionProperties> instanceExtensions(numInstanceExtensions);
+    checkVkResult(vkEnumerateInstanceExtensionProperties(nullptr, &numInstanceExtensions, instanceExtensions.data()), "vkEnumerateInstanceExtensionProperties");
+    auto portabilityEnumeration = std::ranges::any_of(instanceExtensions, [](auto const& extension)
+    {
+        return std::strcmp(extension.extensionName, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0;
+    });
+    if (portabilityEnumeration)
+    {
+        extensions.emplace_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    }
+
     std::vector<char const*> layers;
     auto validationEnabled = GlobalSettings::get().isDebugMode() && isLayerAvailable(ValidationLayerName);
     if (validationEnabled) {
@@ -687,6 +842,7 @@ void VulkanContext::createInstance()
     };
     VkInstanceCreateInfo instanceInfo{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        .flags = portabilityEnumeration ? VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR : VkInstanceCreateFlags{0},
         .pApplicationInfo = &applicationInfo,
         .enabledLayerCount = static_cast<uint32_t>(layers.size()),
         .ppEnabledLayerNames = layers.data(),
@@ -788,12 +944,13 @@ void VulkanContext::selectPhysicalDevice(std::optional<GpuUuid> const& preferred
     for (auto const& device : devices) {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(device, &properties);
-        VkPhysicalDeviceFeatures features;
-        vkGetPhysicalDeviceFeatures(device, &features);
+        VkPhysicalDeviceVulkan13Features features13{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceFeatures2 features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &features13};
+        vkGetPhysicalDeviceFeatures2(device, &features);
         auto extensions = getDeviceExtensions(device);
         auto queueFamily = findGraphicsAndPresentQueueFamily(device, _surface);
 
-        if (properties.apiVersion < ApiVersion || !queueFamily || features.geometryShader != VK_TRUE
+        if (properties.apiVersion < ApiVersion || !queueFamily || features13.dynamicRendering != VK_TRUE || features13.synchronization2 != VK_TRUE
             || !hasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
             log(Priority::Important, std::string("Vulkan device ") + properties.deviceName + " is not suitable");
             continue;
@@ -812,7 +969,7 @@ void VulkanContext::selectPhysicalDevice(std::optional<GpuUuid> const& preferred
         }
     }
     if (_physicalDevice == VK_NULL_HANDLE) {
-        throw std::runtime_error("No graphics device with Vulkan 1.3 and geometry shader support found. Please update your graphics driver.");
+        throw std::runtime_error("No graphics device with Vulkan 1.3, dynamic rendering, and synchronization2 support found. Please update your graphics driver.");
     }
 
     vkGetPhysicalDeviceProperties(_physicalDevice, &_properties);
@@ -820,6 +977,7 @@ void VulkanContext::selectPhysicalDevice(std::optional<GpuUuid> const& preferred
     VkPhysicalDeviceFeatures features;
     vkGetPhysicalDeviceFeatures(_physicalDevice, &features);
     _largePointsSupported = features.largePoints == VK_TRUE;
+    _geometryShaderSupported = features.geometryShader == VK_TRUE;
 
     auto extensions = getDeviceExtensions(_physicalDevice);
     auto sameGpuAsEngine = preferredGpu.has_value() && getDeviceUuid(_physicalDevice) == *preferredGpu;
@@ -835,20 +993,37 @@ void VulkanContext::selectPhysicalDevice(std::optional<GpuUuid> const& preferred
 
     log(Priority::Important, std::string("Vulkan device ") + _properties.deviceName + " selected");
     if (!sameGpuAsEngine) {
-        log(Priority::Important, "the Vulkan device differs from the CUDA device, rendering data takes the detour over host memory");
+        log(Priority::Important, "the Vulkan device does not share memory with the simulation engine, rendering data transfers through host memory");
     }
     log(Priority::Important, std::string("hardware ray tracing is ") + (_rayTracingSupported ? "available" : "not available"));
+    log(Priority::Important, std::string("geometry shaders use ") + (_geometryShaderSupported ? "native support" : "vertex-stage expansion"));
 }
 
 void VulkanContext::createDevice()
 {
     std::vector<char const*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (hasExtension(getDeviceExtensions(_physicalDevice), "VK_KHR_portability_subset"))
+    {
+        extensions.emplace_back("VK_KHR_portability_subset");
+    }
     if (_memorySharingSupported) {
         extensions.emplace_back(ExternalMemoryExtensionName);
     }
     if (_rayTracingSupported) {
         extensions.insert(extensions.end(), RayTracingExtensions.begin(), RayTracingExtensions.end());
     }
+    _hostImportAlignment = 0;
+#if defined(__APPLE__)
+    if (_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+        && hasExtension(getDeviceExtensions(_physicalDevice), VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME))
+    {
+        VkPhysicalDeviceExternalMemoryHostPropertiesEXT host{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &host};
+        vkGetPhysicalDeviceProperties2(_physicalDevice, &properties);
+        _hostImportAlignment = host.minImportedHostPointerAlignment;
+        extensions.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
+    }
+#endif
 
     float queuePriority = 1.0f;
     VkDeviceQueueCreateInfo queueInfo{
@@ -878,7 +1053,7 @@ void VulkanContext::createDevice()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &features13,
     };
-    features.features.geometryShader = VK_TRUE;
+    features.features.geometryShader = _geometryShaderSupported ? VK_TRUE : VK_FALSE;
     features.features.largePoints = _largePointsSupported ? VK_TRUE : VK_FALSE;
 
     VkDeviceCreateInfo deviceInfo{

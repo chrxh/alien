@@ -1,10 +1,10 @@
 #pragma once
 
-// Perlin noise shared by the CUDA force field kernel and the GLSL location shader, so that the rendered
+// Perlin noise shared by the CUDA and Metal force field kernels and the GLSL location shader, so that the rendered
 // background matches the height map that drives the force field. The code is written in the common subset
-// of CUDA C++ and GLSL and is used in two ways:
+// of CUDA C++, Metal, and GLSL and is used in two ways:
 //   PERLIN_NOISE_SOURCE(FUNC) expands to the function definitions, where FUNC is the function qualifier
-//   (__device__ __inline__ in CUDA, empty in GLSL).
+//   (__device__ __inline__ in CUDA, inline in Metal, empty in GLSL).
 //   PERLIN_NOISE_GLSL yields the same definitions as a string literal that can be concatenated into a
 //   shader source.
 #define PERLIN_NOISE_SOURCE(FUNC) \

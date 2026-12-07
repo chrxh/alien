@@ -1,6 +1,9 @@
 #pragma once
 
 #include <string>
+#include <memory>
+
+class ContentSource;
 
 #include <Network/Definitions.h>
 
@@ -14,4 +17,5 @@ struct DownloadNetworkResourceResultData
     std::string resourceVersion;
     NetworkResourceType resourceType = NetworkResourceType_Simulation;
     std::variant<SimulationDesc, GenomeDesc> resourceData;
+    std::shared_ptr<ContentSource> contentSource;
 };

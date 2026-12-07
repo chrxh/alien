@@ -1,5 +1,6 @@
 
 add_library(Data
+    ContentSource.h
     CellTypeConstants.h
     Colors.h
     CpuGeneGraphProcessor.cpp

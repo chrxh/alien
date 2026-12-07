@@ -15,4 +15,5 @@ struct DownloadNetworkResourceRequestData
     std::string resourceVersion;
     NetworkResourceType resourceType = NetworkResourceType_Simulation;
     DownloadCache downloadCache;
+    bool streamContent = false;
 };

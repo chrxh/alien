@@ -93,7 +93,7 @@ void ResizeWorldDialog::onResizing()
     if (_scaleContent) {
         DescEditService::get().scaleContent(content, origWorldSize, {_width, _height});
     }
-    _SimulationFacade::get()->setSimulationData(content);
+    _SimulationFacade::get()->setSimulationDataOwned(std::move(content));
     _SimulationFacade::get()->setStatisticsHistory(statistics);
     _SimulationFacade::get()->setRealTime(realtime);
     TemporalControlService::get().createFlashback();

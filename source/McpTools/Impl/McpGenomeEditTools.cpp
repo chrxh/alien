@@ -16,6 +16,7 @@
 #include <Base/Definitions.h>
 #include <Base/ExitScopeGuard.h>
 #include <Base/StringHelper.h>
+#include <Base/Views.h>
 
 #include <Data/EngineConstants.h>
 
@@ -884,7 +885,7 @@ McpToolResult McpGenomeEditTools::massEditGenomes(boost::json::object const& arg
     auto filter = withContext("where", [&] { return parseFilter(arguments); });
     std::vector<ParsedEdit> parsedEdits;
     auto editObjects = McpArguments::getObjects(arguments, "edits", 1);
-    for (auto const& [editIndex, object] : editObjects | std::views::enumerate) {
+    for (auto const& [editIndex, object] : editObjects | Views::enumerate) {
         parsedEdits.emplace_back(withContext(std::format("edits[{}]", editIndex), [&] { return parseEdit(object); }));
     }
     std::vector<GenomeEdit> edits;
@@ -1017,7 +1018,7 @@ McpToolResult McpGenomeEditTools::summarizeGenomes(boost::json::object const& ar
     std::vector<ParsedField> parsedFields;
     if (arguments.contains("fields")) {
         auto fieldObjects = McpArguments::getObjects(arguments, "fields", 1);
-        for (auto const& [fieldIndex, object] : fieldObjects | std::views::enumerate) {
+        for (auto const& [fieldIndex, object] : fieldObjects | Views::enumerate) {
             parsedFields.emplace_back(withContext(std::format("fields[{}]", fieldIndex), [&] { return parseField(object); }));
         }
     }

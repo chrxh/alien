@@ -74,6 +74,26 @@ uint64_t _GeometryBuffers::getCapacity(GeometryBufferType type) const
     return _capacities.at(type);
 }
 
+void _GeometryBuffers::setBufferCapacity(GeometryBufferType type, uint64_t capacity)
+{
+    _capacities.at(type) = capacity;
+    ++_allocationIds.at(type);
+}
+
+void _GeometryBuffers::setObjectCounts(NumRenderObjects counts, ShadowGridLayout const& shadowGrid)
+{
+    counts.shadowGridNodes = shadowGrid.getNumNodes();
+    for (GeometryBufferType type = 0; type < GeometryBufferType_Count; ++type)
+    {
+        if (GeometryBufferLayout::getNumElements(counts, type) > getCapacity(type))
+        {
+            throw std::out_of_range("Geometry counts exceed the current allocation.");
+        }
+    }
+    _numObjects = counts;
+    _shadowGridLayout = shadowGrid;
+}
+
 template <typename T>
 std::vector<T> _GeometryBuffers::downloadElements(GeometryBufferType type) const
 {
@@ -162,4 +182,84 @@ void _HostGeometryBuffers::download(GeometryBufferType type, void* data, uint64_
 void _HostGeometryBuffers::reallocate(GeometryBufferType type, uint64_t sizeInBytes)
 {
     _buffers.at(type).resize(sizeInBytes);
+}
+
+GeometryBuffers _HostGeometryViewBuffers::create()
+{
+    return GeometryBuffers(new _HostGeometryViewBuffers());
+}
+
+bool _HostGeometryViewBuffers::isMemoryShareable() const
+{
+    return false;
+}
+
+SharedGeometryMemory _HostGeometryViewBuffers::shareMemory(GeometryBufferType type)
+{
+    throw std::runtime_error("Host geometry views cannot be shared with the GPU.");
+}
+
+void _HostGeometryViewBuffers::upload(GeometryBufferType type, void const* data, uint64_t sizeInBytes)
+{
+    auto& plane = _planes.at(type);
+    plane.owned.resize(sizeInBytes);
+    if (sizeInBytes != 0)
+    {
+        std::memcpy(plane.owned.data(), data, sizeInBytes);
+    }
+    plane.borrowed = {};
+    plane.owner.reset();
+    plane.allocationSize = 0;
+}
+
+void _HostGeometryViewBuffers::download(GeometryBufferType type, void* data, uint64_t sizeInBytes) const
+{
+    auto const& plane = _planes.at(type);
+    auto source = plane.owner ? plane.borrowed : std::span<std::byte const>(plane.owned);
+    if (sizeInBytes > source.size())
+    {
+        throw std::out_of_range("Geometry download exceeds the available snapshot data.");
+    }
+    if (sizeInBytes != 0)
+    {
+        std::memcpy(data, source.data(), sizeInBytes);
+    }
+}
+
+void _HostGeometryViewBuffers::borrowData(
+    GeometryBufferType type, std::span<std::byte const> data, std::shared_ptr<void const> owner, uint64_t allocationSize)
+{
+    if ((!data.empty() && !owner) || (allocationSize != 0 && allocationSize < data.size()))
+    {
+        throw std::invalid_argument("Borrowed geometry requires a lifetime owner.");
+    }
+    auto& plane = _planes.at(type);
+    std::vector<std::byte>().swap(plane.owned);
+    plane.borrowed = data;
+    plane.owner = std::move(owner);
+    plane.allocationSize = allocationSize;
+}
+
+_HostGeometryViewBuffers::BorrowedMemory _HostGeometryViewBuffers::getBorrowedMemory(GeometryBufferType type) const
+{
+    auto const& plane = _planes.at(type);
+    return {plane.borrowed, plane.allocationSize, plane.owner};
+}
+
+void _HostGeometryViewBuffers::clearBorrowedData()
+{
+    for (auto& plane : _planes)
+    {
+        plane.borrowed = {};
+        plane.owner.reset();
+        plane.allocationSize = 0;
+    }
+}
+
+void _HostGeometryViewBuffers::reallocate(GeometryBufferType type, uint64_t sizeInBytes)
+{
+    auto& plane = _planes.at(type);
+    plane.borrowed = {};
+    plane.owner.reset();
+    plane.allocationSize = 0;
 }

@@ -13,7 +13,8 @@
 
 void SelectionController::onLeftMouseButtonPressed(RealVector2D const& viewPos)
 {
-    selectObjects(viewPos, ImGui::GetIO().KeyCtrl);
+    auto const& io = ImGui::GetIO();
+    selectObjects(viewPos, io.ConfigMacOSXBehaviors ? io.KeySuper : io.KeyCtrl);
     _worldPosOnClick = Viewport::get().mapViewToWorldPosition(viewPos);
     if (_SimulationFacade::get()->isSimulationRunning()) {
         _SimulationFacade::get()->setDetached(true);

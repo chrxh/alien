@@ -37,6 +37,80 @@
       "description": "The 'ninja-hip' preset with its own binary directory, for the same reason as 'ninja-agent': it keeps automated builds out of the tree an IDE has configured.",
       "inherits": "ninja-hip",
       "binaryDir": "${sourceDir}/build-agent-hip"
+    },
+    {
+      "name": "macos-metal-agent",
+      "displayName": "macOS Metal physics prototype (automated builds)",
+      "description": "Build the standalone Metal engine prototype without CUDA, HIP, vcpkg or the desktop application.",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-agent-metal",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "ALIEN_BUILD_METAL_PROTOTYPE": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0"
+      }
+    },
+    {
+      "name": "core-tests-agent",
+      "displayName": "GPU-independent libraries and tests (automated builds)",
+      "description": "Build shared libraries and CPU tests without enabling CUDA or HIP. Desktop graphics dependencies are disabled.",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-agent-core",
+      "toolchainFile": "${sourceDir}/external/vcpkg/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "ALIEN_BUILD_CORE_TESTS_ONLY": "ON",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "cuda-tests-agent",
+      "displayName": "Headless CUDA engine tests (automated Linux builds)",
+      "description": "Build shared and CUDA engine tests without Vulkan, GLFW, or the desktop application. Targets the local GPU unless an architecture is specified.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-agent-cuda",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "toolchainFile": "${sourceDir}/external/vcpkg/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "ALIEN_BUILD_CUDA_TESTS_ONLY": "ON",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "macos-core-agent",
+      "displayName": "macOS shared libraries and Metal engine tests",
+      "description": "Build shared libraries, Metal, and reference tests with macOS 15 deployment support and matching vcpkg dependencies.",
+      "inherits": "core-tests-agent",
+      "binaryDir": "${sourceDir}/build-agent-macos",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "ALIEN_BUILD_METAL_PROTOTYPE": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "VCPKG_TARGET_TRIPLET": "arm64-macos15",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets"
+      }
+    },
+    {
+      "name": "macos-desktop-agent",
+      "displayName": "Experimental macOS Metal desktop application",
+      "description": "Build the Metal CLI, desktop application, and renderer tests. The desktop application still requires unfinished engine/rendering integration and a Vulkan driver such as MoltenVK.",
+      "inherits": "macos-core-agent",
+      "cacheVariables": {
+        "ALIEN_BUILD_METAL_GUI": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -87,6 +161,63 @@
       "displayName": "Ninja (HIP / AMD, automated) - Debug",
       "configurePreset": "ninja-hip-agent",
       "configuration": "Debug"
+    },
+    {
+      "name": "macos-metal-agent",
+      "configurePreset": "macos-metal-agent"
+    },
+    {
+      "name": "core-tests-agent",
+      "configurePreset": "core-tests-agent"
+    },
+    {
+      "name": "cuda-tests-agent",
+      "configurePreset": "cuda-tests-agent"
+    },
+    {
+      "name": "macos-core-agent",
+      "configurePreset": "macos-core-agent"
+    },
+    {
+      "name": "macos-desktop-agent",
+      "configurePreset": "macos-desktop-agent"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "macos-metal-agent",
+      "configurePreset": "macos-metal-agent",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "core-tests-agent",
+      "configurePreset": "core-tests-agent",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cuda-tests-agent",
+      "configurePreset": "cuda-tests-agent",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-core-agent",
+      "configurePreset": "macos-core-agent",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-desktop-agent",
+      "configurePreset": "macos-desktop-agent",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }

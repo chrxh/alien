@@ -1,7 +1,12 @@
 #include "PersisterWorker.h"
 
+#include <Data/ContentSource.h>
+#include <Persister/Interface/ContentSpool.h>
+
 #include <algorithm>
 #include <filesystem>
+#include <limits>
+#include <stdexcept>
 
 #include <Fonts/IconsFontAwesome5.h>
 
@@ -18,6 +23,62 @@
 #include <Persister/Interface/LocalLibrary.h>
 #include <Persister/Interface/PersisterRequestResult.h>
 #include <Persister/Interface/SerializerService.h>
+
+namespace
+{
+    bool serializeStreamedNetworkSimulation(std::string& bytes, SimulationDesc& metadata, std::optional<std::filesystem::path> const& filename,
+        float zoom, RealVector2D center, int& numObjects)
+    {
+        try
+        {
+            auto count = [&](ContentSource const& source)
+            {
+                auto total = std::uint64_t(source.getNumObjects()) + source.getNumEnergies();
+                if (total > std::numeric_limits<int>::max())
+                {
+                    throw std::length_error("The simulation exceeds the cloud object count limit");
+                }
+                numObjects = int(total);
+            };
+            if (filename)
+            {
+                auto source = ContentSpool::fromSimulationFile(*filename, metadata);
+                count(*source);
+                return SerializerService::get().serializeSimulationToString(bytes, metadata, *source, metadata._statistics);
+            }
+            auto facade = _SimulationFacade::get();
+            bool written = false;
+            facade->readContentSource([&](ContentSource const& source)
+            {
+                count(source);
+                metadata.timestep(facade->getCurrentTimestep()).realTime(facade->getRealTime()).zoom(zoom).center(center)
+                    .worldSize(facade->getWorldSize()).simulationParameters(facade->getSimulationParameters());
+                auto const& history = facade->getStatisticsHistory();
+                std::lock_guard historyLock(history.getMutex());
+                written = SerializerService::get().serializeSimulationToString(bytes, metadata, source, history.getDataRef());
+            });
+            return written;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    void cacheStreamedUpload(DownloadCache const& cache, std::string const& id, std::string const& bytes)
+    {
+        try
+        {
+            auto value = std::make_shared<StreamedDownload>();
+            value->content = ContentSpool::fromSimulationString(bytes, value->metadata);
+            cache->streamed.insertOrAssign(id, value);
+        }
+        catch (...)
+        {
+            log(Priority::Important, "The uploaded simulation could not be added to the local download cache");
+        }
+    }
+}
 
 _PersisterWorker::_PersisterWorker() {}
 
@@ -211,49 +272,41 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, SaveSi
     auto const& requestData = request->getData();
 
     SimulationDesc deserializedData;
-    std::chrono::system_clock::time_point timestamp;
-
-    try {
-        timestamp = std::chrono::system_clock::now();
-        deserializedData.statistics(_SimulationFacade::get()->getStatisticsHistory().getCopiedData())
-            .realTime(_SimulationFacade::get()->getRealTime())
-            .zoom(requestData.zoom)
-            .center(requestData.center)
-            .worldSize(_SimulationFacade::get()->getWorldSize())
-            .simulationParameters(_SimulationFacade::get()->getSimulationParameters())
-            .timestep(_SimulationFacade::get()->getCurrentTimestep())
-            .mainData(_SimulationFacade::get()->getSimulationData());
-    } catch (...) {
-        return std::make_shared<_PersisterRequestError>(
-            request->getRequestId(),
-            request->getSenderInfo().senderId,
-            PersisterErrorInfo{"The simulation could not be saved because no valid data could be obtained from the GPU."});
-    }
-
-    try {
-        auto filename = requestData.filename;
-        if (requestData.generateNameFromTimestep) {
-            filename = generateFilename(filename, requestData.generatedNamePrefix, deserializedData._timestep);
+    auto timestamp = std::chrono::system_clock::now();
+    auto filename = requestData.filename;
+    try
+    {
+        auto facade = _SimulationFacade::get();
+        bool written = false;
+        facade->readContentSource([&](ContentSource const& content)
+        {
+            deserializedData.realTime(facade->getRealTime())
+                .zoom(requestData.zoom)
+                .center(requestData.center)
+                .worldSize(facade->getWorldSize())
+                .simulationParameters(facade->getSimulationParameters())
+                .timestep(facade->getCurrentTimestep());
+            if (requestData.generateNameFromTimestep)
+            {
+                filename = generateFilename(filename, requestData.generatedNamePrefix, deserializedData._timestep);
+            }
+            auto const& history = facade->getStatisticsHistory();
+            std::lock_guard historyLock(history.getMutex());
+            written = SerializerService::get().serializeSimulationToFiles(filename, deserializedData, content, history.getDataRef());
+        });
+        if (!written)
+        {
+            throw std::runtime_error("Could not write simulation data");
         }
-        if (!SerializerService::get().serializeSimulationToFiles(filename, deserializedData)) {
-            return std::make_shared<_PersisterRequestError>(
-                request->getRequestId(),
-                request->getSenderInfo().senderId,
-                PersisterErrorInfo{"The simulation could not be saved because an error occurred when writing the data to the specified file."});
-        }
-
         return std::make_shared<_SaveSimulationRequestResult>(
-            request->getRequestId(),
-            SaveSimulationResultData{
-                .filename = filename,
+            request->getRequestId(), SaveSimulationResultData{.filename = filename,
                 .projectName = deserializedData._simulationParameters.projectName.value,
-                .timestep = deserializedData._timestep,
-                .timestamp = timestamp});
-    } catch (...) {
-        return std::make_shared<_PersisterRequestError>(
-            request->getRequestId(),
-            request->getSenderInfo().senderId,
-            PersisterErrorInfo{"The simulation could not be saved because an error occurred when writing the data to the specified file."});
+                .timestep = deserializedData._timestep, .timestamp = timestamp});
+    }
+    catch (...)
+    {
+        return std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId,
+            PersisterErrorInfo{"The simulation could not be saved. Check available disk space and the destination file."});
     }
 }
 
@@ -265,7 +318,12 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
         auto const& requestData = request->getData();
 
         SimulationDesc deserializedData;
-        if (!SerializerService::get().deserializeSimulationFromFiles(deserializedData, requestData.filename)) {
+        std::shared_ptr<ContentSource> source;
+        if (requestData.streamContent)
+        {
+            source = ContentSpool::fromSimulationFile(requestData.filename, deserializedData);
+        }
+        else if (!SerializerService::get().deserializeSimulationFromFiles(deserializedData, requestData.filename)) {
             return std::make_shared<_PersisterRequestError>(
                 request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The selected file could not be opened."});
         }
@@ -273,7 +331,14 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
             try {
                 _SimulationFacade::get()->closeSimulation();
                 _SimulationFacade::get()->newSimulation(deserializedData._timestep, deserializedData._worldSize, deserializedData._simulationParameters);
-                _SimulationFacade::get()->setSimulationData(deserializedData._mainData);
+                if (source)
+                {
+                    _SimulationFacade::get()->setContentSource(*source);
+                }
+                else
+                {
+                    _SimulationFacade::get()->setSimulationData(deserializedData._mainData);
+                }
                 _SimulationFacade::get()->setStatisticsHistory(deserializedData._statistics);
                 _SimulationFacade::get()->setRealTime(deserializedData._realTime);
             } catch (CudaMemoryAllocationException const& exception) {
@@ -283,7 +348,7 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
         }
 
         return std::make_shared<_ReadSimulationRequestResult>(
-            request->getRequestId(), ReadSimulationResultData{std::filesystem::path(requestData.filename).filename(), deserializedData});
+            request->getRequestId(), ReadSimulationResultData{std::filesystem::path(requestData.filename).filename(), std::move(deserializedData), std::move(source)});
     } catch (...) {
         return std::make_shared<_PersisterRequestError>(
             request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"Failed to load simulation."});
@@ -352,6 +417,40 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
     resultData.resourceVersion = requestData.resourceVersion;
     resultData.resourceType = requestData.resourceType;
 
+    if (requestData.resourceType == NetworkResourceType_Simulation && requestData.streamContent)
+    {
+        try
+        {
+            auto cached = requestData.downloadCache->streamed.find(requestData.resourceId);
+            std::shared_ptr<StreamedDownload> downloaded;
+            if (cached)
+            {
+                downloaded = *cached;
+                NetworkService::get().incDownloadCounter(requestData.resourceId);
+            }
+            else
+            {
+                std::string bytes;
+                if (!NetworkService::get().downloadResource(bytes, requestData.resourceId))
+                {
+                    return std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId,
+                        PersisterErrorInfo{"Failed to download simulation."});
+                }
+                downloaded = std::make_shared<StreamedDownload>();
+                downloaded->content = ContentSpool::fromSimulationString(bytes, downloaded->metadata);
+                requestData.downloadCache->streamed.insertOrAssign(requestData.resourceId, downloaded);
+            }
+            resultData.resourceData.emplace<SimulationDesc>(downloaded->metadata);
+            resultData.contentSource = downloaded->content;
+            return std::make_shared<_DownloadNetworkResourceRequestResult>(request->getRequestId(), std::move(resultData));
+        }
+        catch (...)
+        {
+            return std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId,
+                PersisterErrorInfo{"Failed to load simulation. Check the file version and available disk space."});
+        }
+    }
+
     std::string dataTypeString = requestData.resourceType == NetworkResourceType_Simulation ? "simulation" : "genome";
     std::optional<SimulationDesc> cachedSimulation;
     if (requestData.resourceType == NetworkResourceType_Simulation) {
@@ -412,35 +511,47 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
     SimulationDesc deserializedSim;
     if (resourceType == NetworkResourceType_Simulation) {
         auto const& simulationData = std::get<UploadNetworkResourceRequestData::SimulationData>(requestData.data);
-        if (simulationData.filename.has_value()) {
-            if (!SerializerService::get().deserializeSimulationFromFiles(deserializedSim, *simulationData.filename)) {
-                return std::make_shared<_PersisterRequestError>(
-                    request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation file could not be read for uploading."});
-            }
-        } else {
-            try {
-                deserializedSim.timestep(_SimulationFacade::get()->getCurrentTimestep())
-                    .realTime(_SimulationFacade::get()->getRealTime())
-                    .zoom(simulationData.zoom)
-                    .center(simulationData.center)
-                    .worldSize(_SimulationFacade::get()->getWorldSize())
-                    .simulationParameters(_SimulationFacade::get()->getSimulationParameters())
-                    .statistics(_SimulationFacade::get()->getStatisticsHistory().getCopiedData())
-                    .mainData(_SimulationFacade::get()->getSimulationData());
-            } catch (...) {
-                return std::make_shared<_PersisterRequestError>(
-                    request->getRequestId(),
-                    request->getSenderInfo().senderId,
-                    PersisterErrorInfo{"The simulation could not be uploaded because no valid data could be obtained from the GPU."});
+        auto streamed = _SimulationFacade::get()->supportsStreamedContent();
+        if (streamed)
+        {
+            if (!serializeStreamedNetworkSimulation(mainData, deserializedSim, simulationData.filename, simulationData.zoom, simulationData.center, numObjects))
+            {
+                return std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId,
+                    PersisterErrorInfo{"The simulation could not be serialized for uploading. Check available disk space."});
             }
         }
+        else
+        {
+            if (simulationData.filename.has_value()) {
+                if (!SerializerService::get().deserializeSimulationFromFiles(deserializedSim, *simulationData.filename)) {
+                    return std::make_shared<_PersisterRequestError>(
+                        request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation file could not be read for uploading."});
+                }
+            } else {
+                try {
+                    deserializedSim.timestep(_SimulationFacade::get()->getCurrentTimestep())
+                        .realTime(_SimulationFacade::get()->getRealTime())
+                        .zoom(simulationData.zoom)
+                        .center(simulationData.center)
+                        .worldSize(_SimulationFacade::get()->getWorldSize())
+                        .simulationParameters(_SimulationFacade::get()->getSimulationParameters())
+                        .statistics(_SimulationFacade::get()->getStatisticsHistory().getCopiedData())
+                        .mainData(_SimulationFacade::get()->getSimulationData());
+                } catch (...) {
+                    return std::make_shared<_PersisterRequestError>(
+                        request->getRequestId(),
+                        request->getSenderInfo().senderId,
+                        PersisterErrorInfo{"The simulation could not be uploaded because no valid data could be obtained from the GPU."});
+                }
+            }
 
-        if (!SerializerService::get().serializeSimulationToString(mainData, deserializedSim)) {
-            return std::make_shared<_PersisterRequestError>(
-                request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation could not be serialized for uploading."});
+            if (!SerializerService::get().serializeSimulationToString(mainData, deserializedSim)) {
+                return std::make_shared<_PersisterRequestError>(
+                    request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation could not be serialized for uploading."});
+            }
+            numObjects = toInt(deserializedSim._mainData._objects.size() + deserializedSim._mainData._energies.size());
         }
         size = {deserializedSim._worldSize.x, deserializedSim._worldSize.y};
-        numObjects = toInt(deserializedSim._mainData._objects.size() + deserializedSim._mainData._energies.size());
         pictureJpg = simulationData.jpg;
     } else {
         auto const& creatureData = std::get<UploadNetworkResourceRequestData::CreatureData>(requestData.data);
@@ -478,7 +589,14 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
                   " The total size of your uploads exceeds the allowed storage limit."});
     }
     if (resourceType == NetworkResourceType_Simulation) {
-        requestData.downloadCache->insertOrAssign(resourceId, deserializedSim);
+        if (_SimulationFacade::get()->supportsStreamedContent())
+        {
+            cacheStreamedUpload(requestData.downloadCache, resourceId, mainData);
+        }
+        else
+        {
+            requestData.downloadCache->insertOrAssign(resourceId, deserializedSim);
+        }
     }
 
     return std::make_shared<_UploadNetworkResourceRequestResult>(request->getRequestId(), UploadNetworkResourceResultData{.resourceId = resourceId});
@@ -502,35 +620,47 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
     SimulationDesc deserializedSim;
     if (resourceType == NetworkResourceType_Simulation) {
         auto const& simulationData = std::get<ReplaceNetworkResourceRequestData::SimulationData>(requestData.data);
-        if (simulationData.filename.has_value()) {
-            if (!SerializerService::get().deserializeSimulationFromFiles(deserializedSim, *simulationData.filename)) {
-                return std::make_shared<_PersisterRequestError>(
-                    request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation file could not be read for replacing."});
-            }
-        } else {
-            try {
-                deserializedSim.timestep(_SimulationFacade::get()->getCurrentTimestep())
-                    .realTime(_SimulationFacade::get()->getRealTime())
-                    .zoom(simulationData.zoom)
-                    .center(simulationData.center)
-                    .worldSize(_SimulationFacade::get()->getWorldSize())
-                    .simulationParameters(_SimulationFacade::get()->getSimulationParameters())
-                    .statistics(_SimulationFacade::get()->getStatisticsHistory().getCopiedData())
-                    .mainData(_SimulationFacade::get()->getSimulationData());
-            } catch (...) {
-                return std::make_shared<_PersisterRequestError>(
-                    request->getRequestId(),
-                    request->getSenderInfo().senderId,
-                    PersisterErrorInfo{"The simulation could not be replaced because no valid data could be obtained from the GPU."});
+        auto streamed = _SimulationFacade::get()->supportsStreamedContent();
+        if (streamed)
+        {
+            if (!serializeStreamedNetworkSimulation(mainData, deserializedSim, simulationData.filename, simulationData.zoom, simulationData.center, numObjects))
+            {
+                return std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId,
+                    PersisterErrorInfo{"The simulation could not be serialized for uploading. Check available disk space."});
             }
         }
+        else
+        {
+            if (simulationData.filename.has_value()) {
+                if (!SerializerService::get().deserializeSimulationFromFiles(deserializedSim, *simulationData.filename)) {
+                    return std::make_shared<_PersisterRequestError>(
+                        request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation file could not be read for replacing."});
+                }
+            } else {
+                try {
+                    deserializedSim.timestep(_SimulationFacade::get()->getCurrentTimestep())
+                        .realTime(_SimulationFacade::get()->getRealTime())
+                        .zoom(simulationData.zoom)
+                        .center(simulationData.center)
+                        .worldSize(_SimulationFacade::get()->getWorldSize())
+                        .simulationParameters(_SimulationFacade::get()->getSimulationParameters())
+                        .statistics(_SimulationFacade::get()->getStatisticsHistory().getCopiedData())
+                        .mainData(_SimulationFacade::get()->getSimulationData());
+                } catch (...) {
+                    return std::make_shared<_PersisterRequestError>(
+                        request->getRequestId(),
+                        request->getSenderInfo().senderId,
+                        PersisterErrorInfo{"The simulation could not be replaced because no valid data could be obtained from the GPU."});
+                }
+            }
 
-        if (!SerializerService::get().serializeSimulationToString(mainData, deserializedSim)) {
-            return std::make_shared<_PersisterRequestError>(
-                request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation could not be serialized for replacing."});
+            if (!SerializerService::get().serializeSimulationToString(mainData, deserializedSim)) {
+                return std::make_shared<_PersisterRequestError>(
+                    request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"The simulation could not be serialized for replacing."});
+            }
+            numObjects = toInt(deserializedSim._mainData._objects.size() + deserializedSim._mainData._energies.size());
         }
         worldSize = {deserializedSim._worldSize.x, deserializedSim._worldSize.y};
-        numObjects = toInt(deserializedSim._mainData._objects.size() + deserializedSim._mainData._energies.size());
         pictureJpg = simulationData.jpg;
     } else {
         auto const& creatureData = std::get<ReplaceNetworkResourceRequestData::CreatureData>(requestData.data);
@@ -559,7 +689,14 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
                   " The total size of your uploads exceeds the allowed storage limit."});
     }
     if (resourceType == NetworkResourceType_Simulation) {
-        requestData.downloadCache->insertOrAssign(requestData.resourceId, deserializedSim);
+        if (_SimulationFacade::get()->supportsStreamedContent())
+        {
+            cacheStreamedUpload(requestData.downloadCache, requestData.resourceId, mainData);
+        }
+        else
+        {
+            requestData.downloadCache->insertOrAssign(requestData.resourceId, deserializedSim);
+        }
     }
     return std::make_shared<_ReplaceNetworkResourceRequestResult>(request->getRequestId(), ReplaceNetworkResourceResultData{});
 }

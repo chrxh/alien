@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <boost/range/adaptors.hpp>
 
@@ -333,10 +334,10 @@ ContentDesc& ContentDesc::add(ContentDesc&& other, bool assignNewIds /*= true*/)
     if (assignNewIds) {
         other.assignNewEntityIds();
     }
-    _objects.insert(_objects.end(), other._objects.begin(), other._objects.end());
-    _energies.insert(_energies.end(), other._energies.begin(), other._energies.end());
-    _creatures.insert(_creatures.end(), other._creatures.begin(), other._creatures.end());
-    _genomes.insert(_genomes.end(), other._genomes.begin(), other._genomes.end());
+    _objects.insert(_objects.end(), std::make_move_iterator(other._objects.begin()), std::make_move_iterator(other._objects.end()));
+    _energies.insert(_energies.end(), std::make_move_iterator(other._energies.begin()), std::make_move_iterator(other._energies.end()));
+    _creatures.insert(_creatures.end(), std::make_move_iterator(other._creatures.begin()), std::make_move_iterator(other._creatures.end()));
+    _genomes.insert(_genomes.end(), std::make_move_iterator(other._genomes.begin()), std::make_move_iterator(other._genomes.end()));
     return *this;
 }
 

@@ -14,7 +14,7 @@
 #include "Definitions.h"
 
 // Encodes images into a video file on an own thread. On Windows, Media Foundation writes an MP4 file with H.264. Other systems pipe the
-// images to ffmpeg, which needs to be installed.
+// images to ffmpeg. ALIEN_FFMPEG selects its executable; macOS also checks next to the application before searching PATH.
 class _VideoWriter
 {
 public:

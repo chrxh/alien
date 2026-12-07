@@ -25,7 +25,7 @@
 namespace
 {
     auto constexpr RightColumnWidth = 280.0f;
-    auto constexpr DefaultSettingsHeight = 222.0f;
+    auto constexpr DefaultSettingsHeight = 252.0f;
     auto constexpr RowHeight = 23.0f;
     auto constexpr DefaultDuration = 5.0f;
 
@@ -137,7 +137,7 @@ void RecorderWindow::processToolbar()
                                                  .icon(ICON_FA_VIDEO)
                                                  .name("Record video")
                                                  .tooltip("Flies the camera along the path and records the simulation without the user interface as MP4 video. "
-                                                          "The video has the size of the view. The recording continues while ALIEN is minimized.")
+                                                          "Resolution and frame rate are set below. The recording continues while ALIEN is minimized.")
                                                  .disabled(busy || !hasPath)
                                                  .action([&] { onRecordVideo(); })),
          AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
@@ -263,6 +263,17 @@ void RecorderWindow::processSettings()
                                  "the more the path cuts the corners at the waypoints. The first and the last waypoint are always reached."),
                     &smoothing)) {
                 controller.setSmoothing(smoothing);
+            }
+
+            auto resolution = controller.getResolutionPreset();
+            if (AlienGui::Combo(
+                    AlienGui::ComboParameters()
+                        .name("Video resolution")
+                        .textWidth(RightColumnWidth)
+                        .values({"View (native pixels)", "1920 x 1080 (Full HD)", "3840 x 2160 (4K)"}),
+                    resolution))
+            {
+                controller.setResolutionPreset(resolution);
             }
 
             auto fps = controller.getFps();

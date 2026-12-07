@@ -6,7 +6,6 @@
 
 #include <imgui.h>
 
-#include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
 #include <Base/Resources.h>
 
@@ -15,6 +14,7 @@
 #include <Rendering/Interface/RenderingFacade.h>
 
 #include "AlienGui.h"
+#include "RecorderController.h"
 #include "SimulationScrollbars.h"
 #include "StyleService.h"
 #include "Viewport.h"
@@ -46,7 +46,21 @@ void SimulationView::resize(IntVector2D const& size)
 void SimulationView::draw()
 {
     if (_renderSimulation) {
-        _RenderingFacade::get()->drawSimulation(createRenderView());
+        auto view = createRenderView();
+        if (auto recording = RecorderController::get().getRecordingProgress())
+        {
+            view.viewSize = recording->viewSize;
+            auto center = Viewport::get().getCenterInWorldPos();
+            auto halfSize = RealVector2D{toFloat(view.viewSize.x), toFloat(view.viewSize.y)} / (2.0f * view.zoomFactor);
+            view.visibleWorldRect = {center - halfSize, center + halfSize};
+            view = view.resized(recording->resolution);
+        }
+        else
+        {
+            auto const scale = ImGui::GetIO().DisplayFramebufferScale;
+            view = view.resized({toInt(toFloat(view.viewSize.x) * scale.x), toInt(toFloat(view.viewSize.y) * scale.y)});
+        }
+        _RenderingFacade::get()->drawSimulation(view);
 
         if (_SimulationFacade::get()->getSimulationParameters().markReferenceDomain.value) {
             markReferenceDomain();
@@ -148,28 +162,7 @@ void SimulationView::setContrast(float value)
 
 PictureData SimulationView::savePicture(IntVector2D const& resolution)
 {
-    auto& viewport = Viewport::get();
-    auto origViewSize = viewport.getViewSize();
-    auto origZoomFactor = viewport.getZoomFactor();
-    auto origRenderScale = viewport.getRenderScale();
-
-    // The visible world rect equals view size / zoom factor. Thus, scaling both by the same amount keeps the
-    // horizontally visible world range while the vertical range follows from the aspect ratio of the picture.
-    // The render scale lets the render steps enlarge all effects with a size in pixels accordingly.
-    auto renderScale = origRenderScale * toFloat(resolution.x) / toFloat(origViewSize.x);
-    RenderView pictureView;
-    {
-        ExitScopeGuard restoreViewport([&] {
-            viewport.setViewSize(origViewSize);
-            viewport.setZoomFactor(origZoomFactor);
-            viewport.setRenderScale(origRenderScale);
-        });
-        viewport.setViewSize(resolution);
-        viewport.setZoomFactor(origZoomFactor * renderScale);
-        viewport.setRenderScale(renderScale);
-        pictureView = createRenderView();
-    }
-    return _RenderingFacade::get()->renderSimulationPicture(pictureView);
+    return _RenderingFacade::get()->renderSimulationPicture(createRenderView().resized(resolution));
 }
 
 RenderView SimulationView::createRenderView() const

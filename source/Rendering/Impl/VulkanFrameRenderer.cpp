@@ -11,6 +11,7 @@
 #include <imgui_impl_vulkan.h>
 
 #include <Base/LoggingService.h>
+#include <Base/FrameProfileScope.h>
 
 #include "Shader.h"
 
@@ -19,6 +20,7 @@ static_assert(IMGUI_VERSION_NUM == 19190, "The Vulkan backend in external/imgui_
 namespace
 {
     auto constexpr ImGuiDescriptorPoolSize = 8192;
+    auto constexpr LIVE_FRAME_WAIT_NANOSECONDS = uint64_t{1'000'000};
 
     auto constexpr PresentationVS = R"(
 #version 450
@@ -38,10 +40,17 @@ in vec2 texCoord;
 out vec4 FragColor;
 
 uniform sampler2D sceneTexture;
+uniform vec2 sceneSize;
+uniform vec2 outputSize;
 
 void main()
 {
-    FragColor = vec4(texture(sceneTexture, texCoord).rgb, 1.0);
+    float sceneAspect = sceneSize.x / sceneSize.y;
+    float outputAspect = outputSize.x / outputSize.y;
+    vec2 visible = vec2(min(1.0, sceneAspect / outputAspect), min(1.0, outputAspect / sceneAspect));
+    vec2 uv = (texCoord - 0.5) / visible + 0.5;
+    FragColor = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))
+        ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(texture(sceneTexture, uv).rgb, 1.0);
 }
 )";
 
@@ -109,6 +118,14 @@ void VulkanFrameRenderer::shutdown()
     auto& context = VulkanContext::get();
     auto device = context.getDevice();
     context.waitIdle();
+    if (_frameSubmitted)
+    {
+        context.notifyCommandBufferCompleted(_commandBuffer);
+    }
+    context.forgetCommandBuffer(_commandBuffer);
+    _frameSubmitted = false;
+    _numRenderingsBeforeCapture.reset();
+    _capturedScene.reset();
 
     ImGui_ImplVulkan_Shutdown();
     _presentationShader.reset();
@@ -136,9 +153,9 @@ void VulkanFrameRenderer::clearScreen(FloatColorRGB const& color)
     _scene.reset();
 }
 
-void VulkanFrameRenderer::drawScene(SceneUpdateFunc const& updateFunc, SceneRenderFunc const& renderFunc)
+void VulkanFrameRenderer::drawScene(SceneUpdateFunc const& updateFunc, SceneRenderFunc const& renderFunc, SceneQualityFunc const& qualityFunc)
 {
-    _scene = Scene{.updateFunc = updateFunc, .renderFunc = renderFunc};
+    _scene = Scene{.updateFunc = updateFunc, .renderFunc = renderFunc, .qualityFunc = qualityFunc};
 }
 
 void VulkanFrameRenderer::captureScene(int numPrecedingRenderings)
@@ -148,7 +165,12 @@ void VulkanFrameRenderer::captureScene(int numPrecedingRenderings)
 
 std::optional<PictureData> VulkanFrameRenderer::fetchCapturedScene()
 {
-    return std::exchange(_capturedScene, std::nullopt);
+    auto result = std::exchange(_capturedScene, std::nullopt);
+    if (result && !_captureQualityComplete)
+    {
+        throw AlienException("The requested lighting could not be rendered. Recording stopped to avoid exporting reduced quality. See the log for details.");
+    }
+    return result;
 }
 
 void VulkanFrameRenderer::render(ImDrawData* drawData)
@@ -158,13 +180,23 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     _capturedScene.reset();
 
     // The scene rendering overwrites resources of the previous frame, e.g. the geometry buffers
+    FrameProfileScope waitProfile("render.frame_wait");
     if (_frameSubmitted) {
-        checkVkResult(vkWaitForFences(device, 1, &_frameFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+        auto waitResult = vkWaitForFences(device, 1, &_frameFence, VK_TRUE, LIVE_FRAME_WAIT_NANOSECONDS);
+        if (waitResult == VK_TIMEOUT)
+        {
+            return;
+        }
+        checkVkResult(waitResult, "vkWaitForFences");
+        context.notifyCommandBufferCompleted(_commandBuffer);
         _frameSubmitted = false;
     }
+    waitProfile.finish();
+    FrameProfileScope cleanupProfile("render.completed_resources");
     if (context.getFrameNumber() > 0) {
         context.onFrameCompleted(context.getFrameNumber() - 1);
     }
+    cleanupProfile.finish();
 
     auto framebufferSize = getFramebufferSize();
     if (framebufferSize.x <= 0 || framebufferSize.y <= 0) {
@@ -172,12 +204,19 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         return;
     }
     if (_swapchainOutdated || static_cast<uint32_t>(framebufferSize.x) != _extent.width || static_cast<uint32_t>(framebufferSize.y) != _extent.height) {
+        FrameProfileScope resizeProfile("render.swapchain_resize");
         context.waitIdle();
         createSwapchain();
     }
 
     uint32_t imageIndex = 0;
-    auto acquireResult = vkAcquireNextImageKHR(device, _swapchain, UINT64_MAX, _imageAcquiredSemaphore, VK_NULL_HANDLE, &imageIndex);
+    FrameProfileScope acquireProfile("render.acquire_image");
+    auto acquireResult = vkAcquireNextImageKHR(device, _swapchain, LIVE_FRAME_WAIT_NANOSECONDS, _imageAcquiredSemaphore, VK_NULL_HANDLE, &imageIndex);
+    acquireProfile.finish();
+    if (acquireResult == VK_TIMEOUT || acquireResult == VK_NOT_READY)
+    {
+        return;
+    }
     if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR) {
         _swapchainOutdated = true;
         renderFrameWithoutScreen();
@@ -192,11 +231,15 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     checkVkResult(vkResetCommandBuffer(_commandBuffer, 0), "vkResetCommandBuffer");
     VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     checkVkResult(vkBeginCommandBuffer(_commandBuffer, &beginInfo), "vkBeginCommandBuffer");
+    context.startCommandBufferTracking(_commandBuffer);
 
     VulkanImage* sceneImage = nullptr;
     auto sceneCopied = false;
     if (_scene) {
+        FrameProfileScope geometryProfile("render.geometry_update");
         _scene->updateFunc();
+        geometryProfile.finish();
+        FrameProfileScope sceneProfile("render.scene");
         sceneImage = &_scene->renderFunc(_commandBuffer);
         sceneCopied = copySceneIfCaptureDue(*sceneImage);
         VulkanContext::useImage(_commandBuffer, *sceneImage, ImageUsage::ShaderRead);
@@ -255,6 +298,8 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         vkCmdSetViewport(_commandBuffer, 0, 1, &viewport);
         vkCmdSetScissor(_commandBuffer, 0, 1, &scissor);
         _presentationShader->setTexture("sceneTexture", *sceneImage);
+        _presentationShader->setVec2("sceneSize", {toFloat(sceneImage->size.x), toFloat(sceneImage->size.y)});
+        _presentationShader->setVec2("outputSize", {toFloat(_extent.width), toFloat(_extent.height)});
         _presentationShader->bind(_commandBuffer, PipelineState{.colorFormat = _surfaceFormat.format});
         vkCmdDraw(_commandBuffer, 3, 1, 0, 0);
     }
@@ -293,7 +338,9 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         .pSignalSemaphoreInfos = &signalInfo,
     };
     checkVkResult(vkResetFences(device, 1, &_frameFence), "vkResetFences");
+    FrameProfileScope submitProfile("render.submit");
     checkVkResult(vkQueueSubmit2(context.getQueue(), 1, &submitInfo, _frameFence), "vkQueueSubmit2");
+    submitProfile.finish();
     _frameSubmitted = true;
 
     VkPresentInfoKHR presentInfo{
@@ -304,7 +351,9 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         .pSwapchains = &_swapchain,
         .pImageIndices = &imageIndex,
     };
+    FrameProfileScope presentProfile("render.present");
     auto presentResult = vkQueuePresentKHR(context.getQueue(), &presentInfo);
+    presentProfile.finish();
     if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR) {
         _swapchainOutdated = true;
     } else {
@@ -312,6 +361,7 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     }
     if (sceneCopied) {
         checkVkResult(vkWaitForFences(device, 1, &_frameFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+        context.notifyCommandBufferCompleted(_commandBuffer);
         _capturedScene = readCaptureBuffer();
     }
     context.advanceFrameNumber();
@@ -335,6 +385,7 @@ void VulkanFrameRenderer::renderFrameWithoutScreen()
         checkVkResult(vkResetCommandBuffer(_commandBuffer, 0), "vkResetCommandBuffer");
         VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         checkVkResult(vkBeginCommandBuffer(_commandBuffer, &beginInfo), "vkBeginCommandBuffer");
+        context.startCommandBufferTracking(_commandBuffer);
         auto sceneCopied = copySceneIfCaptureDue(_scene->renderFunc(_commandBuffer));
         checkVkResult(vkEndCommandBuffer(_commandBuffer), "vkEndCommandBuffer");
 
@@ -345,6 +396,7 @@ void VulkanFrameRenderer::renderFrameWithoutScreen()
         _frameSubmitted = true;
         if (sceneCopied) {
             checkVkResult(vkWaitForFences(device, 1, &_frameFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+            context.notifyCommandBufferCompleted(_commandBuffer);
             _capturedScene = readCaptureBuffer();
         }
     }
@@ -361,6 +413,7 @@ bool VulkanFrameRenderer::copySceneIfCaptureDue(VulkanImage& sceneImage)
         return false;
     }
     _numRenderingsBeforeCapture.reset();
+    _captureQualityComplete = !_scene || !_scene->qualityFunc || _scene->qualityFunc();
     copySceneToCaptureBuffer(sceneImage);
     return true;
 }

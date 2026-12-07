@@ -1,0 +1,5 @@
+add_executable(alien-cuda-reference Main.cpp)
+target_link_libraries(alien-cuda-reference PRIVATE EngineImpl PhysicsReferenceCases PersisterInterface Boost::json)
+set_target_properties(alien-cuda-reference PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+include("${PROJECT_SOURCE_DIR}/cmake/PhysicsReferenceTests.cmake")
+alienAddPhysicsReferenceTests(alien-cuda-reference Cuda)

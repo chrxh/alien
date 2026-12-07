@@ -1,6 +1,10 @@
 target_sources(EngineInterfaceTests
 PUBLIC
+    AsyncGeometryTransferTests.cpp
     GeometryBuffersTests.cpp
+    GeometryActivityTests.cpp
+    StatisticsHistoryServiceTests.cpp
+    SimulationParameterChangesTests.cpp
     Testsuite.cpp)
 
 target_link_libraries(EngineInterfaceTests Base)

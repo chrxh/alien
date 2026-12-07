@@ -59,7 +59,7 @@ struct PipelineState
 class _Shader
 {
 public:
-    static Shader createFromSource(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource = "");
+    static Shader createFromSource(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource = "", bool expandGeometry = false);
     ~_Shader();
 
     void setBool(std::string const& name, bool value);
@@ -74,8 +74,10 @@ public:
     // Binds the pipeline, the uniforms and the textures for the next draw call
     void bind(VkCommandBuffer commandBuffer, PipelineState const& state);
 
+    void draw(VkCommandBuffer commandBuffer, PipelineState const& state, VkBuffer vertexBuffer, uint64_t numElements, VkBuffer indexBuffer = VK_NULL_HANDLE);
+
 private:
-    _Shader(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource);
+    _Shader(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource, bool expandGeometry);
 
     void setValue(std::string const& name, void const* data, size_t size);
     VkPipeline getPipeline(PipelineState const& state);
@@ -92,4 +94,7 @@ private:
     std::map<std::string, uint32_t> _samplerBindings;
     std::map<uint32_t, VkImageView> _boundTextures;
     std::set<uint32_t> _vertexInputLocations;
+    VkDescriptorSetLayout _geometryDescriptorSetLayout = VK_NULL_HANDLE;
+    uint32_t _geometryInputVertices = 0;
+    uint32_t _geometryOutputVertices = 0;
 };

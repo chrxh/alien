@@ -1,9 +1,12 @@
 target_sources(PersisterTests
 PUBLIC
+    ContentSnapshotTests.cpp
     GridSimulationGenerator.cpp
     JsonSerializationTests.cpp
+    JsonPrimitiveTests.cpp
     LocalLibraryServiceTests.cpp
     SerializerServiceTest.cpp
+    SerializationBufferTests.cpp
     Testsuite.cpp)
 
 target_link_libraries(PersisterTests Base)

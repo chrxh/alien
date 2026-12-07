@@ -1,0 +1,51 @@
+include_directories(source external)
+
+find_package(Boost REQUIRED)
+find_package(boost_json CONFIG REQUIRED)
+find_package(cereal CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
+find_package(md4c CONFIG REQUIRED)
+find_package(GTest REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(CLI11 CONFIG REQUIRED)
+
+set(ALIEN_CORE_TEST_TARGETS BaseTests DataTests EngineInterfaceTests McpToolsTests NetworkTests VideoTests)
+foreach(target IN LISTS ALIEN_CORE_TEST_TARGETS)
+    add_executable(${target})
+    add_test(NAME ${target} COMMAND ${target})
+endforeach()
+
+add_subdirectory(source/Base)
+add_subdirectory(source/Base/Tests)
+add_subdirectory(source/ConsoleUi)
+add_subdirectory(source/Data)
+add_subdirectory(source/Data/Tests)
+add_subdirectory(source/Engine/Interface)
+add_subdirectory(source/Engine/Impl/Facade)
+add_subdirectory(source/Engine/Interface/TestData)
+add_subdirectory(source/Engine/Interface/Tests)
+add_subdirectory(source/McpTools/Interface)
+add_subdirectory(source/McpTools/Impl)
+add_subdirectory(source/McpTools/Impl/Tests)
+add_subdirectory(source/Network)
+add_subdirectory(source/Network/Tests)
+add_subdirectory(source/Persister/Interface)
+add_subdirectory(source/Persister/Impl)
+add_subdirectory(source/Apps/Alien-cli)
+add_subdirectory(source/Video)
+add_subdirectory(source/Video/Tests)
+
+if(NOT ALIEN_BUILD_CUDA_TESTS_ONLY)
+    add_executable(PersisterPrimitiveTests source/Persister/Interface/Tests/JsonPrimitiveTests.cpp)
+    target_link_libraries(PersisterPrimitiveTests PRIVATE PersisterInterface GTest::GTest GTest::Main)
+    add_test(NAME PersisterPrimitiveTests COMMAND PersisterPrimitiveTests)
+
+    add_executable(PersisterSerializationTests
+        source/Persister/Interface/Tests/ContentSnapshotTests.cpp
+        source/Persister/Interface/Tests/SerializerServiceTest.cpp
+        source/Persister/Interface/Tests/SerializationBufferTests.cpp)
+    target_link_libraries(PersisterSerializationTests PRIVATE PersisterInterface EngineTestData GTest::GTest GTest::Main)
+    add_test(NAME PersisterSerializationTests COMMAND PersisterSerializationTests)
+endif()
+
+file(COPY resources DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")

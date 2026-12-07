@@ -123,7 +123,9 @@ layout(set = 0, binding = 0, std140) uniform FrameConstants
     SourceLight sourceLights[MaxSourceLights];
 } frame;
 
+#ifndef ALIEN_COMPUTE_RAY_QUERY
 layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+#endif
 layout(set = 0, binding = 2, std430) readonly buffer ObjectBuffer { ObjectVertex objects[]; };
 layout(set = 0, binding = 3, std430) readonly buffer LineIndexBuffer { uint lineIndices[]; };
 layout(set = 0, binding = 4, std430) readonly buffer TriangleIndexBuffer { uint triangleIndices[]; };

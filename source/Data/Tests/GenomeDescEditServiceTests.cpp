@@ -1100,6 +1100,7 @@ TEST_F(GenomeDescEditServiceTests, createSeedCollectionForPreview_singleSubGenom
     // Check creature properties
     auto const& creature = result.description._creatures.at(0);
     EXPECT_EQ(0, creature._generation);
+    EXPECT_EQ(1, creature._numCells);
     EXPECT_EQ(1, result.description.getObjectsForCreature(creature._id).size());
     EXPECT_EQ(result.seedCreatureIds.at(0), creature._id);
 
@@ -1107,7 +1108,7 @@ TEST_F(GenomeDescEditServiceTests, createSeedCollectionForPreview_singleSubGenom
     EXPECT_NE(originalGenomeId, result.description._genomes.at(0)._id);
 
     // Check cell position
-    auto const& object = result.description.getObjectsForCreature(creature._id).at(0);
+    auto const object = result.description.getObjectsForCreature(creature._id).at(0);
     EXPECT_FLOAT_EQ(toFloat(PREVIEW_HEIGHT) / 2, object._pos.x);
     EXPECT_FLOAT_EQ(toFloat(PREVIEW_HEIGHT) / 2, object._pos.y);
 
@@ -1228,6 +1229,8 @@ TEST_F(GenomeDescEditServiceTests, createSeedCollectionForPreview_singleSubGenom
     auto const& resultSeedCreature = result.description._creatures.at(1);
     EXPECT_EQ(1, resultOffspringCreature._generation);
     EXPECT_EQ(0, resultSeedCreature._generation);
+    EXPECT_EQ(1, resultOffspringCreature._numCells);
+    EXPECT_EQ(1, resultSeedCreature._numCells);
     EXPECT_EQ(seedCreatureId, resultSeedCreature._id);
 }
 

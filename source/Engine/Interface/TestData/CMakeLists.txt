@@ -5,6 +5,9 @@ add_library(EngineTestData
     TestHelper.cpp
     TestHelper.h)
 
+add_library(PhysicsReferenceCases PhysicsReferenceCases.h PhysicsReferenceCases.cpp)
+target_link_libraries(PhysicsReferenceCases PUBLIC Base Data Boost::json)
+
 target_link_libraries(EngineTestData Base)
 target_link_libraries(EngineTestData Data)
 

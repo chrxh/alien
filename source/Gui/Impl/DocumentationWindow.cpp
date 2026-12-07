@@ -1,5 +1,7 @@
 #include "DocumentationWindow.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <iterator>
 #include <ranges>
@@ -226,8 +228,8 @@ void DocumentationWindow::updateSearchResults()
 
     // Sections whose title contains all terms are listed first
     std::vector<SearchResult> textMatches;
-    for (auto const& [chapterIndex, chapter] : std::views::enumerate(_chapters)) {
-        for (auto const& [sectionIndex, section] : std::views::enumerate(chapter.sections)) {
+    for (auto const& [chapterIndex, chapter] : Views::enumerate(_chapters)) {
+        for (auto const& [sectionIndex, section] : Views::enumerate(chapter.sections)) {
             auto lowerCaseTitle = toLowerCase(section.title);
             auto lowerCaseText = toLowerCase(section.text);
             if (!std::ranges::all_of(terms, [&](auto const& term) { return lowerCaseTitle.contains(term) || lowerCaseText.contains(term); })) {
@@ -268,7 +270,7 @@ void DocumentationWindow::processNavigation(float width)
 void DocumentationWindow::processTableOfContents()
 {
     std::optional<std::string> currentPart;
-    for (auto const& [chapterIndex, chapter] : std::views::enumerate(_chapters)) {
+    for (auto const& [chapterIndex, chapter] : Views::enumerate(_chapters)) {
         ImGui::PushID(static_cast<int>(chapterIndex));
 
         if (chapter.part != currentPart) {
@@ -293,7 +295,7 @@ void DocumentationWindow::processTableOfContents()
         if (isCurrentChapter) {
             ImGui::Indent(scale(SectionIndent));
             ImGui::PushStyleColor(ImGuiCol_Text, Const::TextDimColor.Value);
-            for (auto const& [sectionIndex, section] : chapter.sections | std::views::enumerate | std::views::drop(1)) {
+            for (auto const& [sectionIndex, section] : chapter.sections | Views::enumerate | std::views::drop(1)) {
                 ImGui::PushID(static_cast<int>(sectionIndex));
                 if (ImGui::Selectable(section.title.c_str())) {
                     openChapter(chapterIndex, section.anchor);
@@ -315,7 +317,7 @@ void DocumentationWindow::processSearchResults()
         ImGui::PopStyleColor();
         return;
     }
-    for (auto const& [index, result] : std::views::enumerate(_searchResults)) {
+    for (auto const& [index, result] : Views::enumerate(_searchResults)) {
         ImGui::PushID(static_cast<int>(index));
         auto const& chapter = _chapters.at(result.chapterIndex);
         auto const& section = chapter.sections.at(result.sectionIndex);

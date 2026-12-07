@@ -16,6 +16,18 @@ TEST_F(StringHelperTests, join)
     EXPECT_EQ("1, 4, 0", StringHelper::join({1, 4, 0}));
 }
 
+TEST_F(StringHelperTests, encodeBase64)
+{
+    EXPECT_EQ("", StringHelper::encodeBase64(""));
+    EXPECT_EQ("Zg==", StringHelper::encodeBase64("f"));
+    EXPECT_EQ("Zm8=", StringHelper::encodeBase64("fo"));
+    EXPECT_EQ("Zm9v", StringHelper::encodeBase64("foo"));
+    EXPECT_EQ("Zm9vYg==", StringHelper::encodeBase64("foob"));
+    EXPECT_EQ("Zm9vYmE=", StringHelper::encodeBase64("fooba"));
+    EXPECT_EQ("Zm9vYmFy", StringHelper::encodeBase64("foobar"));
+    EXPECT_EQ("AP+A", StringHelper::encodeBase64(std::string("\0\xff\x80", 3)));
+}
+
 TEST_F(StringHelperTests, formatTimePoint)
 {
     std::tm localTime{.tm_sec = 5, .tm_min = 19, .tm_hour = 18, .tm_mday = 7, .tm_mon = 9, .tm_year = 126, .tm_isdst = -1};

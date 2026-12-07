@@ -2,6 +2,13 @@
 <a href="https://alien-project.org" target="_blank">ALIEN: Explore worlds of artificial life</a>
 </h1>
 
+> **Experimental Apple Silicon support.** This branch adds a Metal simulation
+> backend, macOS desktop app, CLI, and preview packaging. Start with the
+> [Mac build/install guide](docs/macos-migration.md) and
+> [known limitations](docs/macos-migration.md#known-limitations). Large-world GUI
+> stability and upstream integration remain open. The feature descriptions below
+> describe upstream ALIEN.
+
 <p align="center">
 A GPU-accelerated artificial life simulator for studying emergent ecosystems<br>
 and the conditions for open-ended evolution
@@ -120,6 +127,13 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 ## 💻 Installation
 
 ### Supported platforms
+
+An experimental Apple Silicon preview runs the native Metal engine, desktop GUI,
+CLI, and camera/video exports. It can be packaged as a self-contained app, DMG,
+and ZIP for macOS 15 or later. See [Mac packaging](docs/macos-package.md) for
+build/install instructions and signing limitations, and the
+[macOS guide](docs/macos-migration.md#known-limitations) for current limitations. This is
+not yet a feature-complete Mac release.
 
 |                    | NVIDIA GPU (CUDA)                   | AMD GPU (HIP or SCALE)              |
 | ------------------ | ----------------------------------- | ----------------------------------- |

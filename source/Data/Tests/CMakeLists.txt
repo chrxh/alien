@@ -7,6 +7,7 @@ PUBLIC
     GenomeDescAccessServiceTests.cpp
     GenomeDescEditServiceTests.cpp
     LocationEditServiceTests.cpp
+    NeuralNetWeightTests.cpp
     ParametersAccessServiceTests.cpp
     PreviewDescConverterServiceTests.cpp
     SpecificationFilterServiceTests.cpp

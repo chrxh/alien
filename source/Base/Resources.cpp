@@ -2,6 +2,8 @@
 
 #ifdef _WIN32
 #include <Windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 namespace
@@ -17,6 +19,17 @@ namespace
         }
         programFilename.resize(length);
         return std::filesystem::path(programFilename).parent_path();
+#elif defined(__APPLE__)
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        std::string programFilename(size, '\0');
+        if (_NSGetExecutablePath(programFilename.data(), &size) != 0) {
+            return {};
+        }
+        programFilename.resize(programFilename.find('\0'));
+        std::error_code errorCode;
+        auto resolvedFilename = std::filesystem::weakly_canonical(programFilename, errorCode);
+        return errorCode ? std::filesystem::path(programFilename).parent_path() : resolvedFilename.parent_path();
 #else
         std::error_code errorCode;
         auto programFilename = std::filesystem::read_symlink("/proc/self/exe", errorCode);

@@ -454,7 +454,7 @@ vec3 getObjectTransmittance(vec2 origin, vec2 direction, float pathLength, vec2 
     }
     vec2 nearFade = getNearFade(beamWidths, pathLength);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xffu, vec3(origin, 0.5), 0.0, vec3(direction, 0.0), min(pathLength, nearFade.y));
+    rayQueryInitializeEXT(query, scene, RayFlagsNone, 0xffu, vec3(origin, 0.5), 0.0, vec3(direction, 0.0), min(pathLength, nearFade.y));
     while (rayQueryProceedEXT(query)) {
         uint kind = uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)) + 1u;
         uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
@@ -771,7 +771,7 @@ void traceBatchRays()
             }
             nearFade = getNearFade(beamWidths, ray.pathLength);
             rayQueryInitializeEXT(
-                query, scene, gl_RayFlagsNoneEXT, 0xffu, vec3(ray.start, 0.5), 0.0, vec3(ray.direction, 0.0), min(ray.pathLength, nearFade.y));
+                query, scene, RayFlagsNone, 0xffu, vec3(ray.start, 0.5), 0.0, vec3(ray.direction, 0.0), min(ray.pathLength, nearFade.y));
             tracing = true;
         }
         if (rayQueryProceedEXT(query)) {

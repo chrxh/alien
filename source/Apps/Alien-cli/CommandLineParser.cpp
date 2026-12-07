@@ -10,6 +10,16 @@ std::optional<int> CommandLineParser::parse(CommandLineArguments& arguments, int
 
     app.add_option("-i", arguments.inputFilename, "Specifies the name of the input file for the simulation to run.");
     app.add_option("-o", arguments.outputFilename, "Specifies the name of the output file for the simulation.");
+    app.add_option("--duration-seconds", arguments.durationSeconds, "Stops the simulation loop after N wall-clock seconds, checked between GPU batches.")
+        ->check(CLI::PositiveNumber);
+    auto recording = app.add_option("--record-dir", arguments.recordingDirectory, "Creates a new directory for streamed statistics and checkpoints.");
+    recording->check(CLI::NonexistentPath);
+    app.add_option("--stats-every", arguments.statisticsInterval, "Records statistics every N simulated steps (default: 100).")
+        ->check(CLI::PositiveNumber)->needs(recording);
+    app.add_option("--checkpoint-every", arguments.checkpointInterval, "Saves a checkpoint every N simulated steps. Requires --record-dir.")
+        ->check(CLI::PositiveNumber)->needs(recording);
+    app.add_option("--keep-checkpoints", arguments.keepCheckpoints, "Retains the latest N periodic checkpoints (default: 3).")
+        ->check(CLI::Range(1u, CommandLineArguments::MAX_RETAINED_CHECKPOINTS))->needs(recording);
     app.add_option(
         "-t",
         arguments.timesteps,
@@ -37,7 +47,7 @@ std::optional<int> CommandLineParser::parse(CommandLineArguments& arguments, int
         "--plain",
         arguments.plainOutput,
         "Disables colors, the banner and the live status panel and prints plain lines instead. This is switched on automatically when the output is "
-        "redirected. Together with -t the time steps are then calculated in a single run, which makes this the most accurate mode for measuring the TPS.");
+        "redirected. With -t and no recording, uploads, or duration limit, the steps execute in a single run for measuring the TPS.");
     app.add_flag(
         "--no-count-as-active",
         arguments.noCountAsActive,
@@ -46,6 +56,10 @@ std::optional<int> CommandLineParser::parse(CommandLineArguments& arguments, int
 
     try {
         app.parse(argc, argv);
+        if (recording->count() != 0 && arguments.recordingDirectory.empty())
+        {
+            throw CLI::ValidationError("--record-dir", "A nonempty directory is required.");
+        }
     } catch (CLI::ParseError const& e) {
         return app.exit(e);
     }

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
+
+class ContentSource;
 #include <optional>
 #include <string>
 
@@ -28,7 +31,8 @@ public:
         SimulationDesc simulation,
         std::optional<std::string> const& originResourceId = std::nullopt,
         std::optional<std::string> const& nameInLibrary = std::nullopt,
-        std::optional<std::filesystem::path> const& localFile = std::nullopt);
+        std::optional<std::filesystem::path> const& localFile = std::nullopt,
+        std::shared_ptr<ContentSource> contentSource = {});
 
     std::optional<std::string> const& getOriginResourceId() const;
     void setOriginResourceId(std::optional<std::string> const& value);

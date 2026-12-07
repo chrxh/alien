@@ -7,6 +7,7 @@
 #include <Base/Singleton.h>
 
 #include <Data/Definitions.h>
+#include <Engine/Interface/AsyncGeometryTransfer.h>
 
 #include <Rendering/Interface/PictureData.h>
 #include <Rendering/Interface/RenderView.h>
@@ -28,6 +29,7 @@ public:
 
     // Shows the simulation as background of the current frame
     void draw(RenderView const& view);
+    bool isQualityComplete() const { return !_qualityFallback; }
 
     // Throws an AlienException if the picture cannot be rendered, e.g. because the GPU memory does not suffice
     PictureData renderPicture(RenderView const& view);
@@ -44,7 +46,7 @@ private:
     PictureData renderPictureInternal(RenderView const& view);
 
     // The layout of the ray tracing is calculated first, since the engine collects the objects for the shadow grid while extracting them
-    void updateGeometry(RenderView const& view);
+    void updateGeometry(RenderView const& view, bool allowAsynchronous = false);
 
     bool isRayTracingActive(SimulationParameters const& parameters) const;
 
@@ -60,9 +62,13 @@ private:
     };
 
     VulkanGeometryBuffers _geometryBuffers;
+    AsyncGeometryTransfer _geometryTransfer;
+    GeometryBuffers _synchronousGeometry;
+    int _geometrySessionId = -1;
     RenderGraph _rasterGraph;
     RenderGraph _rayTracingGraph;
     RayTracingResources _rayTracingResources;
     RayTracingLayout _rayTracingLayout;
     std::optional<RayTracingDemand> _failedRayTracingDemand;
+    bool _qualityFallback = false;
 };

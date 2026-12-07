@@ -255,7 +255,9 @@ target_include_directories(GuiImpl
         ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
 )
 
-target_link_libraries(GuiImpl cudart)
+if(NOT ALIEN_BUILD_METAL_GUI)
+    target_link_libraries(GuiImpl cudart)
+endif()
 target_link_libraries(GuiImpl im_file_dialog)
 target_link_libraries(GuiImpl Boost::boost)
 target_link_libraries(GuiImpl imgui::imgui)

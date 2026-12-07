@@ -183,6 +183,13 @@ void McpController::applySimulation(SimulationDesc const& simulation)
     }
 }
 
+void McpController::applySimulation(SimulationDesc&& simulation)
+{
+    if (auto errorMessage = NewSimulationService::get().loadSimulation(std::move(simulation))) {
+        throw std::runtime_error(*errorMessage);
+    }
+}
+
 void McpController::onSelectionChanged()
 {
     EditorModel::get().update();
@@ -313,5 +320,13 @@ void McpController::addCommandLogEntry(std::string const& toolName, boost::json:
         .isError = result.isError});
     if (_commandLog.size() > MaxCommandLogEntries) {
         _commandLog.pop_front();
+    }
+}
+
+void McpController::applyStreamedSimulation(SimulationDesc simulation, std::shared_ptr<ContentSource> source)
+{
+    if (auto errorMessage = NewSimulationService::get().loadSimulation(std::move(simulation), std::nullopt, std::nullopt, std::nullopt, std::move(source)))
+    {
+        throw std::runtime_error(*errorMessage);
     }
 }

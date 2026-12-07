@@ -2,6 +2,9 @@
 
 #include <chrono>
 #include <optional>
+#include <memory>
+
+class ContentSource;
 
 #include <Base/Singleton.h>
 
@@ -44,7 +47,7 @@ private:
     void scheduleReadingAutosave();
     void scheduleSearchingStartupSimulation();
     void scheduleDownloadingStartupSimulation(NetworkResourceRawTO const& resourceTO);
-    void setupSimulation(SimulationDesc const& simulationDesc);
+    void setupSimulation(SimulationDesc const& simulationDesc, std::shared_ptr<ContentSource> const& contentSource = {});
     void setupEmptySimulation();
     void finishSimulationLoading(SimulationDesc const& simulationDesc);
 

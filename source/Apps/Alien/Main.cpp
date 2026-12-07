@@ -24,6 +24,9 @@
 
 #include "HelpStrings.h"
 
+#ifdef __APPLE__
+void runMacosPackageSmoke();
+#endif
 
 namespace
 {
@@ -66,6 +69,14 @@ int main(int argc, char** argv)
         _McpToolsFacadeImpl::set(std::make_shared<_McpToolsFacadeImpl>());
         _RenderingFacadeImpl::set(std::make_shared<_RenderingFacadeImpl>());
         _GuiFacadeImpl::set(std::make_shared<_GuiFacadeImpl>());
+
+#ifdef __APPLE__
+        if (hasArgument(argc, argv, "--package-smoke-test"))
+        {
+            runMacosPackageSmoke();
+            return 0;
+        }
+#endif
 
         _GuiFacade::get()->setup();
         _GuiFacade::get()->runMainLoop();

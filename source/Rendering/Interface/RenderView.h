@@ -18,4 +18,21 @@ struct RenderView
 
     // Screen pixels per world unit
     float getScreenZoomFactor() const { return zoomFactor / renderScale; }
+
+    RenderView resized(IntVector2D const& size) const
+    {
+        if (size.x <= 0 || size.y <= 0 || viewSize.x <= 0 || viewSize.y <= 0)
+        {
+            throw AlienException("The source and output view sizes must be positive.");
+        }
+        auto result = *this;
+        auto factor = toFloat(size.x) / toFloat(viewSize.x);
+        result.viewSize = size;
+        result.zoomFactor *= factor;
+        result.renderScale *= factor;
+        auto center = (visibleWorldRect.topLeft + visibleWorldRect.bottomRight) / 2.0f;
+        auto halfSize = RealVector2D{toFloat(size.x), toFloat(size.y)} / (2.0f * result.zoomFactor);
+        result.visibleWorldRect = {center - halfSize, center + halfSize};
+        return result;
+    }
 };

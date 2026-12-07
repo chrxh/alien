@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 #include <thread>
 
 #include <Engine/Interface/Definitions.h>
@@ -9,12 +10,13 @@
 #include <Engine/Interface/ShallowUpdateSelectionData.h>
 #include <Engine/Interface/SimulationFacade.h>
 
-#include "Definitions.h"
-#include "EngineWorker.h"
+#include <Engine/Interface/SimulationWorker.h>
 
 class _SimulationFacadeImpl : public _SimulationFacade
 {
 public:
+    explicit _SimulationFacadeImpl(std::unique_ptr<SimulationWorker> worker = createSimulationWorker());
+
     static void set(SimulationFacade const& instance);
 
     ~_SimulationFacadeImpl() override;
@@ -36,11 +38,16 @@ public:
     void setSyncSimulationWithRenderingRatio(int value) override;
 
     ContentDesc getSimulationData() override;
+    void readSimulationData(std::function<void(ContentDesc const&)> const& reader) override;
+    void readContentSource(std::function<void(ContentSource const&)> const& reader) override;
     ContentDesc getSelectedSimulationData(bool includeClusters) override;
     ContentDesc getInspectedSimulationData(std::vector<uint64_t> objectIds) override;
 
     void addAndSelectSimulationData(ContentDesc&& dataToAdd) override;
     void setSimulationData(ContentDesc const& dataToUpdate) override;
+    void setSimulationDataOwned(ContentDesc dataToUpdate) override;
+    void setContentSource(ContentSource const& source) override;
+    bool supportsStreamedContent() const override;
     void removeSelectedObjects(bool includeClusters) override;
     void relaxSelectedObjects(bool includeClusters) override;
     void uniformVelocitiesForSelectedObjects(bool includeClusters) override;
@@ -139,6 +146,6 @@ private:
     std::chrono::milliseconds _realTime;
     std::optional<std::chrono::time_point<std::chrono::system_clock>> _simRunTimePoint;
 
-    EngineWorker _worker;
+    std::unique_ptr<SimulationWorker> _worker;
     std::thread* _thread = nullptr;
 };

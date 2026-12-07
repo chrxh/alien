@@ -1,5 +1,7 @@
 #include "AlienGui.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -1466,7 +1468,7 @@ bool AlienGui::ChoiceBar(ChoiceBarParameters const& parameters, int& value)
     auto labelMargin = (width - totalLabelWidth) / numSegments;
 
     auto result = false;
-    for (auto const& [index, label] : parameters._values | std::views::enumerate) {
+    for (auto const& [index, label] : parameters._values | Views::enumerate) {
         if (index != 0) {
             ImGui::SameLine(0, 0);
         }

@@ -18,6 +18,7 @@
 #include <Base/Definitions.h>
 #include <Base/NumberGenerator.h>
 #include <Base/StringHelper.h>
+#include <Base/Views.h>
 
 #include <Data/DescValidationService.h>
 #include <Data/GenomeDescEditService.h>
@@ -209,7 +210,7 @@ namespace
     std::vector<int> getMatchingNodeIndices(GenomeNodeFilter const& filter, GeneDesc const& gene, std::vector<std::string> const& cellTypeNames)
     {
         std::vector<int> result;
-        for (auto const& [nodeIndex, node] : gene._nodes | std::views::enumerate) {
+        for (auto const& [nodeIndex, node] : gene._nodes | Views::enumerate) {
             if (matchesNodeProperties(filter, node, toInt(nodeIndex), cellTypeNames)) {
                 result.emplace_back(toInt(nodeIndex));
             }
@@ -224,7 +225,7 @@ namespace
         if (!matchesGene(filter.gene, gene, geneIndex, cellTypeNames)) {
             return false;
         }
-        return std::ranges::any_of(gene._nodes | std::views::enumerate, [&](auto const& indexAndNode) {
+        return std::ranges::any_of(gene._nodes | Views::enumerate, [&](auto const& indexAndNode) {
             auto const& [nodeIndex, node] = indexAndNode;
             return matchesNodeProperties(filter, node, toInt(nodeIndex), cellTypeNames);
         });
@@ -252,7 +253,7 @@ namespace
     std::vector<int> getMatchingGeneIndices(GenomeGeneFilter const& filter, GenomeDesc const& genome, std::vector<std::string> const& cellTypeNames)
     {
         std::vector<int> result;
-        for (auto const& [geneIndex, gene] : genome._genes | std::views::enumerate) {
+        for (auto const& [geneIndex, gene] : genome._genes | Views::enumerate) {
             if (matchesGene(filter, gene, toInt(geneIndex), cellTypeNames)) {
                 result.emplace_back(toInt(geneIndex));
             }
@@ -408,7 +409,7 @@ namespace
     std::vector<SelectedGenome> selectGenomes(ContentDesc const& content, GenomeFilter const& filter, std::vector<std::string> const& cellTypeNames)
     {
         std::unordered_map<uint64_t, int> genomeIndexById;
-        for (auto const& [genomeIndex, genome] : content._genomes | std::views::enumerate) {
+        for (auto const& [genomeIndex, genome] : content._genomes | Views::enumerate) {
             genomeIndexById.emplace(genome._id, toInt(genomeIndex));
         }
         auto needsCells = filter.cellColors || filter.area || filter.minCells || filter.maxCells;
@@ -418,7 +419,7 @@ namespace
         std::vector<std::optional<bool>> genomeMatches(content._genomes.size());
         std::vector<SelectedGenome> selectedGenomes(content._genomes.size());
         CreatureCells const noCells{};
-        for (auto const& [creatureIndex, creature] : content._creatures | std::views::enumerate) {
+        for (auto const& [creatureIndex, creature] : content._creatures | Views::enumerate) {
             auto genomeIndexIter = genomeIndexById.find(creature._genomeId);
             if (genomeIndexIter == genomeIndexById.end()) {
                 continue;
@@ -440,7 +441,7 @@ namespace
         }
 
         std::vector<SelectedGenome> result;
-        for (auto&& [genomeIndex, selectedGenome] : selectedGenomes | std::views::enumerate) {
+        for (auto&& [genomeIndex, selectedGenome] : selectedGenomes | Views::enumerate) {
             if (!selectedGenome.creatureIndices.empty()) {
                 selectedGenome.genomeIndex = toInt(genomeIndex);
                 result.emplace_back(std::move(selectedGenome));
@@ -895,7 +896,7 @@ namespace
 GenomeEditResult GenomeMassEditService::edit(ContentDesc& content, GenomeFilter const& filter, std::vector<GenomeEdit> const& edits) const
 {
     checkFilter(filter);
-    for (auto const& [editIndex, genomeEdit] : edits | std::views::enumerate) {
+    for (auto const& [editIndex, genomeEdit] : edits | Views::enumerate) {
         try {
             checkEdit(genomeEdit);
         } catch (std::invalid_argument const& exception) {
@@ -1116,7 +1117,7 @@ GenomeSummary GenomeMassEditService::summarize(
     bool countPerCreature) const
 {
     checkFilter(filter);
-    for (auto const& [fieldIndex, field] : fields | std::views::enumerate) {
+    for (auto const& [fieldIndex, field] : fields | Views::enumerate) {
         try {
             checkFieldQuery(field);
         } catch (std::invalid_argument const& exception) {

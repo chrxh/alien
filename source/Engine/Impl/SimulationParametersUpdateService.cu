@@ -5,6 +5,8 @@
 #include <Data/SimulationParameters.h>
 #include <Data/SpaceCalculator.h>
 
+#include <Engine/Interface/SimulationParameterChanges.h>
+
 #include <Engine/Impl/Kernels/Base.cuh>
 #include <Engine/Impl/Kernels/SimulationData.cuh>
 
@@ -13,30 +15,7 @@ SimulationParameters SimulationParametersUpdateService::integrateChanges(
     SimulationParameters const& changedParameters,
     SimulationParametersUpdateConfig const& updateConfig) const
 {
-    auto result = changedParameters;
-
-    if (updateConfig == SimulationParametersUpdateConfig::AllExceptChangingPositions) {
-        auto numSpots = std::min(currentParameters.numLayers, changedParameters.numLayers);
-        for (int i = 0; i < numSpots; ++i) {
-            if (currentParameters.layerVelocity.layerValues[i].x != 0) {
-                result.layerPosition.layerValues[i].x = currentParameters.layerPosition.layerValues[i].x;
-            }
-            if (currentParameters.layerVelocity.layerValues[i].y != 0) {
-                result.layerPosition.layerValues[i].y = currentParameters.layerPosition.layerValues[i].y;
-            }
-        }
-
-        auto numRadiationSources = std::min(currentParameters.numLayers, changedParameters.numLayers);
-        for (int i = 0; i < numRadiationSources; ++i) {
-            if (currentParameters.sourceVelocity.sourceValues[i].x != 0) {
-                result.sourcePosition.sourceValues[i].x = currentParameters.sourcePosition.sourceValues[i].x;
-            }
-            if (currentParameters.sourceVelocity.sourceValues[i].y != 0) {
-                result.sourcePosition.sourceValues[i].y = currentParameters.sourcePosition.sourceValues[i].y;
-            }
-        }
-    }
-    return result;
+    return SimulationParameterChanges::integrate(currentParameters, changedParameters, updateConfig);
 }
 
 bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(

@@ -1,0 +1,5 @@
+add_executable(alien-metal-reference Main.cpp)
+target_link_libraries(alien-metal-reference PRIVATE EngineMetalScene PhysicsReferenceCases PersisterInterface Boost::json)
+set_target_properties(alien-metal-reference PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+include("${PROJECT_SOURCE_DIR}/cmake/PhysicsReferenceTests.cmake")
+alienAddPhysicsReferenceTests(alien-metal-reference Metal)

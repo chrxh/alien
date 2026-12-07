@@ -32,6 +32,7 @@ void NewSimulationService::createSimulation(Parameters const& parameters)
     }
     StringHelper::copy(simulationParameters.projectName.value, ProjectNameSize, parameters._projectName);
     simulationParameters.externalEnergy.value = parameters._externalEnergy;
+    TemporalControlService::get().clearSnapshots();
     _SimulationFacade::get()->closeSimulation();
 
     _SimulationFacade::get()->newSimulation(0, parameters._worldSize, simulationParameters);
@@ -48,16 +49,27 @@ std::optional<std::string> NewSimulationService::loadSimulation(
     SimulationDesc simulation,
     std::optional<std::string> const& originResourceId,
     std::optional<std::string> const& nameInLibrary,
-    std::optional<std::filesystem::path> const& localFile)
+    std::optional<std::filesystem::path> const& localFile,
+    std::shared_ptr<ContentSource> contentSource)
 {
     _PersisterFacade::get()->shutdown();
+    TemporalControlService::get().clearSnapshots();
     _SimulationFacade::get()->closeSimulation();
 
     std::optional<std::string> errorMessage;
     try {
         _SimulationFacade::get()->newSimulation(simulation._timestep, simulation._worldSize, simulation._simulationParameters);
         _SimulationFacade::get()->setRealTime(simulation._realTime);
-        _SimulationFacade::get()->setSimulationData(simulation._mainData);
+        if (contentSource)
+        {
+            _SimulationFacade::get()->setContentSource(*contentSource);
+            TemporalControlService::get().createFlashback();
+        }
+        else
+        {
+            TemporalControlService::get().createFlashback(simulation._mainData);
+            _SimulationFacade::get()->setSimulationDataOwned(std::move(simulation._mainData));
+        }
         _SimulationFacade::get()->setStatisticsHistory(simulation._statistics);
     } catch (std::exception const& exception) {
         errorMessage = exception.what();
@@ -75,8 +87,6 @@ std::optional<std::string> NewSimulationService::loadSimulation(
     Viewport::get().setZoomFactor(simulation._zoom);
     if (errorMessage) {
         TemporalControlService::get().createFlashback();
-    } else {
-        TemporalControlService::get().createFlashback(std::move(simulation._mainData));
     }
     _originResourceId = errorMessage ? std::nullopt : originResourceId;
     _nameInLibrary = errorMessage ? std::nullopt : nameInLibrary;

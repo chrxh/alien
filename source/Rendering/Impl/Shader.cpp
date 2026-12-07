@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <limits>
 #include <ranges>
 #include <set>
 #include <stdexcept>
@@ -14,6 +15,7 @@
 #include <Engine/Interface/GeometryBuffers.h>
 
 #include "GlslCompiler.h"
+#include "GeometryShaderExpansion.h"
 #include "VulkanContext.h"
 
 namespace
@@ -260,9 +262,9 @@ namespace
     }
 }
 
-Shader _Shader::createFromSource(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource)
+Shader _Shader::createFromSource(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource, bool expandGeometry)
 {
-    return Shader(new _Shader(vertexSource, fragmentSource, geometrySource));
+    return Shader(new _Shader(vertexSource, fragmentSource, geometrySource, expandGeometry));
 }
 
 _Shader::~_Shader()
@@ -275,12 +277,17 @@ _Shader::~_Shader()
                           pipelines = _pipelines,
                           pipelineLayout = _pipelineLayout,
                           descriptorSetLayout = _descriptorSetLayout,
+                          geometryDescriptorSetLayout = _geometryDescriptorSetLayout,
                           modules = _modules] {
         for (auto const& pipeline : pipelines | std::views::values) {
             vkDestroyPipeline(device, pipeline, nullptr);
         }
         vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
         vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
+        if (geometryDescriptorSetLayout != VK_NULL_HANDLE)
+        {
+            vkDestroyDescriptorSetLayout(device, geometryDescriptorSetLayout, nullptr);
+        }
         for (auto const& module : modules | std::views::values) {
             vkDestroyShaderModule(device, module, nullptr);
         }
@@ -356,11 +363,20 @@ void _Shader::bind(VkCommandBuffer commandBuffer, PipelineState const& state)
     _boundTextures.clear();
 }
 
-_Shader::_Shader(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource)
+_Shader::_Shader(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource, bool expandGeometry)
 {
     auto& context = VulkanContext::get();
     auto device = context.getDevice();
 
+    ExpandedGeometryShader expansion;
+    if (!geometrySource.empty() && (expandGeometry || !context.isGeometryShaderSupported()))
+    {
+        expansion = GeometryShaderExpansion::translate(vertexSource, geometrySource);
+        vertexSource = expansion.vertexSource;
+        geometrySource = {};
+        _geometryInputVertices = expansion.inputVertices;
+        _geometryOutputVertices = expansion.outputVertices;
+    }
     std::vector<std::string_view> sources{vertexSource};
     std::vector<VkShaderStageFlagBits> stages{VK_SHADER_STAGE_VERTEX_BIT};
     if (!geometrySource.empty()) {
@@ -411,15 +427,94 @@ _Shader::_Shader(std::string_view vertexSource, std::string_view fragmentSource,
     };
     checkVkResult(vkCreateDescriptorSetLayout(device, &setLayoutInfo, nullptr, &_descriptorSetLayout), "vkCreateDescriptorSetLayout");
 
+    std::vector<VkDescriptorSetLayout> setLayouts{_descriptorSetLayout};
+    if (_geometryInputVertices > 0)
+    {
+        VkDescriptorSetLayoutBinding geometryBindings[] = {
+            {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
+            {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
+        };
+        VkDescriptorSetLayoutCreateInfo geometrySetInfo{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = 2,
+            .pBindings = geometryBindings,
+        };
+        checkVkResult(vkCreateDescriptorSetLayout(device, &geometrySetInfo, nullptr, &_geometryDescriptorSetLayout), "vkCreateDescriptorSetLayout");
+        setLayouts.emplace_back(_geometryDescriptorSetLayout);
+    }
+
     VkPushConstantRange pushConstantRange{.stageFlags = _stages, .offset = 0, .size = program.uniformBlockSize};
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 1,
-        .pSetLayouts = &_descriptorSetLayout,
+        .setLayoutCount = static_cast<uint32_t>(setLayouts.size()),
+        .pSetLayouts = setLayouts.data(),
         .pushConstantRangeCount = program.uniformBlockSize > 0 ? 1u : 0u,
         .pPushConstantRanges = &pushConstantRange,
     };
     checkVkResult(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &_pipelineLayout), "vkCreatePipelineLayout");
+}
+
+void _Shader::draw(VkCommandBuffer commandBuffer, PipelineState const& state, VkBuffer vertexBuffer, uint64_t numElements, VkBuffer indexBuffer)
+{
+    if (numElements == 0)
+    {
+        return;
+    }
+    if (numElements > std::numeric_limits<uint32_t>::max())
+    {
+        throw std::overflow_error("Rendering draw exceeds Vulkan's element count limit");
+    }
+    if (_geometryInputVertices > 0)
+    {
+        auto expectedTopology = _geometryInputVertices == 1 ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST
+            : _geometryInputVertices == 2 ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        if (state.topology != expectedTopology || numElements % _geometryInputVertices != 0)
+        {
+            throw std::invalid_argument("Geometry expansion requires complete primitives with the shader's input topology");
+        }
+        auto vertexInput = getVertexInputDescription(state.vertexLayout);
+        setInt("alienVertexStride", static_cast<int>(vertexInput.stride));
+        setInt("alienIndexed", indexBuffer != VK_NULL_HANDLE ? 1 : 0);
+        for (auto const& attribute : vertexInput.attributes)
+        {
+            setInt("alienOffset" + std::to_string(attribute.location), static_cast<int>(attribute.offset));
+        }
+        bind(commandBuffer, state);
+        auto& context = VulkanContext::get();
+        auto descriptorSet = context.allocateFrameDescriptorSet(_geometryDescriptorSetLayout);
+        VkDescriptorBufferInfo bufferInfos[] = {
+            {vertexBuffer, 0, VK_WHOLE_SIZE},
+            {indexBuffer != VK_NULL_HANDLE ? indexBuffer : vertexBuffer, 0, VK_WHOLE_SIZE},
+        };
+        std::vector<VkWriteDescriptorSet> writes;
+        for (uint32_t binding = 0; binding < 2; ++binding)
+        {
+            writes.emplace_back(VkWriteDescriptorSet{
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = descriptorSet,
+                .dstBinding = binding,
+                .descriptorCount = 1,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .pBufferInfo = &bufferInfos[binding],
+            });
+        }
+        vkUpdateDescriptorSets(context.getDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, _pipelineLayout, 1, 1, &descriptorSet, 0, nullptr);
+        vkCmdDraw(commandBuffer, _geometryOutputVertices, static_cast<uint32_t>(numElements / _geometryInputVertices), 0, 0);
+        return;
+    }
+    bind(commandBuffer, state);
+    VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+    if (indexBuffer != VK_NULL_HANDLE)
+    {
+        vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(commandBuffer, static_cast<uint32_t>(numElements), 1, 0, 0, 0);
+    }
+    else
+    {
+        vkCmdDraw(commandBuffer, static_cast<uint32_t>(numElements), 1, 0, 0);
+    }
 }
 
 void _Shader::setValue(std::string const& name, void const* data, size_t size)
@@ -446,7 +541,7 @@ VkPipeline _Shader::getPipeline(PipelineState const& state)
     }
 
     // Attributes the vertex shader does not declare would only cost performance
-    auto vertexInput = getVertexInputDescription(state.vertexLayout);
+    auto vertexInput = getVertexInputDescription(_geometryInputVertices > 0 ? VertexLayout::None : state.vertexLayout);
     std::erase_if(vertexInput.attributes, [this](auto const& attribute) { return !_vertexInputLocations.contains(attribute.location); });
     VkVertexInputBindingDescription vertexBinding{.binding = 0, .stride = vertexInput.stride, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{
@@ -458,7 +553,7 @@ VkPipeline _Shader::getPipeline(PipelineState const& state)
     };
     VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .topology = state.topology,
+        .topology = _geometryInputVertices > 0 ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST : state.topology,
     };
     VkPipelineViewportStateCreateInfo viewportInfo{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,

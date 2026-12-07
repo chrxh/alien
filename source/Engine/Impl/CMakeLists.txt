@@ -19,8 +19,7 @@ add_library(EngineImpl
     SelectionKernelsService.cuh
     SimulationCudaFacade.cu
     SimulationCudaFacade.cuh
-    SimulationFacadeImpl.cpp
-    SimulationFacadeImpl.h
+    CudaSimulationWorkerFactory.cpp
     SimulationKernelsService.cu
     SimulationKernelsService.cuh
     SimulationParametersUpdateService.cu
@@ -32,6 +31,7 @@ add_library(EngineImpl
     TestKernelsService.cu
     TestKernelsService.cuh)
 
+target_link_libraries(EngineImpl EngineFacade)
 target_link_libraries(EngineImpl Base)
 target_link_libraries(EngineImpl EngineKernels)
 

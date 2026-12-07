@@ -206,16 +206,7 @@ void _RenderStep::draw(ExecutionParameters const& parameters, PipelineState stat
     state.depthTest = _depthTest;
     state.colorFormat = parameters._target->color.format;
     state.depthFormat = _depthTest != DepthTest::None ? DepthFormat : VK_FORMAT_UNDEFINED;
-    _shader->bind(commandBuffer, state);
-
-    VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
-    if (indexBuffer != VK_NULL_HANDLE) {
-        vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-        vkCmdDrawIndexed(commandBuffer, static_cast<uint32_t>(numElements), 1, 0, 0, 0);
-    } else {
-        vkCmdDraw(commandBuffer, static_cast<uint32_t>(numElements), 1, 0, 0);
-    }
+    _shader->draw(commandBuffer, state, vertexBuffer, numElements, indexBuffer);
 }
 
 CellRenderStep _NonFluidObjectRenderStep::create(StepParameters const& parameters)
@@ -716,7 +707,8 @@ void _DetonationEventRenderStep::execute(ExecutionParameters parameters)
         auto sizeInBytes = instances.size() * sizeof(DetonationInstance);
         if (_instanceBuffer.size < sizeInBytes) {
             VulkanContext::get().destroyBufferLater(_instanceBuffer);
-            _instanceBuffer = VulkanContext::get().createBuffer(sizeInBytes * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VulkanMemory::HostVisible);
+            _instanceBuffer = VulkanContext::get().createBuffer(
+                sizeInBytes * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VulkanMemory::HostVisible);
         }
         std::memcpy(_instanceBuffer.mapped, instances.data(), sizeInBytes);
 

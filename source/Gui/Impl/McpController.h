@@ -65,6 +65,8 @@ private:
     void setVisibleArea(RealVector2D const& center, float zoomFactor) override;
     void createSimulation(std::string const& projectName, IntVector2D const& worldSize) override;
     void applySimulation(SimulationDesc const& simulation) override;
+    void applySimulation(SimulationDesc&& simulation) override;
+    void applyStreamedSimulation(SimulationDesc simulation, std::shared_ptr<ContentSource> source) override;
     void onSelectionChanged() override;
     void onNetworkResourcesChanged() override;
     std::string createPicture(IntVector2D const& resolution, McpPictureFormat format) override;

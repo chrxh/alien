@@ -12,6 +12,7 @@
 #include <Fonts/IconsFontAwesome5.h>
 
 #include <Base/Definitions.h>
+#include <Base/FrameProfileScope.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
 #include <Base/Resources.h>
@@ -99,7 +100,22 @@ void MainLoopController::setup()
 
 void MainLoopController::process()
 {
+    FrameProfileScope frameProfile("main.process");
+    FrameProfileScope eventsProfile("main.events");
     glfwPollEvents();
+    eventsProfile.finish();
+    if (glfwWindowShouldClose(WindowController::get().getWindowData().window))
+    {
+        if (_programState == ProgramState::FirstTick || _programState == ProgramState::LoadingScreen)
+        {
+            _programState = ProgramState::Finished;
+            return;
+        }
+        if (_programState == ProgramState::FadeOutLoadingScreen || _programState == ProgramState::FadeInUI || _programState == ProgramState::OperatingMode)
+        {
+            scheduleClosing();
+        }
+    }
     _SimulationFacade::get()->checkAndThrowException();
 
     if (ConsoleModeController::get().isActive()) {
@@ -132,8 +148,11 @@ void MainLoopController::process()
     }
 
     ImGui::Render();
+    FrameProfileScope renderProfile("main.render");
     _RenderingFacade::get()->render(ImGui::GetDrawData());
+    renderProfile.finish();
 
+    FrameProfileScope settingsProfile("main.save_settings");
     GlobalSettings::get().saveImGuiSettingsIfDirty();
 }
 
@@ -198,7 +217,7 @@ void MainLoopController::scheduleReadingAutosave()
         [](auto const& senderId) {
             return _PersisterFacade::get()->scheduleReadSimulation(
                 SenderInfo{.senderId = senderId, .wishResultData = true, .wishErrorInfo = true},
-                ReadSimulationRequestData{.filename = Const::AutosaveFile, .initSimulation = true});
+                ReadSimulationRequestData{.filename = Const::AutosaveFile, .initSimulation = true, .streamContent = _SimulationFacade::get()->supportsStreamedContent()});
         },
         [this](auto const& requestId) {
             auto const& data = _PersisterFacade::get()->fetchReadSimulationData(requestId);
@@ -241,23 +260,31 @@ void MainLoopController::scheduleDownloadingStartupSimulation(NetworkResourceRaw
                     .resourceName = resourceTO->resourceName,
                     .resourceVersion = resourceTO->version,
                     .resourceType = NetworkResourceType_Simulation,
-                    .downloadCache = BrowserWindow::get().getSimulationCache()});
+                    .downloadCache = BrowserWindow::get().getSimulationCache(),
+                    .streamContent = _SimulationFacade::get()->supportsStreamedContent()});
         },
         [this](auto const& requestId) {
             auto const& data = _PersisterFacade::get()->fetchDownloadNetworkResourcesData(requestId);
             auto const& deserializedSim = std::get<SimulationDesc>(data.resourceData);
             _loadedSimulationName = data.resourceName;
-            setupSimulation(deserializedSim);
+            setupSimulation(deserializedSim, data.contentSource);
             NewSimulationService::get().setOriginResourceId(data.resourceId);
             finishSimulationLoading(deserializedSim);
         },
         [this](auto const&) { setupEmptySimulation(); });
 }
 
-void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc)
+void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc, std::shared_ptr<ContentSource> const& contentSource)
 {
     _SimulationFacade::get()->newSimulation(simulationDesc._timestep, simulationDesc._worldSize, simulationDesc._simulationParameters);
-    _SimulationFacade::get()->setSimulationData(simulationDesc._mainData);
+    if (contentSource)
+    {
+        _SimulationFacade::get()->setContentSource(*contentSource);
+    }
+    else
+    {
+        _SimulationFacade::get()->setSimulationData(simulationDesc._mainData);
+    }
     _SimulationFacade::get()->setStatisticsHistory(simulationDesc._statistics);
     _SimulationFacade::get()->setRealTime(simulationDesc._realTime);
 }
@@ -318,6 +345,7 @@ void MainLoopController::processFadeInUI()
 
 void MainLoopController::processOperatingMode()
 {
+    FrameProfileScope controllersProfile("main.controllers");
     RecorderController::get().processCamera();
     SimulationView::get().draw();
 
@@ -328,14 +356,13 @@ void MainLoopController::processOperatingMode()
     SimulationView::get().processSimulationScrollbars();
     popGlobalStyle();
 
+    controllersProfile.finish();
+    FrameProfileScope fpsProfile("main.fps_wait");
     FpsController::get().processForceFps(WindowController::get().getFps());
+    fpsProfile.finish();
 
     auto parameters = _SimulationFacade::get()->getSimulationParameters();
     WindowController::get().updateWindowTitle(parameters.projectName.value);
-
-    if (glfwWindowShouldClose(WindowController::get().getWindowData().window)) {
-        scheduleClosing();
-    }
 }
 
 void MainLoopController::processScheduleExit()

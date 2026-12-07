@@ -260,11 +260,24 @@ namespace zstd
         {
             std::ostream::flush();
             _fs.close();
+            if (!_fs)
+            {
+                setstate(std::ios_base::badbit);
+            }
         }
         bool is_open() const { return _fs.is_open(); }
         ~ofstream() override
         {
-            std::ostream::flush();
+            try
+            {
+                if (_fs.is_open())
+                {
+                    std::ostream::flush();
+                }
+            }
+            catch (...)
+            {
+            }
             delete rdbuf();
         }
     };

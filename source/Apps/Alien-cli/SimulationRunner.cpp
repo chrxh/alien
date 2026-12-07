@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
+#include <stdexcept>
+
+#include <Base/ExitScopeGuard.h>
 
 #include <ConsoleUi/ConsoleInput.h>
 #include <ConsoleUi/ConsoleLiveOutput.h>
@@ -10,6 +14,7 @@
 #include <Engine/Interface/SimulationFacade.h>
 
 #include "PeriodicUploader.h"
+#include "SimulationRecorder.h"
 
 namespace
 {
@@ -18,13 +23,15 @@ namespace
 
     uint64_t calcNextChunkSize(uint64_t chunkSize, std::chrono::steady_clock::duration const& chunkDuration)
     {
+        auto maximum = chunkSize > std::numeric_limits<uint64_t>::max() / MaxChunkGrowth
+            ? std::numeric_limits<uint64_t>::max() : chunkSize * MaxChunkGrowth;
         auto microseconds = std::chrono::duration_cast<std::chrono::microseconds>(chunkDuration).count();
         if (microseconds <= 0) {
-            return chunkSize * MaxChunkGrowth;
+            return maximum;
         }
         auto targetMicroseconds = std::chrono::duration_cast<std::chrono::microseconds>(StatusUpdateInterval).count();
-        auto scaled = static_cast<uint64_t>(toDouble(chunkSize) * toDouble(targetMicroseconds) / toDouble(microseconds));
-        return std::clamp(scaled, uint64_t(1), chunkSize * MaxChunkGrowth);
+        auto scaled = toDouble(chunkSize) * toDouble(targetMicroseconds) / toDouble(microseconds);
+        return scaled >= toDouble(maximum) ? maximum : std::max(uint64_t(1), static_cast<uint64_t>(scaled));
     }
 
     bool isStopRequested()
@@ -38,12 +45,18 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
     SimulationFacade const& simulationFacade,
     std::optional<uint64_t> timesteps,
     ConsoleLiveOutput& liveOutput,
-    PeriodicUploader* periodicUploader)
+    PeriodicUploader* periodicUploader,
+    SimulationRecorder* recorder,
+    std::optional<uint32_t> durationSeconds)
 {
     ConsoleSimulationStatus status;
     status.startTimestep = simulationFacade->getCurrentTimestep();
     status.timestep = status.startTimestep;
     if (timesteps.has_value()) {
+        if (*timesteps > std::numeric_limits<uint64_t>::max() - status.startTimestep)
+        {
+            throw std::overflow_error("The requested number of simulation steps would overflow the timestep.");
+        }
         status.endTimestep = status.startTimestep + *timesteps;
     }
     auto startRealTime = simulationFacade->getRealTime();
@@ -54,8 +67,19 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
     auto timestepsSinceUpdate = uint64_t(0);
 
     ConsoleInput::begin();
-    while (!status.endTimestep.has_value() || status.timestep < *status.endTimestep) {
+    ExitScopeGuard closeOutput([&]
+    {
+        ConsoleInput::end();
+        liveOutput.close();
+    });
+    while ((!status.endTimestep.has_value() || status.timestep < *status.endTimestep)
+        && (!durationSeconds || std::chrono::steady_clock::now() - startTimepoint < std::chrono::seconds(*durationSeconds)))
+    {
         auto chunk = status.endTimestep.has_value() ? std::min(chunkSize, *status.endTimestep - status.timestep) : chunkSize;
+        if (recorder)
+        {
+            chunk = recorder->limitChunk(chunk);
+        }
 
         auto chunkStartTimepoint = std::chrono::steady_clock::now();
         simulationFacade->calcTimesteps(chunk);
@@ -63,10 +87,17 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
 
         status.timestep += chunk;
         timestepsSinceUpdate += chunk;
-        chunkSize = calcNextChunkSize(chunkSize, now - chunkStartTimepoint);
+        chunkSize = calcNextChunkSize(chunk, now - chunkStartTimepoint);
 
         auto stopRequested = isStopRequested();
-        auto finished = stopRequested || (status.endTimestep.has_value() && status.timestep >= *status.endTimestep);
+        auto finished = stopRequested || (status.endTimestep.has_value() && status.timestep >= *status.endTimestep)
+            || (durationSeconds && now - startTimepoint >= std::chrono::seconds(*durationSeconds));
+        if (recorder)
+        {
+            simulationFacade->setRealTime(startRealTime + std::chrono::duration_cast<std::chrono::milliseconds>(now - startTimepoint));
+            recorder->process(std::chrono::duration_cast<std::chrono::milliseconds>(now - startTimepoint), finished);
+            now = std::chrono::steady_clock::now();
+        }
         if (now - lastUpdateTimepoint < StatusUpdateInterval && !finished) {
             continue;
         }
@@ -99,7 +130,11 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
     if (periodicUploader) {
         periodicUploader->waitForPendingUpload();
     }
-    ConsoleInput::end();
-    liveOutput.close();
+    if (recorder)
+    {
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTimepoint);
+        simulationFacade->setRealTime(startRealTime + elapsed);
+        recorder->finish(elapsed);
+    }
     return status.timestep - status.startTimestep;
 }

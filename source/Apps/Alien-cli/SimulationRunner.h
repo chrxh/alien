@@ -7,6 +7,7 @@
 
 class ConsoleLiveOutput;
 class PeriodicUploader;
+class SimulationRecorder;
 
 class SimulationRunner
 {
@@ -15,5 +16,7 @@ public:
         SimulationFacade const& simulationFacade,
         std::optional<uint64_t> timesteps,
         ConsoleLiveOutput& liveOutput,
-        PeriodicUploader* periodicUploader);
+        PeriodicUploader* periodicUploader,
+        SimulationRecorder* recorder = nullptr,
+        std::optional<uint32_t> durationSeconds = std::nullopt);
 };

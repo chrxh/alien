@@ -30,19 +30,21 @@ void NetworkTransferController::init()
 
 void NetworkTransferController::onDownload(DownloadNetworkResourceRequestData const& requestData)
 {
+    auto streamedRequest = requestData;
+    streamedRequest.streamContent = _SimulationFacade::get()->supportsStreamedContent();
     printOverlayMessage("Downloading ...");
 
     _downloadProcessor->executeTask(
         [&](auto const& senderId) {
             return _PersisterFacade::get()->scheduleDownloadNetworkResource(
-                SenderInfo{.senderId = senderId, .wishResultData = true, .wishErrorInfo = true}, requestData);
+                SenderInfo{.senderId = senderId, .wishResultData = true, .wishErrorInfo = true}, streamedRequest);
         },
         [&](auto const& requestId) {
             auto data = _PersisterFacade::get()->fetchDownloadNetworkResourcesData(requestId);
 
             if (data.resourceType == NetworkResourceType_Simulation) {
                 if (auto errorMessage =
-                        NewSimulationService::get().loadSimulation(std::move(std::get<SimulationDesc>(data.resourceData)), data.resourceId)) {
+                        NewSimulationService::get().loadSimulation(std::move(std::get<SimulationDesc>(data.resourceData)), data.resourceId, std::nullopt, std::nullopt, std::move(data.contentSource))) {
                     showMessage("Error", *errorMessage);
                 }
                 printOverlayMessage(data.resourceName);

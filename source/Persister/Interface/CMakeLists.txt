@@ -1,5 +1,9 @@
 
 add_library(PersisterInterface
+    ContentSpool.h
+    ContentSpool.cpp
+    ContentSnapshot.cpp
+    ContentSnapshot.h
     Definitions.h
     DeleteNetworkResourceRequestData.h
     DeleteNetworkResourceResultData.h
@@ -42,6 +46,8 @@ add_library(PersisterInterface
     SenderId.h
     SenderInfo.h
     SerializationScope.h
+    SnapshotSerializationScope.h
+    SerializationBuffer.h
     SerializedTypeIds.h
     SerializerService.cpp
     SerializerService.h
@@ -57,6 +63,7 @@ add_library(PersisterInterface
     UploadNetworkResourceResultData.h)
 
 target_link_libraries(PersisterInterface Base)
+target_link_libraries(PersisterInterface Data)
 
 target_link_libraries(PersisterInterface Boost::boost)
 target_link_libraries(PersisterInterface Boost::json)

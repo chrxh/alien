@@ -1,5 +1,4 @@
-target_sources(alien-cli
-PUBLIC
+add_library(AlienCliCommon OBJECT
     CommandLineArguments.h
     CommandLineParser.cpp
     CommandLineParser.h
@@ -10,35 +9,34 @@ PUBLIC
     PeriodicUploader.h
     ServerSession.cpp
     ServerSession.h
+    SimulationRecorder.cpp
+    SimulationRecorder.h
     SimulationRunner.cpp
     SimulationRunner.h)
 
-target_link_libraries(alien-cli Base)
-target_link_libraries(alien-cli ConsoleUi)
-target_link_libraries(alien-cli EngineKernels)
-target_link_libraries(alien-cli EngineImpl)
-target_link_libraries(alien-cli Data)
-target_link_libraries(alien-cli EngineInterface)
-target_link_libraries(alien-cli Network)
-target_link_libraries(alien-cli PersisterInterface)
-target_link_libraries(alien-cli PersisterImpl)
+target_link_libraries(AlienCliCommon PUBLIC
+    Base
+    ConsoleUi
+    EngineFacade
+    EngineInterface
+    Data
+    Network
+    PersisterInterface
+    PersisterImpl
+    Boost::boost
+    Boost::json
+    GTest::GTest GTest::Main
+    CLI11::CLI11)
 
-target_include_directories(alien-cli
-    PRIVATE
-        ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
-)
-
-target_link_libraries(alien-cli cudart)
-target_link_libraries(alien-cli Boost::boost)
-target_link_libraries(alien-cli GTest::GTest GTest::Main)
-target_link_libraries(alien-cli CLI11::CLI11)
-
-target_precompile_headers(alien-cli PRIVATE
+target_precompile_headers(AlienCliCommon PRIVATE
     <memory>
     <string>
-    <vector>
-)
+    <vector>)
 
-if (MSVC)
-    target_compile_options(alien-cli PRIVATE "/MP")
+if(MSVC)
+    target_compile_options(AlienCliCommon PRIVATE "/MP")
+endif()
+
+if(TARGET alien-cli)
+    target_link_libraries(alien-cli PRIVATE AlienCliCommon EngineImpl)
 endif()

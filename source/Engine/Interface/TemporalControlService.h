@@ -8,6 +8,7 @@
 
 #include <Data/Descs.h>
 #include <Data/SimulationParameters.h>
+#include <Persister/Interface/ContentSnapshot.h>
 
 class TemporalControlService
 {
@@ -15,6 +16,7 @@ class TemporalControlService
 
 public:
     static auto constexpr MaxNumPreviousTimesteps = 20;
+    static constexpr std::uint64_t MAX_UNDO_DISK_BYTES = 2ull * 1024 * 1024 * 1024;
 
     void calcSingleTimestep();
     bool hasPreviousTimestep();
@@ -23,7 +25,8 @@ public:
     void clearPreviousTimesteps();
 
     void createFlashback();
-    void createFlashback(ContentDesc&& simulationData);
+    void createFlashback(ContentDesc const& simulationData);
+    void clearSnapshots();
     bool hasFlashback() const;
     void restoreFlashback();
 
@@ -33,10 +36,10 @@ private:
         uint64_t timestep = 0;
         std::chrono::milliseconds realTime;
         SimulationParameters parameters;
-        ContentDesc data;
+        std::unique_ptr<ContentSnapshot> data;
     };
     Snapshot createSnapshot() const;
-    Snapshot createSnapshot(ContentDesc&& simulationData) const;
+    Snapshot createSnapshot(ContentDesc const& simulationData) const;
     void applySnapshot(Snapshot const& snapshot) const;
     void restorePosition(RealVector2D& position, RealVector2D const& velocity, RealVector2D const& origPosition, RealVector2D const& origVelocity) const;
 

@@ -142,22 +142,21 @@ void TemporalControlWindow::processToolbar()
          AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
                                                  .icon(ICON_FA_CAMERA)
                                                  .name("Create flashback")
-                                                 .tooltip("Creating in-memory flashback: It saves the content of the current world to the memory.")
+                                                 .tooltip("Saves a temporary flashback of the current world.")
                                                  .action([&] {
                                                      delayedExecution([] { TemporalControlService::get().createFlashback(); });
 
                                                      printOverlayMessage("Creating flashback ...", true);
                                                  })),
-         AlienGui::ToolbarItem::createButton(
-             AlienGui::ToolbarItemParameters()
-                 .icon(ICON_FA_UNDO)
-                 .name("Load flashback")
-                 .tooltip("Loading in-memory flashback: It loads the saved world from the memory. Static simulation parameters will not be changed. "
-                          "Non-static parameters (such as the position of moving layers) will be restored as well.")
-                 .disabled(!temporalControlService.hasFlashback())
-                 .action([&] {
-                     delayedExecution([] { TemporalControlService::get().restoreFlashback(); });
+         AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
+                                                 .icon(ICON_FA_UNDO)
+                                                 .name("Load flashback")
+                                                 .tooltip("Loads the saved flashback. Static simulation parameters will not be changed. "
+                                                          "Non-static parameters (such as the position of moving layers) will be restored as well.")
+                                                 .disabled(!temporalControlService.hasFlashback())
+                                                 .action([&] {
+                                                     delayedExecution([] { TemporalControlService::get().restoreFlashback(); });
 
-                     printOverlayMessage("Loading flashback ...", true);
-                 }))});
+                                                     printOverlayMessage("Loading flashback ...", true);
+                                                 }))});
 }

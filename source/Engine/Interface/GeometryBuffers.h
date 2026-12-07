@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
+#include <span>
 
 #include <Base/MathTypes.h>
 
@@ -203,6 +205,8 @@ public:
 
 protected:
     virtual void reallocate(GeometryBufferType type, uint64_t sizeInBytes) = 0;
+    void setBufferCapacity(GeometryBufferType type, uint64_t capacity);
+    void setObjectCounts(NumRenderObjects counts, ShadowGridLayout const& shadowGrid);
 
 private:
     template <typename T>
@@ -233,4 +237,44 @@ private:
     _HostGeometryBuffers() = default;
 
     std::array<std::vector<uint8_t>, GeometryBufferType_Count> _buffers;
+};
+
+// A host snapshot can retain immutable extraction storage instead of copying it.
+// Ordinary uploads still copy their input, including temporary producer data.
+class _HostGeometryViewBuffers : public _GeometryBuffers
+{
+public:
+    struct BorrowedMemory
+    {
+        std::span<std::byte const> data;
+        uint64_t allocationSize = 0;
+        std::shared_ptr<void const> owner;
+    };
+
+    static GeometryBuffers create();
+
+    bool isMemoryShareable() const override;
+    SharedGeometryMemory shareMemory(GeometryBufferType type) override;
+    void upload(GeometryBufferType type, void const* data, uint64_t sizeInBytes) override;
+    void download(GeometryBufferType type, void* data, uint64_t sizeInBytes) const override;
+
+    void borrowData(GeometryBufferType type, std::span<std::byte const> data, std::shared_ptr<void const> owner, uint64_t allocationSize = 0);
+    BorrowedMemory getBorrowedMemory(GeometryBufferType type) const;
+    void clearBorrowedData();
+
+protected:
+    void reallocate(GeometryBufferType type, uint64_t sizeInBytes) override;
+
+private:
+    struct Plane
+    {
+        std::vector<std::byte> owned;
+        std::span<std::byte const> borrowed;
+        std::shared_ptr<void const> owner;
+        uint64_t allocationSize = 0;
+    };
+
+    _HostGeometryViewBuffers() = default;
+
+    std::array<Plane, GeometryBufferType_Count> _planes;
 };

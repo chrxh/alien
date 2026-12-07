@@ -29,6 +29,7 @@ public:
 
     static auto constexpr DefaultSmoothing = 1.0f;
     static auto constexpr DefaultFps = 30;
+    static auto constexpr DefaultResolutionPreset = 0;
     static auto constexpr DefaultBitRate = 30;
     static auto constexpr DefaultTimestepsPerSecond = 60;
     static auto constexpr DefaultTimeLapseAndZoomShown = true;
@@ -43,6 +44,9 @@ public:
 
     int getFps() const;
     void setFps(int value);
+
+    int getResolutionPreset() const;
+    void setResolutionPreset(int value);
 
     // In MBit per second
     int getBitRate() const;
@@ -79,7 +83,7 @@ public:
     // The playback shows the camera flight in real time while the simulation keeps its speed
     void startPlayback();
 
-    // The resolution of the video is the current size of the view. Throws an AlienException if the video cannot be created.
+    // Renders at native pixel resolution or the selected video preset. Throws an AlienException if the video cannot be created.
     void startRecording(std::filesystem::path const& filename);
 
     // A stopped recording keeps the frames that have been recorded so far
@@ -93,6 +97,7 @@ public:
         int frame = 0;
         int numFrames = 0;
         IntVector2D resolution;
+        IntVector2D viewSize;
     };
     std::optional<RecordingProgress> getRecordingProgress() const;
 
@@ -117,6 +122,7 @@ private:
     std::vector<CameraWaypoint> _waypoints;
     float _smoothing = DefaultSmoothing;
     int _fps = DefaultFps;
+    int _resolutionPreset = DefaultResolutionPreset;
     int _bitRate = DefaultBitRate;
     int _timestepsPerSecond = DefaultTimestepsPerSecond;
     bool _timeLapseAndZoomShown = DefaultTimeLapseAndZoomShown;
@@ -136,6 +142,7 @@ private:
         VideoWriter videoWriter;
         std::filesystem::path filename;
         IntVector2D resolution;
+        IntVector2D viewSize;
 
         int frame = 0;
         uint64_t pendingTimesteps = 0;

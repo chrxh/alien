@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <Data/PreviewDesc.h>
 #include <Data/StatisticsHistory.h>
 
@@ -11,6 +13,8 @@
 #include "SettingsForSimulation.h"
 #include "ShallowUpdateSelectionData.h"
 #include "SimulationParametersUpdateConfig.h"
+
+class ContentSource;
 
 class _SimulationFacade
 {
@@ -25,7 +29,16 @@ public:
     virtual void newSimulation(uint64_t timestep, IntVector2D const& worldSize, SimulationParameters const& simulationParameters) = 0;
     virtual int getSessionId() const = 0;
     virtual ContentDesc getSimulationData() = 0;
+    // The reader runs synchronously and must not retain the reference or call simulation methods.
+    virtual void readSimulationData(std::function<void(ContentDesc const&)> const& reader);
+    virtual void readContentSource(std::function<void(ContentSource const&)> const& reader);
     virtual void setSimulationData(ContentDesc const& dataToUpdate) = 0;
+    virtual void setSimulationDataOwned(ContentDesc dataToUpdate);
+    virtual void setContentSource(ContentSource const& source);
+    virtual bool supportsStreamedContent() const
+    {
+        return false;
+    }
     virtual void clear() = 0;
 
     //*******************************

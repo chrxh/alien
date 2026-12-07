@@ -24,6 +24,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 namespace
@@ -247,6 +250,29 @@ namespace
         return result + "'";
     }
 
+    std::string findFfmpeg()
+    {
+        if (auto configured = std::getenv("ALIEN_FFMPEG"); configured != nullptr && *configured != '\0')
+        {
+            return configured;
+        }
+#ifdef __APPLE__
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        std::string executable(size, '\0');
+        if (_NSGetExecutablePath(executable.data(), &size) == 0)
+        {
+            std::error_code error;
+            auto path = std::filesystem::weakly_canonical(executable.c_str(), error).parent_path() / "ffmpeg";
+            if (!error && std::filesystem::is_regular_file(path, error))
+            {
+                return path.string();
+            }
+        }
+#endif
+        return "ffmpeg";
+    }
+
     class FfmpegEncoder : public Encoder
     {
     public:
@@ -255,8 +281,9 @@ namespace
             // A terminated ffmpeg should lead to a write error instead of ending the program
             std::signal(SIGPIPE, SIG_IGN);
 
-            if (std::system("ffmpeg -version > /dev/null 2>&1") != 0) {
-                throw AlienException("Recording videos requires ffmpeg, which could not be found.");
+            auto ffmpeg = quoteForShell(findFfmpeg());
+            if (std::system((ffmpeg + " -version > /dev/null 2>&1").c_str()) != 0) {
+                throw AlienException("Recording requires a working ffmpeg. Set ALIEN_FFMPEG to its executable path or install ffmpeg next to ALIEN.");
             }
 
             // ffmpeg would only report a file that cannot be created when the recording ends
@@ -267,11 +294,17 @@ namespace
                     std::format("{} could not be created ({}). Please choose another folder or file name.", filename.string(), std::strerror(errno)));
             }
 
+            std::string encoderOptions;
+#ifdef __APPLE__
+            encoderOptions = "-filter_threads 1 -threads:v 2";
+#endif
             auto command = std::format(
-                "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -video_size {}x{} -framerate {} -i - -pix_fmt yuv420p -b:v {} {}",
+                "{} -loglevel error -y -f rawvideo -pix_fmt rgb24 -video_size {}x{} -framerate {} -i - -an {} -pix_fmt yuv420p -b:v {} {}",
+                ffmpeg,
                 resolution.x,
                 resolution.y,
                 fps,
+                encoderOptions,
                 bitRate,
                 quoteForShell(filename.string()));
             _pipe = popen(command.c_str(), "w");

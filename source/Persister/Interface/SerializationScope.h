@@ -24,6 +24,8 @@
 
 #include <Data/NeuralNetWeight.h>
 
+#include "SerializationBuffer.h"
+#include "SerializationInputBuffer.h"
 #include "SerializedTypeIds.h"
 
 #define SPLIT_SERIALIZATION(Classname) \
@@ -44,21 +46,38 @@ enum class SerializationTask
     Save
 };
 
-// Deferred read operations are executed in a destructor, which must not throw: failures are collected here instead
-inline thread_local bool deserializationFailed = false;
+// Deferred operations run in a destructor, which must not throw: failures are collected here instead
+inline thread_local bool serializationFailed = false;
+
+class SerializationContext
+{
+public:
+    SerializationContext() { serializationFailed = false; }
+
+    SerializationContext(SerializationContext const&) = delete;
+    SerializationContext& operator=(SerializationContext const&) = delete;
+
+    void throwOnFailure() const
+    {
+        if (serializationFailed)
+        {
+            throw std::runtime_error("The file could not be written.");
+        }
+    }
+};
 
 // Provides the context for one deserialization
 class DeserializationContext
 {
 public:
-    DeserializationContext() { deserializationFailed = false; }
+    DeserializationContext() { serializationFailed = false; }
 
     DeserializationContext(DeserializationContext const&) = delete;
     DeserializationContext& operator=(DeserializationContext const&) = delete;
 
     void throwOnFailure() const
     {
-        if (deserializationFailed) {
+        if (serializationFailed) {
             throw std::runtime_error("The file could not be read.");
         }
     }
@@ -197,7 +216,7 @@ namespace cereal
 
         ~SerializationScope()
         {
-            if (_task == SerializationTask::Load && deserializationFailed) {
+            if (_task == SerializationTask::Load && serializationFailed) {
 
                 // Reading further would only operate on garbage
                 return;
@@ -206,8 +225,8 @@ namespace cereal
                 processDeferredDescOps();
             } catch (...) {
 
-                // A destructor must not throw: the failure is reported by the enclosing DeserializationContext
-                deserializationFailed = true;
+                // The enclosing serialization or deserialization context reports the failure
+                serializationFailed = true;
             }
         }
 
@@ -238,20 +257,22 @@ namespace cereal
         {
             if (_task == SerializationTask::Save) {
                 // Defer the save operation
-                addDeferredDescOp(key.id, [this, &value]() {
-                    // Serialize to buffer
-                    std::ostringstream ss(std::ios::binary);
+                addDeferredDescOp(
+                    key.id,
+                    [this, &value]()
                     {
-                        cereal::PortableBinaryOutputArchive bufferAr(ss);
-                        bufferAr(value);
-                    }
-                    auto serializedData = std::move(ss).str();
-                    uint64_t dataSize = serializedData.size();
+                        SerializationBuffer buffer;
+                        std::ostream stream(&buffer);
+                        {
+                            cereal::PortableBinaryOutputArchive bufferAr(stream);
+                            bufferAr(value);
+                        }
+                        uint64_t dataSize = buffer.getSize();
 
-                    // Write size-prefixed data
-                    _ar(dataSize);
-                    _ar(cereal::binary_data(serializedData.data(), dataSize));
-                });
+                        // Write size-prefixed data
+                        _ar(dataSize);
+                        buffer.forEachChunk([&](std::span<char> data) { _ar(cereal::binary_data(data.data(), data.size())); });
+                    });
             } else {
                 // Defer the load operation
                 addDeferredDescOp(key.id, [this, &value]() {
@@ -259,14 +280,13 @@ namespace cereal
                     uint64_t dataSize = 0;
                     _ar(dataSize);
 
-                    // Read serialized data into buffer
-                    std::string serializedData(dataSize, '\0');
-                    _ar(cereal::binary_data(serializedData.data(), dataSize));
-
-                    // Deserialize from buffer
-                    std::istringstream ss(std::move(serializedData), std::ios::binary);
-                    cereal::PortableBinaryInputArchive bufferAr(ss);
-                    bufferAr(value);
+                    SerializationInputBuffer buffer(_ar, dataSize);
+                    std::istream stream(&buffer);
+                    {
+                        cereal::PortableBinaryInputArchive bufferAr(stream);
+                        bufferAr(value);
+                    }
+                    buffer.discardRemaining();
                 });
             }
         }
@@ -355,8 +375,8 @@ namespace cereal
                         // Skip this ContentDesc - read size and skip data
                         uint64_t dataSize = 0;
                         _ar(dataSize);
-                        std::vector<uint8_t> buffer(dataSize);
-                        _ar(cereal::binary_data(buffer.data(), dataSize));
+                        SerializationInputBuffer buffer(_ar, dataSize);
+                        buffer.discardRemaining();
                     }
                 }
             }

@@ -20,6 +20,7 @@
 #include <boost/json.hpp>
 
 #include <Base/MathTypes.h>
+#include <Base/Views.h>
 
 #include <Data/NeuralNetWeight.h>
 
@@ -67,9 +68,10 @@ namespace cereal
         } else if constexpr (std::same_as<T, float>) {
             char buffer[32];
             auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
-            double result = 0;
-            std::from_chars(buffer, end, result);
-            return result;
+            return value == 0 || !std::isfinite(value)
+                ? static_cast<double>(value)
+                : boost::json::parse({buffer, static_cast<std::size_t>(end - buffer)}, {}, {.numbers = boost::json::number_precision::precise})
+                      .to_number<double>();
         } else if constexpr (std::is_floating_point_v<T>) {
             return static_cast<double>(value);
         } else if constexpr (std::same_as<T, std::string>) {
@@ -172,7 +174,7 @@ namespace cereal
                 throw createJsonError(path, "must be an array");
             }
             value.clear();
-            for (auto const& [index, jsonElement] : std::views::enumerate(json.as_array())) {
+            for (auto const& [index, jsonElement] : Views::enumerate(json.as_array())) {
                 typename T::value_type element{};
                 fromJsonValue(jsonElement, element, std::format("{}[{}]", path, index));
                 value.push_back(std::move(element));
@@ -343,7 +345,7 @@ namespace cereal
             if (settings.describeFormat && value.empty()) {
                 result.emplace_back(saveDescToJson(typename T::value_type(), settings, path + "[0]"));
             }
-            for (auto const& [index, element] : std::views::enumerate(value)) {
+            for (auto const& [index, element] : Views::enumerate(value)) {
                 result.emplace_back(saveDescToJson(element, settings, std::format("{}[{}]", path, index)));
             }
             return result;
@@ -389,7 +391,7 @@ namespace cereal
                 throw createJsonError(path, "must be an array");
             }
             T result;
-            for (auto const& [index, jsonElement] : std::views::enumerate(json.as_array())) {
+            for (auto const& [index, jsonElement] : Views::enumerate(json.as_array())) {
                 auto element = patch && std::cmp_less(index, value.size()) ? value.at(index) : typename T::value_type();
                 loadDescFromJson(jsonElement, element, std::format("{}[{}]", path, index), patch);
                 result.push_back(std::move(element));

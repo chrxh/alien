@@ -1,5 +1,7 @@
 #pragma once
 
+#include <compare>
+
 #include "Definitions.h"
 
 struct NeuralNetWeight
@@ -36,6 +38,7 @@ struct NeuralNetWeight
     HOST_DEVICE float getValue() const { return static_cast<float>(rawValue) / NeuralNetWeightScale; }
 
     bool operator==(NeuralNetWeight const&) const = default;
+    auto operator<=>(NeuralNetWeight const&) const = default;
 
     int8_t rawValue;
 

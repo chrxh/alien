@@ -180,7 +180,7 @@ void DescEditService::scaleContent(ContentDesc& description, IntVector2D const& 
     }
     mapPositionsIntoWorld(result, worldSize);
 
-    description = result;
+    description = std::move(result);
 }
 
 namespace

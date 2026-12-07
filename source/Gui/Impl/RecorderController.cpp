@@ -86,6 +86,7 @@ namespace
         std::vector<CameraWaypoint> waypoints;
         float smoothing = RecorderController::DefaultSmoothing;
         int fps = RecorderController::DefaultFps;
+        int resolutionPreset = RecorderController::DefaultResolutionPreset;
         int bitRate = RecorderController::DefaultBitRate;
         int timestepsPerSecond = RecorderController::DefaultTimestepsPerSecond;
         bool timeLapseAndZoomShown = RecorderController::DefaultTimeLapseAndZoomShown;
@@ -108,6 +109,7 @@ namespace
         CameraFlight defaultFlight;
         JsonParser::encodeDecode(tree, flight.smoothing, defaultFlight.smoothing, "smoothing", task);
         JsonParser::encodeDecode(tree, flight.fps, defaultFlight.fps, "frames per second", task);
+        JsonParser::encodeDecode(tree, flight.resolutionPreset, defaultFlight.resolutionPreset, "resolution preset", task);
         JsonParser::encodeDecode(tree, flight.bitRate, defaultFlight.bitRate, "bit rate", task);
         JsonParser::encodeDecode(tree, flight.timestepsPerSecond, defaultFlight.timestepsPerSecond, "time steps per second at 1x", task);
         JsonParser::encodeDecode(tree, flight.timeLapseAndZoomShown, defaultFlight.timeLapseAndZoomShown, "show time-lapse and zoom", task);
@@ -172,6 +174,16 @@ void RecorderController::setFps(int value)
     _fps = std::clamp(value, 1, 240);
 }
 
+int RecorderController::getResolutionPreset() const
+{
+    return _resolutionPreset;
+}
+
+void RecorderController::setResolutionPreset(int value)
+{
+    _resolutionPreset = std::clamp(value, 0, 2);
+}
+
 int RecorderController::getBitRate() const
 {
     return _bitRate;
@@ -218,6 +230,7 @@ bool RecorderController::saveFlight(std::filesystem::path const& filename) const
         .waypoints = _waypoints,
         .smoothing = _smoothing,
         .fps = _fps,
+        .resolutionPreset = _resolutionPreset,
         .bitRate = _bitRate,
         .timestepsPerSecond = _timestepsPerSecond,
         .timeLapseAndZoomShown = _timeLapseAndZoomShown,
@@ -257,6 +270,7 @@ bool RecorderController::loadFlight(std::filesystem::path const& filename)
     setWaypoints(flight.waypoints);
     setSmoothing(flight.smoothing);
     setFps(flight.fps);
+    setResolutionPreset(flight.resolutionPreset);
     setBitRate(flight.bitRate);
     setTimestepsPerSecond(flight.timestepsPerSecond);
     setTimeLapseAndZoomShown(flight.timeLapseAndZoomShown);
@@ -321,7 +335,16 @@ void RecorderController::startRecording(std::filesystem::path const& filename)
 
     // H.264 requires an even width and height
     auto viewSize = Viewport::get().getViewSize();
-    IntVector2D resolution{viewSize.x / 2 * 2, viewSize.y / 2 * 2};
+    auto scale = ImGui::GetIO().DisplayFramebufferScale;
+    IntVector2D resolution{toInt(toFloat(viewSize.x) * scale.x) / 2 * 2, toInt(toFloat(viewSize.y) * scale.y) / 2 * 2};
+    if (_resolutionPreset == 1)
+    {
+        resolution = {1920, 1080};
+    }
+    else if (_resolutionPreset == 2)
+    {
+        resolution = {3840, 2160};
+    }
     auto videoWriter = std::make_shared<_VideoWriter>(filename, resolution, _fps, _bitRate * 1000000);
 
     auto simulationFacade = _SimulationFacade::get();
@@ -330,6 +353,7 @@ void RecorderController::startRecording(std::filesystem::path const& filename)
         .videoWriter = videoWriter,
         .filename = filename,
         .resolution = resolution,
+        .viewSize = viewSize,
         .syncSimulationWithRendering = simulationFacade->isSyncSimulationWithRendering(),
         .syncSimulationWithRenderingRatio = simulationFacade->getSyncSimulationWithRenderingRatio(),
         .simulationStarted = _simulationStartedWithFlight && !simulationFacade->isSimulationRunning(),
@@ -368,7 +392,11 @@ std::optional<RecorderController::RecordingProgress> RecorderController::getReco
     if (!_recording) {
         return std::nullopt;
     }
-    return RecordingProgress{.frame = _recording->frame, .numFrames = _recording->schedule.getNumFrames(), .resolution = _recording->resolution};
+    return RecordingProgress{
+        .frame = _recording->frame,
+        .numFrames = _recording->schedule.getNumFrames(),
+        .resolution = _recording->resolution,
+        .viewSize = _recording->viewSize};
 }
 
 void RecorderController::processCamera()
@@ -393,6 +421,7 @@ void RecorderController::init()
     auto& settings = GlobalSettings::get();
     setSmoothing(settings.getValue("controllers.recorder.smoothing", _smoothing));
     setFps(settings.getValue("controllers.recorder.fps", _fps));
+    setResolutionPreset(settings.getValue("controllers.recorder.resolution preset", _resolutionPreset));
     setBitRate(settings.getValue("controllers.recorder.bit rate", _bitRate));
     setTimestepsPerSecond(settings.getValue("controllers.recorder.time steps per second", _timestepsPerSecond));
     setTimeLapseAndZoomShown(settings.getValue("controllers.recorder.show time-lapse and zoom", _timeLapseAndZoomShown));
@@ -425,6 +454,7 @@ void RecorderController::shutdown()
     auto& settings = GlobalSettings::get();
     settings.setValue("controllers.recorder.smoothing", _smoothing);
     settings.setValue("controllers.recorder.fps", _fps);
+    settings.setValue("controllers.recorder.resolution preset", _resolutionPreset);
     settings.setValue("controllers.recorder.bit rate", _bitRate);
     settings.setValue("controllers.recorder.time steps per second", _timestepsPerSecond);
     settings.setValue("controllers.recorder.show time-lapse and zoom", _timeLapseAndZoomShown);
@@ -477,7 +507,19 @@ void RecorderController::processRecording()
     }
 
     if (recording.captureRequested) {
-        if (auto picture = _RenderingFacade::get()->fetchCapturedSimulationFrame()) {
+        std::optional<PictureData> picture;
+        try
+        {
+            picture = _RenderingFacade::get()->fetchCapturedSimulationFrame();
+        }
+        catch (std::exception const& exception)
+        {
+            auto message = std::string(exception.what());
+            finishRecording(false);
+            GenericMessageDialog::get().information("Record video", message);
+            return;
+        }
+        if (picture) {
             recording.captureRequested = false;
             auto frame = fitToResolution(std::move(*picture), recording.resolution);
             if (_timeLapseAndZoomShown) {

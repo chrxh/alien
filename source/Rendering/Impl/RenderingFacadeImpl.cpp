@@ -181,10 +181,13 @@ PictureData _RenderingFacadeImpl::renderDrawList(ImDrawList* drawList, IntVector
         .pixels = std::vector<uint8_t>(static_cast<size_t>(renderResolution.x) * renderResolution.y * PictureData::NumChannels)};
     auto isBgra = format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB;
     auto pixels = std::span(static_cast<uint8_t const*>(readbackBuffer.mapped), static_cast<size_t>(renderResolution.x) * renderResolution.y * 4);
-    for (auto const& [source, destination] : std::views::zip(pixels | std::views::chunk(4), result.pixels | std::views::chunk(PictureData::NumChannels))) {
-        destination[0] = isBgra ? source[2] : source[0];
-        destination[1] = source[1];
-        destination[2] = isBgra ? source[0] : source[2];
+    for (size_t i = 0; i < result.pixels.size() / PictureData::NumChannels; ++i)
+    {
+        auto source = pixels.subspan(i * 4, 4);
+        auto offset = i * PictureData::NumChannels;
+        result.pixels.at(offset) = isBgra ? source[2] : source[0];
+        result.pixels.at(offset + 1) = source[1];
+        result.pixels.at(offset + 2) = isBgra ? source[0] : source[2];
     }
     return result;
 }

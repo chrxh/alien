@@ -1,5 +1,7 @@
 #include "BrowserWindow.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <ranges>
 
@@ -602,7 +604,7 @@ void BrowserWindow::processEmojiWindow()
         if (_showAllEmojis) {
             if (ImGui::BeginChild("##reactionchild", ImVec2(scale(EmojiPopupWidth), scale(EmojiPopupHeight)), false)) {
                 for (auto const& emojiTypes : EmojiTypesByPopupBlock) {
-                    for (auto const& [index, emojiType] : emojiTypes | std::views::enumerate) {
+                    for (auto const& [index, emojiType] : emojiTypes | Views::enumerate) {
                         if (index % NumEmojisPerRow != 0) {
                             ImGui::SameLine();
                         }
@@ -614,7 +616,7 @@ void BrowserWindow::processEmojiWindow()
             ImGui::EndChild();
         } else {
             if (ImGui::BeginChild("##reactionchild", ImVec2(scale(EmojiPopupWidth), scale(EmojiPopupSingleRowHeight)), false)) {
-                for (auto const& [index, emojiType] : EmojiTypesByPopupBlock.front() | std::views::take(NumEmojisPerRow) | std::views::enumerate) {
+                for (auto const& [index, emojiType] : EmojiTypesByPopupBlock.front() | std::views::take(NumEmojisPerRow) | Views::enumerate) {
                     if (index != 0) {
                         ImGui::SameLine();
                     }

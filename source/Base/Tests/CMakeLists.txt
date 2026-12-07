@@ -4,6 +4,7 @@ PUBLIC
     DocumentationReaderTests.cpp
     MarkdownParserTests.cpp
     StringHelperTests.cpp
+    ViewsTests.cpp
     Testsuite.cpp)
 
 target_link_libraries(BaseTests Base)

@@ -16,6 +16,7 @@ add_library(Base
     ExitScopeGuard.h
     FileLogger.cpp
     FileLogger.h
+    FrameProfileScope.h
     GlobalSettings.cpp
     GlobalSettings.h
     Hashes.h
@@ -52,6 +53,7 @@ add_library(Base
     UnlockGuard.h
     VersionParserService.cpp
     VersionParserService.h
+    Views.h
     WebLinkHelper.cpp
     WebLinkHelper.h)
 

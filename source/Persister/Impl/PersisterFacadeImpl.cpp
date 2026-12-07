@@ -24,7 +24,10 @@ void _PersisterFacadeImpl::setup()
 
 void _PersisterFacadeImpl::shutdown()
 {
-    _worker->shutdown();
+    if (_worker)
+    {
+        _worker->shutdown();
+    }
     for (int i = 0; i < MaxWorkerThreads; ++i) {
         if (_thread[i]) {
             _thread[i]->join();

@@ -1,5 +1,7 @@
 #include "StatisticsWindow.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -447,7 +449,7 @@ void StatisticsWindow::updateTableData()
     sortLineages();
 
     for (auto const& lineage : _lineages) {
-        for (auto&& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
+        for (auto&& [color, numLineages] : _numLineagesByColor | Views::enumerate) {
             if ((lineage.colorBitset & (1 << color)) != 0) {
                 ++numLineages;
             }
@@ -817,7 +819,7 @@ void StatisticsWindow::processFilterBar()
     std::vector<int> listedColors;
     auto listedColorBitset = 0;
     auto widthWithCounts = 0.0f;
-    for (auto const& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
+    for (auto const& [color, numLineages] : _numLineagesByColor | Views::enumerate) {
         auto isSelected = (_colorFilter & (1 << color)) != 0;
         if (numLineages > 0 || (isSelected && !selectsEveryColor)) {
             listedColors.emplace_back(toInt(color));

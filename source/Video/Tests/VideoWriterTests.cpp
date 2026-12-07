@@ -17,7 +17,17 @@ protected:
 #ifdef _WIN32
         return true;
 #else
-        return std::system("ffmpeg -version > /dev/null 2>&1") == 0;
+        auto filename = createFilename("alien-video-writer-availability.mp4");
+        try
+        {
+            _VideoWriter writer(filename, {2, 2}, 1, 1000000);
+            writer.cancel();
+            return true;
+        }
+        catch (AlienException const&)
+        {
+            return false;
+        }
 #endif
     }
 
@@ -104,3 +114,66 @@ TEST_F(VideoWriterTests, cancel_removesFile)
 
     EXPECT_FALSE(std::filesystem::exists(filename));
 }
+
+#ifndef _WIN32
+TEST_F(VideoWriterTests, configuredEncoderWithSpacesAndQuotes_writesVideo)
+{
+    auto executable = std::getenv("ALIEN_FFMPEG");
+    if (executable == nullptr || !std::filesystem::is_regular_file(executable))
+    {
+        GTEST_SKIP() << "Set ALIEN_FFMPEG to test the configured encoder path";
+    }
+    std::string original = executable;
+    auto alias = createFilename("alien encoder's test executable");
+    std::filesystem::create_symlink(original, alias);
+    setenv("ALIEN_FFMPEG", alias.c_str(), 1);
+    auto filename = createFilename("alien video's test.mp4");
+    try
+    {
+        _VideoWriter writer(filename, {64, 48}, 60, 1000000);
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            writer.addFrame(createImage({64, 48}, frame));
+        }
+        writer.finish();
+        EXPECT_GT(std::filesystem::file_size(filename), 0u);
+    }
+    catch (...)
+    {
+        setenv("ALIEN_FFMPEG", original.c_str(), 1);
+        std::filesystem::remove(alias);
+        std::filesystem::remove(filename);
+        throw;
+    }
+    setenv("ALIEN_FFMPEG", original.c_str(), 1);
+    std::filesystem::remove(alias);
+    std::filesystem::remove(filename);
+}
+
+TEST_F(VideoWriterTests, invalidConfiguredEncoder_doesNotOverwriteDestination)
+{
+    auto configured = std::getenv("ALIEN_FFMPEG");
+    std::optional<std::string> original = configured == nullptr ? std::nullopt : std::make_optional(std::string(configured));
+    auto filename = createFilename("alien-video-writer-existing.mp4");
+    {
+        std::ofstream stream(filename);
+        stream << "keep existing video";
+    }
+    setenv("ALIEN_FFMPEG", "/nonexistent/alien-ffmpeg", 1);
+    EXPECT_THROW(_VideoWriter(filename, {64, 48}, 60, 1000000), AlienException);
+    if (original)
+    {
+        setenv("ALIEN_FFMPEG", original->c_str(), 1);
+    }
+    else
+    {
+        unsetenv("ALIEN_FFMPEG");
+    }
+    std::ifstream stream(filename);
+    std::string contents;
+    std::getline(stream, contents);
+    EXPECT_EQ(contents, "keep existing video");
+    stream.close();
+    std::filesystem::remove(filename);
+}
+#endif

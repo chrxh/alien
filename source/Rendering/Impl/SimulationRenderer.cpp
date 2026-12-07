@@ -1,7 +1,10 @@
 #include "SimulationRenderer.h"
 
+#include <Base/Views.h>
+
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <ranges>
 #include <format>
@@ -50,28 +53,37 @@ namespace
 void SimulationRenderer::setup(ImFont* labelFont)
 {
     _geometryBuffers = _VulkanGeometryBuffers::create();
+    _geometrySessionId = -1;
     createRasterGraph(labelFont);
-    if (VulkanContext::get().isRayTracingSupported()) {
+    auto computeRayTracing = std::getenv("ALIEN_COMPUTE_RAY_TRACING");
+    if (VulkanContext::get().isRayTracingSupported() || (computeRayTracing != nullptr && std::string_view(computeRayTracing) == "1")) {
         createRayTracingGraph(labelFont);
+        if (!VulkanContext::get().isRayTracingSupported())
+        {
+            log(Priority::Important, "experimental compute ray queries enabled for tissue, fluid illumination and source shadows");
+        }
     }
 }
 
 void SimulationRenderer::shutdown()
 {
+    _geometryTransfer.finish();
     _rayTracingResources.reset();
     _rayTracingGraph.reset();
     _rasterGraph.reset();
     _geometryBuffers.reset();
+    _synchronousGeometry.reset();
 }
 
 void SimulationRenderer::draw(RenderView const& view)
 {
     VulkanFrameRenderer::get().drawScene(
-        [this, view] { updateGeometry(view); },
+        [this, view] { updateGeometry(view, true); },
         [this, view](VkCommandBuffer commandBuffer) -> VulkanImage& {
             auto parameters = _SimulationFacade::get()->getSimulationParameters();
             return selectGraph(view, parameters, false)->execute(commandBuffer, view, parameters);
-        });
+        },
+        [this] { return isQualityComplete(); });
 }
 
 PictureData SimulationRenderer::renderPicture(RenderView const& view)
@@ -154,8 +166,12 @@ PictureData SimulationRenderer::renderPictureInternal(RenderView const& view)
 
     PictureData result{.resolution = resolution, .pixels = std::vector<uint8_t>(static_cast<size_t>(resolution.x) * resolution.y * PictureData::NumChannels)};
     auto rgbaPixels = std::span(static_cast<uint8_t const*>(readbackBuffer.mapped), static_cast<size_t>(resolution.x) * resolution.y * 4);
-    for (auto const& [rgba, rgb] : std::views::zip(rgbaPixels | std::views::chunk(4), result.pixels | std::views::chunk(PictureData::NumChannels))) {
-        std::ranges::copy(rgba | std::views::take(PictureData::NumChannels), rgb.begin());
+    for (size_t i = 0; i < result.pixels.size() / PictureData::NumChannels; ++i)
+    {
+        for (size_t channel = 0; channel < PictureData::NumChannels; ++channel)
+        {
+            result.pixels.at(i * PictureData::NumChannels + channel) = rgbaPixels[i * 4 + channel];
+        }
     }
 
     // The render graph provides the rows bottom-up as OpenGL did
@@ -168,13 +184,56 @@ PictureData SimulationRenderer::renderPictureInternal(RenderView const& view)
     return result;
 }
 
-void SimulationRenderer::updateGeometry(RenderView const& view)
+void SimulationRenderer::updateGeometry(RenderView const& view, [[maybe_unused]] bool allowAsynchronous)
 {
     auto simulationFacade = _SimulationFacade::get();
     auto parameters = simulationFacade->getSimulationParameters();
     _rayTracingLayout = isRayTracingActive(parameters) ? RayTracingLayout::calc(view, parameters, simulationFacade->getWorldSize()) : RayTracingLayout();
-    simulationFacade->tryCopyBuffersFromCudaToRenderer(
-        _geometryBuffers, {.visibleWorldRect = view.visibleWorldRect, .shadowGrid = _rayTracingLayout.shadowGrid});
+    GeometryRequest request{.visibleWorldRect = view.visibleWorldRect, .shadowGrid = _rayTracingLayout.shadowGrid};
+#if defined(__APPLE__)
+    auto sessionId = simulationFacade->getSessionId();
+    if (_geometrySessionId != sessionId)
+    {
+        _geometryBuffers->updateNumObjects({});
+        _synchronousGeometry.reset();
+        _geometrySessionId = sessionId;
+    }
+    auto asynchronous = simulationFacade->isSimulationRunning() && !simulationFacade->isSyncSimulationWithRendering();
+    if (allowAsynchronous && (asynchronous || _geometryTransfer.isPending()))
+    {
+        _synchronousGeometry.reset();
+        if (auto result = _geometryTransfer.poll(); result && result->sessionId == sessionId)
+        {
+            if (result->exception)
+            {
+                std::rethrow_exception(result->exception);
+            }
+            auto const& buffers = result->buffers;
+            _geometryBuffers->copyFrom(*buffers);
+        }
+        if (asynchronous)
+        {
+            _geometryTransfer.start(
+                sessionId,
+                request,
+                [simulationFacade](GeometryBuffers const& buffers, GeometryRequest const& request)
+                { simulationFacade->tryCopyBuffersFromCudaToRenderer(buffers, request); });
+        }
+        return;
+    }
+    _geometryTransfer.finish();
+    if (VulkanContext::get().getHostImportAlignment() != 0)
+    {
+        if (!_synchronousGeometry)
+        {
+            _synchronousGeometry = _HostGeometryViewBuffers::create();
+        }
+        simulationFacade->tryCopyBuffersFromCudaToRenderer(_synchronousGeometry, request);
+        _geometryBuffers->copyFrom(*_synchronousGeometry);
+        return;
+    }
+#endif
+    simulationFacade->tryCopyBuffersFromCudaToRenderer(_geometryBuffers, request);
 }
 
 bool SimulationRenderer::isRayTracingActive(SimulationParameters const& parameters) const
@@ -184,6 +243,7 @@ bool SimulationRenderer::isRayTracingActive(SimulationParameters const& paramete
 
 RenderGraph const& SimulationRenderer::selectGraph(RenderView const& view, SimulationParameters const& parameters, bool forPicture)
 {
+    _qualityFallback = false;
     if (!isRayTracingActive(parameters)) {
         return _rasterGraph;
     }
@@ -194,6 +254,7 @@ RenderGraph const& SimulationRenderer::selectGraph(RenderView const& view, Simul
     };
     if (!forPicture && _failedRayTracingDemand && _failedRayTracingDemand->viewSize == demand.viewSize
         && demand.numSceneObjects * 3 >= _failedRayTracingDemand->numSceneObjects * 2) {
+        _qualityFallback = true;
         return _rasterGraph;
     }
     try {
@@ -203,6 +264,7 @@ RenderGraph const& SimulationRenderer::selectGraph(RenderView const& view, Simul
         }
         return _rayTracingGraph;
     } catch (std::exception const& exception) {
+        _qualityFallback = true;
         log(Priority::Important, std::string("ray tracing is not possible, the simulation is rasterized instead: ") + exception.what());
         if (!forPicture) {
             _failedRayTracingDemand = demand;
@@ -516,7 +578,7 @@ namespace
         RenderBlock particleBlock;
         RenderBlock downscaleBlock;
         RenderBlock upscaleBlock;
-        for (auto const& [index, selection] : std::views::enumerate(selections)) {
+        for (auto const& [index, selection] : Views::enumerate(selections)) {
             auto layer = toInt(index);
             particleBlock.emplace_back(RenderSequence().steps({createFluidParticleStep(selection, true), createModuloCopyStep()}));
             downscaleBlock.emplace_back(RenderSequence().repetitions(1).steps(readOutput(
