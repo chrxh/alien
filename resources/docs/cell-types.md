@@ -1,6 +1,8 @@
 # Cell types
 
-This chapter describes every cell type in detail: what it does, which signal channels it reads and writes, its properties and the simulation parameters that affect it. It also covers the constructor, which is not a cell type of its own but can be added to almost any cell.
+Every cell of a creature has exactly one cell type, which can give it a special ability: a sensor scans the surroundings, a muscle moves the creature and a digestor converts raw energy into usable energy. This chapter describes every cell type in detail: what it does, which signal channels it reads and writes, its properties and the simulation parameters that affect it. It also covers the constructor, which is not a cell type of its own but can be added to almost any cell.
+
+For a short overview, see [The cell types at a glance](how-life-works.md#the-cell-types-at-a-glance). To find out the type of a cell in a running world, zoom in far and press **Alt+O**, as described in [What you see](watch-a-world.md#what-you-see). The pictures in this chapter give each cell type a color of its own. In a running world, cells show their customization color by default, so the color of a cell does not tell its type.
 
 ## How cell types work
 
@@ -10,7 +12,7 @@ Some general rules apply to all cell types:
 
 - Cells under construction stay inactive until the last cell of their gene is built, see [How construction works](#how-construction-works). Dying cells stay active until they disintegrate.
 - Many cell types act only when they are **triggered**. A cell is triggered when the absolute value of channel #0 is at least **0.1**. Some cell types additionally distinguish between positive and negative values.
-- Cell types that need a direction, such as sensors, muscles and communicators, use the **front direction** of the creature. It is defined in the genome and passed from the head cell to all other cells. Such cells only work once the front direction has reached them. The head cell sends it out every 100 time steps, so newly built cells can stay idle for up to about 100 time steps.
+- Cell types that need a direction, such as sensors, muscles and communicators, use the **front direction** of the creature. It is defined in the genome and passed from the head cell to all other cells. Such cells only work once the front direction has reached them. The head cell sends it out every 100 time steps, so newly built cells can stay idle for up to about 100 time steps. See [Head cell and front direction](genomes.md#head-cell-and-front-direction).
 - Channel values range from -2 to 2. Directions are encoded as a value between -1 and 1, which corresponds to an angle between -180 and 180 degrees relative to the front direction.
 - Energy that a cell type spends, for example for an attack, is not lost. It is emitted as energy particles next to the cell or at a radiation source. With a **Backflow** above 0, part of it can flow back into the external energy pool instead. See [Energy](energy.md#where-released-energy-goes).
 
@@ -31,6 +33,10 @@ Some general rules apply to all cell types:
 | [Communicator](#communicator) | #0 (sender) | all channels | all channels (receiver) |
 | [Void](#void) | after construction | | |
 | [Constructor](#constructor) | interval or #0 | #0 | #4 |
+
+The properties of a cell type are set for each node in the genome editor. The inspection window of a cell (**Alt+N** in edit mode) shows them for this single cell, and changes to them affect only this cell. Properties that the tables mark as inspection only appear only in the inspection window.
+
+Most sections also name the simulation parameters that act on all cells of the type. They are set in the **Simulation parameters** window (**Alt+4**). [Play with parameters](play-with-parameters.md) shows how to change them in a running world.
 
 ## Base
 
@@ -321,14 +327,14 @@ A digestor converts raw energy into usable energy. It is the stomach of a creatu
 
 Cells gain raw energy by absorbing energy particles and through attacks. Raw energy flows from any cell into directly connected digestors, and digestors pass it on to other connected digestors. In every cycle, each digestor converts part of its raw energy into usable energy, which then spreads through the creature by energy sharing between connected cells.
 
-The two properties of a digestor are complementary: a high **Energy conductivity** means that the digestor passes on more raw energy to other digestors and converts less of it itself. A high **Energy conversion** means the opposite.
+The two properties of a digestor are one setting shown on two sliders. **Energy conversion** is always 1 minus **Energy conductivity**, so moving one slider also moves the other. A high conductivity means that the digestor passes on more raw energy to other digestors and converts less of it itself. A high conversion means the opposite.
 
 ### Properties
 
 | Property | Meaning |
 | --- | --- |
 | Energy conductivity | How much raw energy the cell takes in and passes on. Scaled by the **Max raw energy conductivity** parameter. |
-| Energy conversion | How much raw energy the cell converts per time step. Scaled by the **Max raw energy conversion** parameter. |
+| Energy conversion | How much raw energy the cell converts per time step. Scaled by the **Max raw energy conversion** parameter. Always 1 minus **Energy conductivity**. |
 
 **Parameters:** the *Cell type: Digestor* group with **Max raw energy conductivity** and **Max raw energy conversion**.
 
@@ -373,8 +379,8 @@ A communicator exchanges signals between different creatures. It allows swarms, 
 | --- | --- |
 | #0 (input, sender) | Triggers a transmission if the absolute value is at least 0.1. |
 | all (sender) | All eight channels of the sender are transmitted. |
-| #1 | The direction of the information source. It is converted into the frame of reference of the receiver. |
-| #3 | The distance of the information source, encoded like a sensor distance. The receiver gets the direction from its own position to the source, and its distance is the distance of the sender plus the distance between sender and receiver. It is thus the length of the path the information has traveled and never smaller than the true distance. A value of 0 or less means infinitely far, then the receiver gets the same absolute direction. |
+| #1 (sender and receiver) | The direction of the information source. It is converted into the frame of reference of the receiver. |
+| #3 (sender and receiver) | The distance of the information source, encoded like a sensor distance. The receiver gets the direction from its own position to the source, and its distance is the distance of the sender plus the distance between sender and receiver. It is thus the length of the path the information has traveled and never smaller than the true distance. A value of 0 or less means infinitely far, then the receiver gets the same absolute direction. |
 | all (output, receiver) | The receiver takes over the channels of the sender, but only if the information source is at least as close as the one already described by its own channel #3, for example by its neural network or by an earlier sender in the same cycle. The closest source thus wins. Its neighbors read the channels in the next cycle. |
 
 Communication only takes place between different creatures, and both sides need a valid front direction.
@@ -398,7 +404,7 @@ Void cells are useful for shapes that cannot be built directly. The shape genera
 
 ## Constructor
 
-A constructor builds new cells from a gene of the genome. It is not a cell type but an addition that any cell except void cells can carry. In the genome editor it is enabled by choosing a gene for **Construction**. Creatures grow and reproduce with constructors.
+A constructor builds new cells from a gene of the genome. It is not a cell type but an addition that any cell except void cells can carry. In the genome editor it is enabled by choosing a gene for **Construction**. Creatures grow and reproduce with constructors. A constructor that builds the root gene makes the creature reproduce, see [Reproduction and evolution](how-life-works.md#reproduction-and-evolution).
 
 ![A constructor builds the cells of a gene one after another. The first node ends up farthest away.](images/cell-constructor.png)
 

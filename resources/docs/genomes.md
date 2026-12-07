@@ -1,6 +1,8 @@
 # Genomes and construction
 
-The genome is the blueprint of a creature. This chapter explains its structure, all of its settings and how constructors turn it into cells. It also describes the genome editor in detail. For a hands-on introduction, start with [Your first creature](first-creature.md).
+The genome is the blueprint of a creature. This chapter is a reference. It explains the structure of a genome, all of its settings and how constructors turn it into cells. It also describes the genome editor in detail.
+
+For a hands-on introduction, start with [Change a creature](change-a-creature.md). It shows how to open the genome of a creature in a running world, change it and put the result into the world. To build a creature from scratch in an empty world, follow [Your first creature](first-creature.md). An AI agent can also explain and design genomes for you, see [Work with AI agents](ai-agents.md).
 
 ## Structure of a genome
 
@@ -12,13 +14,13 @@ A genome has three levels:
 | **Gene** | A shape generator, the connection distance, the stiffness and a list of nodes. |
 | **Node** | Everything about one cell: angle, color, cell type with its properties, neural network and optionally a constructor. |
 
-The first gene, gene 0, is the **root gene**. It describes the body of the creature. Further genes are built by constructors, which turn them into limbs, organs or ornaments of the same creature, or into new creatures if the constructor uses **Separation**.
+The first gene, gene 0, is the **root gene**. It describes the body of the creature. A node can also carry a **constructor**, which builds the cells of a gene. Constructors turn further genes into limbs, organs or ornaments of the same creature. With the constructor setting **Separation**, the finished construction detaches and becomes a new creature. A creature reproduces when one of its constructors builds the root gene again.
 
 ![A genome consists of genes, and genes consist of nodes. Constructors refer to the genes they build.](images/genome-structure.png)
 
 ## The genome editor
 
-Open the genome editor with **Editor > Genome editor** (Alt+W). Each open genome has its own tab. The **+** at the end of the tab bar creates a new genome. The editor shows three columns:
+Open the genome editor with **Editor > Genome editor** (**Alt+W**). Each open genome has its own tab. To open the genome of a creature in the world, select one of its cells in edit mode and press **Alt+F**. In the lineage table of the **Statistics** window, the button with the DNA icon opens the genome of the creature with the highest generation in a lineage. A double-click on a genome in the **Genomes** tab of the **Browser** opens that genome. [Change a creature](change-a-creature.md) shows each of these ways step by step. The **+** at the end of the tab bar creates a new genome. The editor shows three columns:
 
 - **Left column.** The genome properties and the **Structure** list. The list shows every gene with its nodes. For each gene it shows the colors used, the number of nodes, the shape, the genes it references and the genes that reference it. For each node it shows the color, the cell type and the gene it constructs. Genes and nodes that break a [rule for valid genomes](#rules-for-valid-genomes) are highlighted, for example genes that cannot be reached from the root gene and are therefore never built. Their tooltip explains the problem and its correction. The buttons below the list add genes and nodes, remove the selection, move it up or down and fix all warnings at once by applying these corrections.
 - **Middle column.** The properties of the selected gene or node, including the neural network of a node.
@@ -26,7 +28,7 @@ Open the genome editor with **Editor > Genome editor** (Alt+W). Each open genome
 
 Below the three columns, a status bar shows the number of genes, nodes and warnings. Clicking the warnings opens the **Gene network** tab.
 
-The tool bar at the top offers:
+The tool bar at the top offers the following buttons. They show only icons, so hover over a button to see what it does. In a narrow window, the last buttons move into a menu behind three dots at the right end of the tool bar.
 
 | Button | Function |
 | --- | --- |
@@ -36,22 +38,23 @@ The tool bar at the top offers:
 | Copy genome, Paste genome | Copy the genome to an internal clipboard of the genome editor and replace the genome of the current tab with the copied one. |
 | Close other tabs | Close all tabs except the current one. |
 | Create save point, Revert to save point | Remember the current state of the genome and return to it later. Saving, pasting and injecting the genome also set a new save point. |
-| Change colors | Replace one color with another in all nodes. |
-| Inject genome | Replace the genome of the selected creatures in the simulation with the current genome. |
+| Change colors | Replace one color with another. By default, only the nodes of the selected gene change. Untick **Restrict to selected gene** to change all genes. |
+| Inject genome | Replace the genome of the selected creatures in the simulation with the current genome. Their existing cells keep their cell types, colors, neural networks and constructor settings. The cells and offspring that they build afterwards follow the new genome. |
 | Create seed | Place a seed with this genome in the middle of the view. It needs energy to build its creature. |
 | Create seed with energy | Place a seed that builds its first creature without energy cost. |
+| Create spawning point | Open a dialog that places a spawning point for this genome in the middle of the view. It builds creatures again and again with energy from the external energy pool. See [Spawning points](energy.md#spawning-points). |
 
-> **Tip:** To edit the genome of an existing creature, select one of its cells in edit mode and press **Alt+F**. The genome opens in a new tab. After editing, select the creatures and use **Inject genome**, or create new seeds.
+> **Tip:** To try a changed genome in a running world, click **Create flashback** in the **Temporal control** window first. Then place a creature with **Create seed with energy**. **Load flashback** returns the world to the state before the experiment. See [Put it into the world](change-a-creature.md#put-it-into-the-world).
 
 ## Genome properties
 
 | Property | Meaning |
 | --- | --- |
 | Genome name | Name of the genome. Every creature built from it inherits the name. |
-| Front angle | Defines the front direction of the creature as an angle measured from the first connection of the head cell. New genomes in the editor start with -180 degrees, which makes the front point away from the rest of the body. Changing the shape generator of the root gene sets the front angle to a value that suits the shape: -180 for *Segment*, -150 for *Triangle*, -90 for *Rectangle* and -120 for the other shapes. |
+| Front angle | Defines the front direction of the creature as an angle measured from the first connection of the [head cell](#head-cell-and-front-direction). New genomes in the editor start with -180 degrees, which makes the front point away from the rest of the body. Changing the shape generator of the root gene sets the front angle to a value that suits the shape: -180 for *Segment*, -150 for *Triangle*, -90 for *Rectangle* and -120 for the other shapes. |
 | Resistance to injection | Injector cells of other creatures cannot take over cells of this creature. |
-| Apply meta-mutations | The mutation rates of this genome are themselves mutated. See [Evolution experiments](evolution.md#letting-evolution-choose-the-rates). |
-| Mutation rates | The probabilities and strengths of all mutations. The **Edit (N active)** button opens the full list. N is the number of kinds of mutation that are active, and the tooltip of the row lists them with their probabilities. |
+| Apply meta-mutations | The mutation rates of this genome are themselves mutated. See [Letting evolution choose the rates](mutations.md#letting-evolution-choose-the-rates). |
+| Mutation rates | The probabilities and strengths of all mutations. The **Edit (N active)** button opens the full list. N is the number of kinds of mutation that are active, and the tooltip of the row lists them with their probabilities. See [Mutation rates](mutations.md#mutation-rates). |
 
 ## Gene properties
 
@@ -86,7 +89,7 @@ The picture above shows the shapes with 8, 16, 16, 19, 16, 25, 13 and 20 nodes.
 
 | Property | Meaning |
 | --- | --- |
-| Angle | The angle of this cell relative to the connection to the previous cell. It is only evaluated for the first and the last node of a gene. The angle of the last node bends the gene where it is attached to the constructor, or to the next copy if the gene is concatenated. The angle of the first node only takes effect in the second and later copies of a concatenated gene, where it bends the joint to the previous copy. A node with **Restart construction** and the node before it use their angle as well. For the other nodes the angle results from the shape. |
+| Angle | The angle of this cell relative to the connection to the previous cell. It is only evaluated for the first and the last node of a gene. The angle of the last node bends the gene where it is attached to the constructor, or to the next copy if the gene is [concatenated](#constructor-properties). The angle of the first node only takes effect in the second and later copies of a concatenated gene, where it bends the joint to the previous copy. A node with **Restart construction** and the node before it use their angle as well. For the other nodes the angle results from the shape. |
 | Restart construction | The constructor builds this node like the first node of a further concatenation. The shape starts over, and this node and the node before it use their angle. Unlike with a further concatenation, the cells built before this node stay inactive until the last node of the gene is built. If the constructor creates a new creature, the cell of this node also becomes a head cell. A gene that holds several copies of its nodes, each starting with **Restart construction**, therefore builds the same structure as one copy with several concatenations, while each copy can be changed on its own. Has no effect on the first node. |
 | Customization | The customization color of the cell. Many simulation parameters are defined per color. |
 | Type | The cell type and its properties, see [Cell types](cell-types.md). |
@@ -142,11 +145,13 @@ The head cell also keeps the cells of the creature alive. Cells that lose their 
 
 A **seed** is a single cell with a constructor that builds the root gene with separation. Seeds are created in the genome editor with the **Create seed** and **Create seed with energy** buttons. A seed created without energy needs energy from the external energy pool or from its surroundings before it can build anything. After its first creature has detached, a seed stays in the world and keeps building further creatures as long as it receives energy.
 
+**Create spawning point** places a spawning point instead. It builds creatures from the genome again and again and takes their energy from the external energy pool. See [Spawning points](energy.md#spawning-points).
+
 ## Rules for valid genomes
 
 The genome editor shows a warning when a genome breaks one of the following rules. The simulation corrects such a genome when a creature starts to build its first offspring, which is also when its genome mutates. The correction takes place even if all mutation rates are zero, and from then on the creature and all its offspring use the corrected genome. A seed created in the genome editor never mutates or corrects its genome, so the creatures it builds start with exactly the designed genome.
 
-- The first and the last node of a gene must not be void, and void cells cannot carry a constructor. The editor refuses to set these nodes to *Void*, but removing or moving nodes can still leave a void node there. If mutations that add, remove, copy or move nodes are active, the correction gives such a node a random cell type. Otherwise the gene is removed.
+- The first and the last node of a gene must not be [void](cell-types.md#void), and void cells cannot carry a constructor. The editor refuses to set these nodes to *Void*, but removing or moving nodes can still leave a void node there. If mutations that add, remove, copy or move nodes are active, the correction gives such a node a random cell type. Otherwise the gene is removed.
 - Constructors may reference any gene. A cycle through the root gene is the normal case of reproduction. A cycle that does not pass through the root gene means unbounded growth within one creature. Such cycles are allowed in designed genomes, which is useful for fractal structures, but the correction turns off the constructor that closes such a cycle.
 - At most two different genes can be built with separation, and the root gene counts as one of them if it is built with separation. For further genes, the correction turns separation off, so they become part of the same creature.
 - Void cells dissolve after their construction, so nodes that are connected to the last node of their gene only through void nodes are lost. The correction turns them into void nodes. If this affects the first node, the whole gene is removed, and constructors that build it are turned off.
