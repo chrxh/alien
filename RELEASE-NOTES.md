@@ -1,5 +1,15 @@
 # Release notes
 
+## [5.0.0-beta.9] - 2026-12-08
+### Added
+- gui: documentation path for newcomers with new chapters on watching a world, playing with parameters, changing a creature and mutations
+
+### Changed
+- engine: spawning points draw energy from the pool gradually, limited per color by a new simulation parameter
+
+### Fixed
+- engine: separated single-cell offspring no longer flies away from its parent at high speed
+
 ## [5.0.0-beta.8] - 2026-12-06
 ### Added
 - gui/browser: simulations, genomes and autosaves of this computer in the browser
