@@ -5,7 +5,8 @@ on:
     - cron: '0 0 * * *'
       timezone: 'Europe/Berlin'
   workflow_dispatch:
-  # A pushed version tag builds the installer from the tag and publishes it as GitHub release
+  # A pushed version tag builds the installer from the tag, uploads it like every other run
+  # and publishes it as GitHub release
   push:
     tags:
       - 'v*'
@@ -108,8 +109,9 @@ jobs:
         New-Item -ItemType Directory -Force -Path "deploy" | Out-Null
         Compress-Archive -Path "$payload/*" -DestinationPath "deploy/alien-develop.zip" -Force
 
+    # A failed upload must not hold back the GitHub release of a pushed tag
     - name: Upload to FTP (overwrite alien-develop.zip)
-      if: github.event_name != 'push'
+      continue-on-error: ${{ github.event_name == 'push' }}
       shell: pwsh
       env:
         FTP_HOST: ${{ secrets.FTP_HOST }}
@@ -131,7 +133,7 @@ jobs:
       run: installer\build-installer.bat
 
     - name: Upload installer to FTP (overwrite alien-setup.exe)
-      if: github.event_name != 'push'
+      continue-on-error: ${{ github.event_name == 'push' }}
       shell: pwsh
       env:
         FTP_HOST: ${{ secrets.FTP_HOST }}
