@@ -1031,6 +1031,7 @@ namespace
 
     auto constexpr Id_SpawningPointGenome_Genome = SerializationKey(0, "genome");
     auto constexpr Id_SpawningPointGenome_LineageId = SerializationKey(1, "lineageId");
+    auto constexpr Id_SpawningPointGenome_Generation = SerializationKey(2, "generation");
 
     auto constexpr Id_SpawningPoint_Id = SerializationKey(0, "id");
     auto constexpr Id_SpawningPoint_Pos = SerializationKey(1, "pos");
@@ -1884,6 +1885,7 @@ namespace cereal
         SpawningPointGenomeDesc defaultObject;
         auto scope = getSerializationScope(task, ar);
         scope.addMember(Id_SpawningPointGenome_LineageId, data._lineageId, defaultObject._lineageId);
+        scope.addMember(Id_SpawningPointGenome_Generation, data._generation, defaultObject._generation);
         scope.addDesc(Id_SpawningPointGenome_Genome, data._genome);
     }
     SPLIT_SERIALIZATION(SpawningPointGenomeDesc)

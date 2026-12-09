@@ -162,6 +162,21 @@ TEST_F(SpawningPointTests, spawnCreature)
     EXPECT_NEAR(3 * normalEnergy, getEnergy(actualData), 1.0f);
 }
 
+TEST_F(SpawningPointTests, spawnCreature_continueGenerationOfGenome)
+{
+    setExternalEnergy(10000.0f);
+    auto spawningPoint = createDueSpawningPoint(createGenome("Genome", 3), 7);
+    spawningPoint._genomes.front()._generation = 5;
+    auto data = ContentDesc().spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    ASSERT_EQ(1, actualData._creatures.size());
+    EXPECT_EQ(6, actualData._creatures.front()._generation);
+}
+
 TEST_F(SpawningPointTests, spawnCreature_infiniteExternalEnergy)
 {
     setExternalEnergy(Infinity<float>::value);
@@ -618,6 +633,27 @@ TEST_F(SpawningPointTests, withoutSeparation_rebuildWithGenomeOfListAfterSeparat
     }
 }
 
+TEST_F(SpawningPointTests, withoutSeparation_rebuildContinuesGenerationOfGenome)
+{
+    setExternalEnergy(10000.0f);
+    auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("New", 2), 9);
+    spawningPoint._genomes.front()._generation = 5;
+    auto boundConstructor = createBoundConstructor(spawningPoint._id);
+    boundConstructor.getCellRef()._constructor->_lastConstructedCellId = 12345;
+    auto data =
+        ContentDesc().addCreature({boundConstructor}, CreatureDesc().lineageId(1).generation(2), createGenome("Old", 3)).spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(200);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    std::multiset<int> generations;
+    for (auto const& creature : actualData._creatures) {
+        generations.insert(creature._generation);
+    }
+    EXPECT_EQ((std::multiset<int>{5, 6}), generations);
+}
+
 TEST_F(SpawningPointTests, withoutSeparation_boundConstructorWithoutSpawningPointDies)
 {
     setExternalEnergy(1000.0f);
@@ -842,6 +878,25 @@ TEST_F(SpawningPointTests, genomeUptake_mostFrequentLineage)
     ASSERT_EQ(1, genomes.size());
     EXPECT_EQ(1, genomes.front()._lineageId);
     EXPECT_EQ("Frequent", genomes.front()._genome._name);
+}
+
+TEST_F(SpawningPointTests, genomeUptake_generationOfCreature)
+{
+    setGenomeUptakeInterval(100);
+    ContentDesc data;
+    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    data._creatures.at(0)._generation = 40;
+    data._creatures.at(1)._generation = 42;
+    data._creatures.at(2)._generation = 41;
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& genomes = actualData._spawningPoints.front()._genomes;
+    ASSERT_EQ(1, genomes.size());
+    EXPECT_EQ(42, genomes.front()._generation);
 }
 
 TEST_F(SpawningPointTests, genomeUptake_excludeLineageInCollection)

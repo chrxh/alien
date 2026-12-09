@@ -418,7 +418,8 @@ namespace
          "Color of the spawning point. Its seeds receive energy according to the simulation parameter 'Inflow for spawning points' of this color."},
         {EntityAttribute::SpawningPointRadius, "Radius of the circle that marks the spawning point in the world."},
         {EntityAttribute::SpawningPointGenomes,
-         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes."},
+         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes. Spawned "
+         "creatures count their generations on from the generation of their genome, which is 0 for genomes from the editor."},
     });
 
     constexpr bool isComplete()

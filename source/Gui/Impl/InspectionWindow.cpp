@@ -593,9 +593,10 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
 {
     if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Genomes").rank(AlienGui::TreeNodeRank::Default).defaultOpen(true))) {
         std::optional<int> removedIndex;
-        if (ImGui::BeginTable("##SpawningPointGenomes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+        if (ImGui::BeginTable("##SpawningPointGenomes", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
             ImGui::TableSetupColumn("Genome", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("Lineage", ImGuiTableColumnFlags_WidthFixed, scale(70.0f));
+            ImGui::TableSetupColumn("Generation", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableHeadersRow();
             for (auto const& [index, entry] : spawningPoint._genomes | boost::adaptors::indexed(0)) {
@@ -606,6 +607,8 @@ void _InspectionWindow::processSpawningPointGenomesNode(SpawningPointDesc& spawn
                 ImGui::TableSetColumnIndex(1);
                 AlienGui::Text(std::to_string(entry._lineageId));
                 ImGui::TableSetColumnIndex(2);
+                AlienGui::Text(AlienGui::TextParameters().text(std::to_string(entry._generation)).rightAligned(true));
+                ImGui::TableSetColumnIndex(3);
                 if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_EDIT).tooltip("Open the genome in the genome editor"))) {
                     GenomeEditorWindow::get().openTab(entry._genome, false, true, entry._lineageId);
                 }

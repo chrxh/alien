@@ -27,7 +27,7 @@ private:
     __inline__ __device__ static bool hasNodes(Genome const* genome);
     __inline__ __device__ static int getGenomeColor(Genome const* genome);
     __inline__ __device__ static bool containsLineage(SpawningPoint const* spawningPoint, uint32_t lineageId);
-    __inline__ __device__ static void addGenome(SimulationData& data, SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId);
+    __inline__ __device__ static void addGenome(SimulationData& data, SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId, uint32_t generation);
 
     static auto constexpr RoundingErrorMargin = 0.001f;
     static auto constexpr SeedMaxDistance = 0.5f;
@@ -131,7 +131,8 @@ __inline__ __device__ void SpawningPointProcessor::takeUpGenomes(SimulationData&
         for (int i = 0; i < numSpawningPoints; ++i) {
             auto spawningPoint = spawningPoints.at(i);
             if (spawningPoint->uptakeCellId == object->id) {
-                addGenome(data, spawningPoint, object->typeData.cell.creature->genome, spawningPoint->uptakeLineageId);
+                auto creature = object->typeData.cell.creature;
+                addGenome(data, spawningPoint, creature->genome, spawningPoint->uptakeLineageId, creature->generation);
                 spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
             }
         }
@@ -193,6 +194,7 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     factory.init(&data);
     cell.creature->genome = factory.cloneGenome(entry.genome);
     cell.creature->lineageId = entry.lineageId;
+    cell.creature->generation = entry.generation;
     boundConstructor->color = getGenomeColor(entry.genome);
 }
 
@@ -236,7 +238,7 @@ __inline__ __device__ void SpawningPointProcessor::tryCreateSeed(SimulationData&
     }
     EntityFactory factory;
     factory.init(&data);
-    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(entry.genome), entry.lineageId, getGenomeColor(entry.genome));
+    factory.createSpawnedSeed(spawningPointIndex, factory.cloneGenome(entry.genome), entry.lineageId, entry.generation, getGenomeColor(entry.genome));
 }
 
 __inline__ __device__ bool SpawningPointProcessor::hasNodes(Genome const* genome)
@@ -259,7 +261,8 @@ __inline__ __device__ bool SpawningPointProcessor::containsLineage(SpawningPoint
     return false;
 }
 
-__inline__ __device__ void SpawningPointProcessor::addGenome(SimulationData& data, SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId)
+__inline__ __device__ void
+SpawningPointProcessor::addGenome(SimulationData& data, SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId, uint32_t generation)
 {
     EntityFactory factory;
     factory.init(&data);
@@ -283,6 +286,6 @@ __inline__ __device__ void SpawningPointProcessor::addGenome(SimulationData& dat
         spawningPoint->genomes = newGenomes;
         spawningPoint->genomesCapacity = static_cast<uint32_t>(newCapacity);
     }
-    spawningPoint->genomes[numGenomes] = SpawningPointGenome{clonedGenome, lineageId};
+    spawningPoint->genomes[numGenomes] = SpawningPointGenome{clonedGenome, lineageId, generation};
     spawningPoint->numGenomes = static_cast<uint32_t>(numGenomes + 1);
 }

@@ -24,7 +24,7 @@ public:
     __inline__ __device__ SpawningPoint* createSpawningPointFromTO(TOs const& to, int spawningPointIndex);
     __inline__ __device__ uint32_t getSpawningPointIndex(TOs const& to, ConstructorTO const& constructorTO, uint32_t currentSpawningPointIndex);
     __inline__ __device__ void changeSpawningPointFromTO(TOs const& to, SpawningPointTO const& spawningPointTO, SpawningPoint* spawningPoint);
-    __inline__ __device__ Object* createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color);
+    __inline__ __device__ Object* createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, uint32_t generation, int color);
 
     __inline__ __device__ Energy* createEnergy(float energy, float2 const& pos, float2 const& vel, int color);
     __inline__ __device__ Object* createFreeCell(float energy, float2 const& pos, float2 const& vel);
@@ -707,7 +707,8 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     auto genomeEntryTOs = reinterpret_cast<SpawningPointGenomeTO const*>(to.heap + spawningPointTO.genomesDataIndex);
     for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
         auto const& genomeTO = to.genomes[genomeEntryTOs[i].genomeArrayIndex];
-        spawningPoint->genomes[i] = SpawningPointGenome{&_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu), genomeEntryTOs[i].lineageId};
+        spawningPoint->genomes[i] =
+            SpawningPointGenome{&_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu), genomeEntryTOs[i].lineageId, genomeEntryTOs[i].generation};
     }
     spawningPoint->color = spawningPointTO.color;
     spawningPoint->radius = spawningPointTO.radius;
@@ -716,12 +717,12 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     spawningPoint->hasSeed = 0;
 }
 
-__inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, int color)
+__inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawningPointIndex, Genome* genome, uint32_t lineageId, uint32_t generation, int color)
 {
     auto spawningPoint = _data->entities.spawningPoints.at(spawningPointIndex);
     auto creature = createEmptyCreature();
     creature->ancestorId = VALUE_NOT_SET_UINT64;
-    creature->generation = 0;
+    creature->generation = generation;
     creature->numCells = 1;
     creature->genome = genome;
     creature->mutationState = MutationState_Mutated;

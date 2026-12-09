@@ -780,6 +780,7 @@ struct SpawningPointGenome
 {
     Genome* genome;
     uint32_t lineageId;
+    uint32_t generation;
 };
 
 struct SpawningPoint
