@@ -48,7 +48,6 @@ namespace
     auto constexpr SwatchGap = 3.0f;
     auto constexpr SwatchGaugeBackgroundAlpha = 0.3f;
     auto constexpr SwatchGaugeOutlineAlpha = 0.85f;
-    auto constexpr CrossedSwatchAlpha = 0.32f;
 
     int constexpr LineageColumn = 0;
     int constexpr CustomizationsColumn = 1;
@@ -161,15 +160,6 @@ namespace
         drawList->AddRectFilled(pos, maxPos, color, rounding);
         drawList->PopClipRect();
         drawList->AddRect(pos, maxPos, withAlpha(color, SwatchGaugeOutlineAlpha), rounding);
-    }
-
-    // A color of creatures that are not counted
-    void drawCrossedColorSwatch(ImDrawList* drawList, ImVec2 const& pos, uint32_t rgb)
-    {
-        auto size = scale(SwatchSize);
-        auto inset = scale(1.6f);
-        drawList->AddRectFilled(pos, {pos.x + size, pos.y + size}, withAlpha(toImColor(rgb), CrossedSwatchAlpha), scale(3.0f));
-        drawList->AddLine({pos.x + size - inset, pos.y + inset}, {pos.x + inset, pos.y + size - inset}, ImGui::GetColorU32(ImGuiCol_Text), scale(1.4f));
     }
 
     float drawColorSwatches(
@@ -900,7 +890,7 @@ namespace
         auto numExcludedCreatures = toUInt32(excludedCreatures.numCreatures);
         AlienGui::Text(
             StringHelper::format(numExcludedCreatures) + " of " + StringHelper::formatCount(toUInt32(numCreatures), "creature")
-            + (numExcludedCreatures == 1 ? " is not counted" : " are not counted"));
+            + (numExcludedCreatures == 1 ? " of this lineage is not counted" : " of this lineage are not counted"));
         AlienGui::Text(numExcludedCreatures == 1 ? "because its genome has other colors:" : "because their genomes have other colors:");
 
         auto drawList = ImGui::GetWindowDrawList();
@@ -912,7 +902,7 @@ namespace
                 continue;
             }
             auto pos = ImGui::GetCursorScreenPos();
-            drawCrossedColorSwatch(drawList, {pos.x, pos.y + (lineHeight - swatchSize) / 2}, rgb);
+            drawColorSwatch(drawList, {pos.x, pos.y + (lineHeight - swatchSize) / 2}, rgb, 1.0);
             ImGui::Dummy({swatchSize, lineHeight});
             ImGui::SameLine();
             AlienGui::Text(StringHelper::formatCount(toUInt32(numCreaturesWithColor), "creature"));
@@ -1008,19 +998,25 @@ void StatisticsWindow::processLineageTable()
 
         auto drawList = ImGui::GetWindowDrawList();
 
-        // The creatures column ends with the genome button. If creatures of a row are not counted because of the color filter,
-        // the counted ones are followed by the total; all counts are shifted left by the widest total, which is the one of the summary row.
-        // The totals are left out if they do not fit next to the widest count, which is also the one of the summary row.
+        // The creatures column ends with the genome button. If creatures of a lineage are not counted because of the color filter,
+        // the counted ones are followed by the total of the lineage; all counts are shifted left by the widest total.
+        // The totals are left out if they do not fit next to the widest count, which is the one of the summary row.
         auto genomeButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * 0.75f, FLT_MAX, 0.0f, ICON_FA_DNA).x + scale(6.0f);
         auto getNumCreatures = [](LineageDisplayData const& lineage) {
             return lineage.colorDistribution.numCreatures + lineage.excludedCreatures.numCreatures;
         };
-        auto getTotalText = [&](LineageDisplayData const& lineage) { return " / " + StringHelper::format(toUInt32(getNumCreatures(lineage))); };
-        auto totalTextWidth = _allLineages.excludedCreatures.numCreatures > 0 ? ImGui::CalcTextSize(getTotalText(_allLineages).c_str()).x : 0.0f;
+        auto getTotalText = [](double numCreatures) { return " / " + StringHelper::format(toUInt32(numCreatures)); };
+        auto maxLineageTotal = 0.0;
+        for (auto const& lineage : _lineages) {
+            if (lineage.excludedCreatures.numCreatures > 0) {
+                maxLineageTotal = std::max(maxLineageTotal, getNumCreatures(lineage));
+            }
+        }
+        auto totalTextWidth = maxLineageTotal > 0 ? ImGui::CalcTextSize(getTotalText(maxLineageTotal).c_str()).x : 0.0f;
         auto countTextWidth =
             ImGui::CalcTextSize(formatMetricValue(_allLineages.currentValues.at(CreaturesMetric), Metrics[CreaturesMetric].tableDecimals).c_str()).x;
 
-        auto processMetrics = [&](LineageDisplayData const& lineage) {
+        auto processMetrics = [&](LineageDisplayData const& lineage, bool isLineage) {
             for (int i = 0; i < NumMetrics; ++i) {
                 ImGui::TableSetColumnIndex(i + FirstMetricColumn);
                 auto text = formatMetricValue(lineage.currentValues.at(i), Metrics[i].tableDecimals);
@@ -1030,16 +1026,17 @@ void StatisticsWindow::processLineageTable()
                 }
                 auto countRightMargin = genomeButtonWidth + scale(5.0f);
                 auto totalsFit = countTextWidth + totalTextWidth <= ImGui::GetContentRegionAvail().x - countRightMargin;
+                auto hasExcludedCreatures = isLineage && lineage.excludedCreatures.numCreatures > 0;
                 ImGui::BeginGroup();
                 rightAlignedText(text, countRightMargin + (totalsFit ? totalTextWidth : 0.0f));
-                if (totalsFit && lineage.excludedCreatures.numCreatures > 0) {
+                if (totalsFit && hasExcludedCreatures) {
                     ImGui::SameLine(0, 0);
                     ImGui::PushStyleColor(ImGuiCol_Text, Const::TextDimColor.Value);
-                    ImGui::TextUnformatted(getTotalText(lineage).c_str());
+                    ImGui::TextUnformatted(getTotalText(getNumCreatures(lineage)).c_str());
                     ImGui::PopStyleColor();
                 }
                 ImGui::EndGroup();
-                if (lineage.excludedCreatures.numCreatures > 0) {
+                if (hasExcludedCreatures) {
                     AlienGui::Tooltip(AlienGui::TooltipParameters().contentFunc(
                         [&] { processExcludedCreaturesTooltip(lineage.excludedCreatures, getNumCreatures(lineage), _colorFilter, _cellColors); }));
                 }
@@ -1112,7 +1109,7 @@ void StatisticsWindow::processLineageTable()
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + iconWidth + scale(7.0f));
         AlienGui::Text("All filtered (" + std::to_string(_lineages.size()) + ")");
         processColorSwatches(_allLineages);
-        processMetrics(_allLineages);
+        processMetrics(_allLineages, false);
 
         // Lineage rows
         for (auto const& lineage : _lineages) {
@@ -1157,7 +1154,7 @@ void StatisticsWindow::processLineageTable()
             }
 
             processColorSwatches(lineage);
-            processMetrics(lineage);
+            processMetrics(lineage, true);
             ImGui::PopID();
         }
         ImGui::EndTable();
