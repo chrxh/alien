@@ -713,8 +713,7 @@ __inline__ __device__ void EntityFactory::changeSpawningPointFromTO(TOs const& t
     }
     spawningPoint->color = spawningPointTO.color;
     spawningPoint->radius = spawningPointTO.radius;
-    spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
-    spawningPoint->uptakeLineageId = 0;
+    spawningPoint->uptakeCandidate = 0;
     spawningPoint->hasSeed = 0;
 }
 

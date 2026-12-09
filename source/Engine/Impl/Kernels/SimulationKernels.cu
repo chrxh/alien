@@ -373,9 +373,9 @@ __global__ void cudaResetDensity(SimulationData data)
     ObjectProcessor::resetDensity(data);
 }
 
-__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data)
 {
-    SpawningPointProcessor::selectGenomesForUptake(data, statistics);
+    SpawningPointProcessor::selectGenomesForUptake(data);
 }
 
 __global__ void cudaTakeUpGenomesBySpawningPoints(SimulationData data)

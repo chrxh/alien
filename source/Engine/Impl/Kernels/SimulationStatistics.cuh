@@ -51,7 +51,6 @@ public:
     __inline__ __device__ void compactAccumulatorSlotWithoutCreatures(int index);
     __inline__ __device__ int getNumLineageStatisticsEntries() const;
     __inline__ __device__ LineageStatisticsEntry const& getLineageStatisticsEntry(int index) const;
-    __inline__ __device__ uint32_t getNumLineageCreatures(uint32_t lineageId) const;  // Sum over all entries of the lineage
 
     // Accumulated lineage statistics (kept across timesteps)
     __inline__ __device__ void incCreatedCreature(uint32_t lineageId, uint32_t genomeColorBitset);
@@ -93,7 +92,6 @@ private:
     struct LivingLineageEntry
     {
         uint64_t key;  // Lineage id without colors, EmptyKey = slot is unused
-        uint32_t numCreatures;
     };
     struct StatisticsControl
     {
@@ -235,10 +233,7 @@ __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
     if (slot.key == LineageMap::EmptyKey || slot.numCreatures == 0) {
         return;
     }
-    auto livingLineageIndex = _livingLineageMap.insertOrFind(LivingLineageMap::toKey(LineageMap::toLineageId(slot.key)));
-    if (livingLineageIndex != NoLineageSlot) {
-        atomicAdd(&_livingLineageMap.at(livingLineageIndex).numCreatures, slot.numCreatures);
-    }
+    _livingLineageMap.insertOrFind(LivingLineageMap::toKey(LineageMap::toLineageId(slot.key)));
 
     auto entry = slot.toStatisticsEntry();
     auto const& accumulatorMap = getActiveAccumulatorMap();
@@ -270,12 +265,6 @@ __inline__ __device__ int SimulationStatistics::getNumLineageStatisticsEntries()
 __inline__ __device__ LineageStatisticsEntry const& SimulationStatistics::getLineageStatisticsEntry(int index) const
 {
     return _lineageStatisticsEntries[index];
-}
-
-__inline__ __device__ uint32_t SimulationStatistics::getNumLineageCreatures(uint32_t lineageId) const
-{
-    auto index = _livingLineageMap.find(LivingLineageMap::toKey(lineageId));
-    return index != NoLineageSlot ? _livingLineageMap.at(index).numCreatures : 0;
 }
 
 __inline__ __device__ void SimulationStatistics::incCreatedCreature(uint32_t lineageId, uint32_t genomeColorBitset)

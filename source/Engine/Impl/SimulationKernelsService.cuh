@@ -56,7 +56,7 @@ public:
         uint64_t timestep,
         bool forceCellFunctionExecution,
         bool detailSimulation);
-    void takeUpGenomesBySpawningPoints(SettingsForSimulation const& settings, SimulationData const& simulationData, SimulationStatistics const& statistics);
+    void takeUpGenomesBySpawningPoints(SettingsForSimulation const& settings, SimulationData const& simulationData);
     void prepareForSimulationParametersChanges(SettingsForSimulation const& settings, SimulationData const& simulationData);
 
 private:

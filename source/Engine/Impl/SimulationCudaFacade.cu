@@ -487,7 +487,7 @@ void _SimulationCudaFacade::takeUpGenomesBySpawningPointsIfDue()
     if (interval <= 0 || interval == Infinity<int>::value || getCurrentTimestep() % interval >= EvolutionStatisticsUpdateInterval) {
         return;
     }
-    SimulationKernelsService::get().takeUpGenomesBySpawningPoints(_settings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics);
+    SimulationKernelsService::get().takeUpGenomesBySpawningPoints(_settings, getSimulationDataPtrCopy());
     syncAndCheck();
     resizeArraysIfNecessary();
 }

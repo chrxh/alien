@@ -821,8 +821,7 @@ struct SpawningPoint
     uint8_t selected;
 
     // Temporary data
-    uint64_t uptakeCellId;
-    uint32_t uptakeLineageId;
+    uint64_t uptakeCandidate;  // Random key of a creature in the upper and object index of one of its cells in the lower 32 bits, 0 = none
     int hasSeed;  // Set by the seeds of this spawning point in each cell function step
     uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
 };

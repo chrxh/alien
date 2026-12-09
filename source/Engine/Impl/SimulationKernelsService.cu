@@ -407,13 +407,10 @@ void SimulationKernelsService::calcTimestepForPreview(
     }
 }
 
-void SimulationKernelsService::takeUpGenomesBySpawningPoints(
-    SettingsForSimulation const& settings,
-    SimulationData const& data,
-    SimulationStatistics const& statistics)
+void SimulationKernelsService::takeUpGenomesBySpawningPoints(SettingsForSimulation const& settings, SimulationData const& data)
 {
     auto const& launchSettings = settings.kernelLaunchSettings;
-    launchKernelOnDefaultStream(KERNEL(cudaSelectGenomesForUptakeBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 64}, data, statistics);
+    launchKernelOnDefaultStream(KERNEL(cudaSelectGenomesForUptakeBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data);
     launchKernelOnDefaultStream(KERNEL(cudaTakeUpGenomesBySpawningPoints), LaunchConfig{launchSettings.numBlocks, 8}, data);
 }
 
