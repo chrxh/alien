@@ -144,7 +144,8 @@ __global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, Simu
         }
         auto origCreatureIndex = alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized
         if (origCreatureIndex == VALUE_NOT_SET_UINT64) {
-            auto slotIndex = statistics.insertOrFindLineageSlot(creature->lineageId);
+            creature->updateGenomeColorBitset();
+            auto slotIndex = statistics.insertOrFindLineageSlot(creature->lineageId, creature->genomeColorBitset);
             if (slotIndex != SimulationStatistics::NoLineageSlot) {
                 statistics.addLineageCreatureData(slotIndex, creature->numCells, creature->generation);
                 cacheLineageSlot(creature, slotIndex);
@@ -176,15 +177,10 @@ __global__ void cudaCollectGenomeAndEnergyStatistics(SimulationData data, Simula
         auto origGenomeIndex = alienAtomicExch64(&genome->genomeIndex, static_cast<uint64_t>(0));
         if (origGenomeIndex == VALUE_NOT_SET_UINT64 && slotIndex != SimulationStatistics::NoLineageSlot) {
             auto numNodes = 0u;
-            auto nodeColorBitset = 0u;
             for (int i = 0; i < genome->numGenes; ++i) {
-                auto const& gene = genome->genes[i];
-                numNodes += gene.numNodes;
-                for (int j = 0; j < gene.numNodes; ++j) {
-                    nodeColorBitset |= 1u << gene.nodes[j].color;
-                }
+                numNodes += genome->genes[i].numNodes;
             }
-            statistics.addLineageGenomeData(slotIndex, numNodes, calcMeanMutationRate(genome->mutationRates), nodeColorBitset);
+            statistics.addLineageGenomeData(slotIndex, numNodes, calcMeanMutationRate(genome->mutationRates));
         }
 
         if (slotIndex != SimulationStatistics::NoLineageSlot) {
@@ -199,6 +195,14 @@ __global__ void cudaCompactLineageStatistics(SimulationStatistics statistics)
     auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         statistics.compactLineageSlot(index);
+    }
+}
+
+__global__ void cudaCompactAccumulatorsWithoutCreatures(SimulationStatistics statistics)
+{
+    auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        statistics.compactAccumulatorSlotWithoutCreatures(index);
     }
 }
 

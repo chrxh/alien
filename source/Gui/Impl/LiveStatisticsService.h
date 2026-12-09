@@ -28,6 +28,7 @@ public:
 private:
     void discardFuture(LiveStatisticsHistory& history, double timestep);
     void truncate(LiveStatisticsHistory& history);
+    void discardOutdatedColorGroups(LiveStatisticsHistory& history);
 
     ExtinctLineageAccumulator _extinctLineageAccumulator;
 };

@@ -654,6 +654,7 @@ public:
     {
         MEMBER(TooltipParameters, std::string, text, "");
         MEMBER(TooltipParameters, std::optional<std::function<std::string()>>, textFunc, std::nullopt);
+        MEMBER(TooltipParameters, std::optional<std::function<void()>>, contentFunc, std::nullopt);
         MEMBER(TooltipParameters, bool, delay, true);
         MEMBER(TooltipParameters, ImGuiHoveredFlags, hoveredFlags, ImGuiHoveredFlags_AllowWhenDisabled);
     };

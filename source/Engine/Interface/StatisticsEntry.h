@@ -16,7 +16,7 @@ struct ObjectStatisticsEntry
 struct LineageStatisticsEntry
 {
     uint32_t lineageId = 0;
-    uint32_t colorBitset = 0;
+    uint32_t colorBitset = 0;  // Genome colors of the creatures; for a whole lineage the union over all its creatures
     uint32_t numCreatures = 0;
     uint32_t numGenomes = 0;
     uint64_t sumCreatureCells = 0;
@@ -25,6 +25,7 @@ struct LineageStatisticsEntry
     double sumMutationRates = 0;
     double sumCreatureEnergy = 0;
     uint64_t representativeCellId = 0;  // Cell of a creature with the highest generation; 0 = not set
+    uint32_t maxCreatureGeneration = 0;
 
     uint64_t numCreatedCreatures = 0;  // Accumulated, never reset
     double totalMutations = 0;         // Accumulated, never reset
@@ -36,4 +37,8 @@ struct StatisticsEntry
 {
     ObjectStatisticsEntry objectStatistics;
     std::vector<LineageStatisticsEntry> lineageEntries;  // Per-lineage statistics, sorted by lineageId
+
+    // The lineages broken down by the genome colors of their creatures, sorted by lineageId and colorBitset. Colors that
+    // no creature of a living lineage has any more remain with numCreatures == 0 and only the accumulated values.
+    std::vector<LineageStatisticsEntry> colorGroupEntries;
 };

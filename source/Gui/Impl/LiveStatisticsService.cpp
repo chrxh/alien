@@ -1,6 +1,8 @@
 #include "LiveStatisticsService.h"
 
 #include <algorithm>
+#include <ranges>
+#include <utility>
 
 #include <Base/Definitions.h>
 
@@ -9,6 +11,13 @@
 namespace
 {
     auto constexpr MaxSampleCount = 20000;  // Hard cap to bound memory when the simulation stalls
+
+    void discardColorGroups(DataPointCollection& dataPoint)
+    {
+        if (!dataPoint.lineageColorGroups.empty()) {
+            std::exchange(dataPoint.lineageColorGroups, {});  // Unlike clear(), this also releases the buckets
+        }
+    }
 }
 
 void LiveStatisticsService::addDataPoint(LiveStatisticsHistory& history, StatisticsEntry const& statisticsEntry, uint64_t timestep)
@@ -19,6 +28,7 @@ void LiveStatisticsService::addDataPoint(LiveStatisticsHistory& history, Statist
     auto newDataPoint = StatisticsConverterService::get().convert(statisticsEntry, timestep);
     _extinctLineageAccumulator.addExtinctLineageValues(newDataPoint);
     history.getDataRef().emplace_back(newDataPoint);
+    discardOutdatedColorGroups(history);
 }
 
 void LiveStatisticsService::clear(LiveStatisticsHistory& history)
@@ -66,4 +76,25 @@ void LiveStatisticsService::truncate(LiveStatisticsHistory& history)
         firstIndex = std::max(firstIndex, dataPoints.size() - MaxSampleCount);
     }
     dataPoints.erase(dataPoints.begin(), dataPoints.begin() + firstIndex);
+}
+
+void LiveStatisticsService::discardOutdatedColorGroups(LiveStatisticsHistory& history)
+{
+    // The color groups are only needed for the current values of the lineage table, which refer to the newest sample
+    // and its rate reference; the older samples would otherwise multiply the memory consumption. While the timestep
+    // does not advance, e.g. in pause mode, each sample replaces its predecessor as a rate reference.
+    auto& dataPoints = history.getDataRef();
+    if (dataPoints.size() >= 2) {
+        auto& previousDataPoint = dataPoints.at(dataPoints.size() - 2);
+        if (previousDataPoint.timestep == dataPoints.back().timestep) {
+            discardColorGroups(previousDataPoint);
+        }
+    }
+    auto rateReferenceTimestep = dataPoints.back().timestep - RateAveragingTimesteps;
+    for (auto&& [dataPoint, nextDataPoint] : std::views::zip(dataPoints, dataPoints | std::views::drop(1))) {
+        if (nextDataPoint.timestep > rateReferenceTimestep) {
+            break;
+        }
+        discardColorGroups(dataPoint);
+    }
 }

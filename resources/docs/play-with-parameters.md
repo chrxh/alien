@@ -79,7 +79,7 @@ These changes act over hundreds to thousands of time steps. Cells that have star
 
 ### Maximum age
 
-In **Base**, find **Maximum age** in the *Cell life cycle* group and expand it with the plus button. Each row belongs to one color. Set one row that does not show *Infinity* to a tenth of its value. Choose a color that has a chip next to **Filter by customization** in the **Statistics** window (**Alt+3**). Only colors in use have one.
+In **Base**, find **Maximum age** in the *Cell life cycle* group and expand it with the plus button. Each row belongs to one color. Set one row that does not show *Infinity* to a tenth of its value. Choose a color that has a chip next to **Filter by customization** in the **Statistics** window (**Alt+3**). Only colors in use have one. Click this chip. If the table then counts few or no creatures, the creatures of this color have other colors as well, so click their chips too.
 
 Cells older than the maximum age start dying. Watch whether the creatures of this color become fewer. If they die before they reproduce, the color can die out. Revert the value afterwards.
 
@@ -144,7 +144,7 @@ Each kind of change needs its own time to show:
 
 Change only one parameter at a time, so that you know what caused the result. Note the **Total time steps** in the **Temporal control** window when you change something. Later you can tell how long the change has acted.
 
-The **Statistics** window (**Alt+3**) shows how the populations develop. **Mode** chooses whether the plots cover the last time steps or the entire history. To follow one color, click **All** next to **Filter by customization** to clear the selection, and then click the chip of the color. Click **All** again to see all colors. See [Watch the population](watch-a-world.md#watch-the-population).
+The **Statistics** window (**Alt+3**) shows how the populations develop. **Mode** chooses whether the plots cover the last time steps or the entire history. To follow one color, click its chip next to **Filter by customization**. The table then counts only the creatures whose genome has no other color, and the plots show these creatures if no lineage is selected. Click **All** to count all creatures again. See [Watch the population](watch-a-world.md#watch-the-population).
 
 For long runs, start the simulation and switch to console mode with **Alt+C**, as described in [Let it run](watch-a-world.md#let-it-run). The plots of the last time steps are not recorded in console mode, so choose *Entire history* afterwards.
 

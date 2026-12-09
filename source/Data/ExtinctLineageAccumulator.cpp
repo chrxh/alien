@@ -1,30 +1,38 @@
 #include "ExtinctLineageAccumulator.h"
 
+namespace
+{
+    uint64_t toColorGroupKey(uint32_t lineageId, uint32_t colorBitset)
+    {
+        return (static_cast<uint64_t>(colorBitset) << 32) | lineageId;
+    }
+}
+
 void ExtinctLineageAccumulator::addExtinctLineageValues(DataPointCollection& dataPoints)
 {
-    // Archive lineages that disappeared
-    for (auto lastIt = _lastLineageValues.begin(); lastIt != _lastLineageValues.end();) {
-        if (dataPoints.lineages.contains(lastIt->first)) {
-            ++lastIt;
-            continue;
+    std::unordered_map<uint64_t, AccumulatedValues> colorGroupValues;
+    for (auto const& [lineageId, colorGroups] : dataPoints.lineageColorGroups) {
+        for (auto const& colorGroup : colorGroups) {
+            auto& values = colorGroupValues[toColorGroupKey(lineageId, colorGroup.colorBitset)];
+            values.numCreatedCreatures = colorGroup.numCreatedCreatures;
+            values.totalMutations = colorGroup.totalMutations;
+            values.totalAttackedEnergy = colorGroup.totalAttackedEnergy;
+            values.totalMuscleActivity = colorGroup.totalMuscleActivity;
         }
-        auto& extinctValues = _extinctValues[lastIt->second.colorBitset];
-        extinctValues.numCreatedCreatures += lastIt->second.values.numCreatedCreatures;
-        extinctValues.totalMutations += lastIt->second.values.totalMutations;
-        extinctValues.totalAttackedEnergy += lastIt->second.values.totalAttackedEnergy;
-        extinctValues.totalMuscleActivity += lastIt->second.values.totalMuscleActivity;
-        lastIt = _lastLineageValues.erase(lastIt);
     }
 
-    // Remember the current values of the living lineages
-    for (auto const& [lineageId, dataPoint] : dataPoints.lineages) {
-        auto& lastLineageValues = _lastLineageValues[lineageId];
-        lastLineageValues.colorBitset = dataPoint.colorBitset;
-        lastLineageValues.values.numCreatedCreatures = dataPoint.numCreatedCreatures;
-        lastLineageValues.values.totalMutations = dataPoint.totalMutations;
-        lastLineageValues.values.totalAttackedEnergy = dataPoint.totalAttackedEnergy;
-        lastLineageValues.values.totalMuscleActivity = dataPoint.totalMuscleActivity;
+    // Archive color groups that disappeared; the engine keeps the color groups of a lineage until the lineage becomes extinct
+    for (auto const& [key, lastValues] : _lastColorGroupValues) {
+        if (colorGroupValues.contains(key)) {
+            continue;
+        }
+        auto& extinctValues = _extinctValues[static_cast<uint32_t>(key >> 32)];
+        extinctValues.numCreatedCreatures += lastValues.numCreatedCreatures;
+        extinctValues.totalMutations += lastValues.totalMutations;
+        extinctValues.totalAttackedEnergy += lastValues.totalAttackedEnergy;
+        extinctValues.totalMuscleActivity += lastValues.totalMuscleActivity;
     }
+    _lastColorGroupValues = std::move(colorGroupValues);
 
     // Add the archived values back to dataPoints
     for (auto const& [colorBitset, extinctValues] : _extinctValues) {
@@ -38,6 +46,6 @@ void ExtinctLineageAccumulator::addExtinctLineageValues(DataPointCollection& dat
 
 void ExtinctLineageAccumulator::reset()
 {
-    _lastLineageValues.clear();
+    _lastColorGroupValues.clear();
     _extinctValues.clear();
 }

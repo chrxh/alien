@@ -187,7 +187,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         if (sumEnergyToTransfer > NEAR_ZERO) {
             auto origRawEnergy = atomicAdd(&cell->rawEnergy, sumEnergyToTransfer);
             FoodHelper::mixFood(*cell, origRawEnergy, sumEnergyToTransfer, 1.0f, foodColor);
-            statistics.addAttackedEnergy(cell->creature->lineageId, sumEnergyToTransfer);
+            statistics.addAttackedEnergy(cell->creature->lineageId, cell->creature->genomeColorBitset, sumEnergyToTransfer);
 
             cell->event = CellEvent_Attacking;
             cell->eventCounter = AttackingEventDuration;

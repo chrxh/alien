@@ -2589,7 +2589,7 @@ __inline__ __device__ void MutationProcessor::updateAccumulatedMutationsAndLinea
         creature->accumulatedMutations += delta;
         creature->accumulatedMutationsInLineage += delta;
         if (delta > 0) {
-            statistics.addMutations(creature->lineageId, delta);
+            statistics.addMutations(creature->lineageId, creature->genomeColorBitset, delta);
         }
         if (creature->accumulatedMutationsInLineage > cudaSimulationParameters.newLineageThreshold.value) {
             creature->lineageId = data.primaryNumberGen.createLineageId();

@@ -938,6 +938,43 @@ TEST_F(SpawningPointTests, genomeUptake_colorFilter)
     EXPECT_EQ(2, genomes.front()._lineageId);
 }
 
+TEST_F(SpawningPointTests, genomeUptake_colorFilterTakesGenomeOfMatchingCreature)
+{
+    setGenomeUptakeInterval(100);
+    ContentDesc data;
+    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    addSingleCellCreatures(data, "Mutant", 1, 1, 1, 250.0f);
+    addSingleCellCreatures(data, "Rare", 2, 1, 2, 300.0f);
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).restrictToColors(1 << 1));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& genomes = actualData._spawningPoints.front()._genomes;
+    ASSERT_EQ(1, genomes.size());
+    EXPECT_EQ(1, genomes.front()._lineageId);
+    EXPECT_EQ("Mutant", genomes.front()._genome._name);
+}
+
+TEST_F(SpawningPointTests, genomeUptake_mostFrequentLineageCountsCreaturesOfAllColors)
+{
+    setGenomeUptakeInterval(100);
+    ContentDesc data;
+    addSingleCellCreatures(data, "Mixed", 1, 0, 2, 200.0f);
+    addSingleCellCreatures(data, "Mixed", 1, 1, 2, 250.0f);
+    addSingleCellCreatures(data, "Uniform", 2, 0, 3, 300.0f);
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& genomes = actualData._spawningPoints.front()._genomes;
+    ASSERT_EQ(1, genomes.size());
+    EXPECT_EQ(1, genomes.front()._lineageId);
+}
+
 TEST_F(SpawningPointTests, genomeUptake_replaceOldestGenomeWhenFull)
 {
     setGenomeUptakeInterval(100);

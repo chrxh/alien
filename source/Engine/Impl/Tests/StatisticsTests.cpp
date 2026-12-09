@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <iterator>
 #include <stdexcept>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -52,6 +54,35 @@ TEST_F(StatisticsTests, basicCounts)
     EXPECT_EQ(1u, entry43->sumCreatureCells);
     EXPECT_EQ(5u, entry43->sumCreatureGenerations);
     EXPECT_GT(entry43->sumCreatureEnergy, 0.0);
+}
+
+TEST_F(StatisticsTests, lineageBrokenDownByGenomeColors)
+{
+    auto genomeA = GenomeDesc().genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(5)})});
+    auto genomeB = GenomeDesc().genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(7)})});
+    auto data = ContentDesc()
+                    .addCreature({ObjectDesc().id(1)}, CreatureDesc().lineageId(44).generation(3), genomeA)
+                    .addCreature({ObjectDesc().id(2).pos({10.0f, 10.0f})}, CreatureDesc().lineageId(44).generation(5), genomeB)
+                    .addCreature({ObjectDesc().id(3).pos({20.0f, 20.0f})}, CreatureDesc().lineageId(44).generation(4), genomeB);
+
+    _simulationFacade->setSimulationData(data);
+
+    auto entries = _simulationFacade->getStatisticsEntry();
+    std::vector<LineageStatisticsEntry> colorGroups;
+    std::ranges::copy_if(entries.colorGroupEntries, std::back_inserter(colorGroups), [](auto const& entry) { return entry.numCreatures > 0; });
+    ASSERT_EQ(2, colorGroups.size());
+    EXPECT_EQ((1u << 2) | (1u << 5), colorGroups.at(0).colorBitset);
+    EXPECT_EQ(1, colorGroups.at(0).numCreatures);
+    EXPECT_EQ(1u, colorGroups.at(0).representativeCellId);
+    EXPECT_EQ((1u << 2) | (1u << 7), colorGroups.at(1).colorBitset);
+    EXPECT_EQ(2, colorGroups.at(1).numCreatures);
+    EXPECT_EQ(2u, colorGroups.at(1).representativeCellId);
+
+    ASSERT_EQ(1, entries.lineageEntries.size());
+    auto const& lineage = entries.lineageEntries.front();
+    EXPECT_EQ(3, lineage.numCreatures);
+    EXPECT_EQ((1u << 2) | (1u << 5) | (1u << 7), lineage.colorBitset);
+    EXPECT_EQ(2u, lineage.representativeCellId);
 }
 
 TEST_F(StatisticsTests, objectStatistics)

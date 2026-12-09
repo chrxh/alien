@@ -352,6 +352,7 @@ __inline__ __device__ Creature* EntityFactory::createCreatureFromTO(TOs const& t
 
     auto const& genomeTO = to.genomes[creatureTO.genomeArrayIndex];
     creature->genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
+    creature->updateGenomeColorBitset();
 
     return creature;
 }
@@ -725,6 +726,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     creature->generation = generation;
     creature->numCells = 1;
     creature->genome = genome;
+    creature->updateGenomeColorBitset();
     creature->mutationState = MutationState_Mutated;
     creature->lineageId = lineageId;
     creature->accumulatedMutations = 0;

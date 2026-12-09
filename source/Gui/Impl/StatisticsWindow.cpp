@@ -46,6 +46,9 @@ namespace
     auto constexpr LineageSaturationFactor = 0.85f;
     auto constexpr SwatchSize = 11.0f;
     auto constexpr SwatchGap = 3.0f;
+    auto constexpr SwatchGaugeBackgroundAlpha = 0.3f;
+    auto constexpr SwatchGaugeOutlineAlpha = 0.85f;
+    auto constexpr CrossedSwatchAlpha = 0.32f;
 
     int constexpr LineageColumn = 0;
     int constexpr CustomizationsColumn = 1;
@@ -73,7 +76,7 @@ namespace
     // The last four metrics are rates per 1K time steps, both in the table and in the timeline plots;
     // the attack and muscle rates are additionally averaged over the creatures
     MetricDef const Metrics[StatisticsWindow::NumMetrics] = {
-        {"Creatures", "Creatures", 0, 0, 82.0f},
+        {"Creatures", "Creatures", 0, 0, 140.0f},
         {"Avg cells", "Avg cells", 1, 1, 82.0f},
         {"Avg nodes", "Avg nodes", 1, 1, 82.0f},
         {"Avg generation", "Avg generation", 0, 0, 105.0f},
@@ -136,6 +139,39 @@ namespace
         ImGui::TextUnformatted(text.c_str());
     }
 
+    ImColor withAlpha(ImColor color, float alpha)
+    {
+        color.Value.w = alpha;
+        return color;
+    }
+
+    // A color that only some of the creatures have is drawn as a gauge that their share fills from the bottom
+    void drawColorSwatch(ImDrawList* drawList, ImVec2 const& pos, uint32_t rgb, double share)
+    {
+        auto size = scale(SwatchSize);
+        auto rounding = scale(3.0f);
+        auto maxPos = ImVec2{pos.x + size, pos.y + size};
+        auto color = toImColor(rgb);
+        if (share >= 1.0) {
+            drawList->AddRectFilled(pos, maxPos, color, rounding);
+            return;
+        }
+        drawList->AddRectFilled(pos, maxPos, withAlpha(color, SwatchGaugeBackgroundAlpha), rounding);
+        drawList->PushClipRect({pos.x, maxPos.y - size * toFloat(share)}, maxPos, true);
+        drawList->AddRectFilled(pos, maxPos, color, rounding);
+        drawList->PopClipRect();
+        drawList->AddRect(pos, maxPos, withAlpha(color, SwatchGaugeOutlineAlpha), rounding);
+    }
+
+    // A color of creatures that are not counted
+    void drawCrossedColorSwatch(ImDrawList* drawList, ImVec2 const& pos, uint32_t rgb)
+    {
+        auto size = scale(SwatchSize);
+        auto inset = scale(1.6f);
+        drawList->AddRectFilled(pos, {pos.x + size, pos.y + size}, withAlpha(toImColor(rgb), CrossedSwatchAlpha), scale(3.0f));
+        drawList->AddLine({pos.x + size - inset, pos.y + inset}, {pos.x + inset, pos.y + size - inset}, ImGui::GetColorU32(ImGuiCol_Text), scale(1.4f));
+    }
+
     float drawColorSwatches(
         ImDrawList* drawList,
         ImVec2 const& pos,
@@ -143,7 +179,8 @@ namespace
         float lineHeight,
         std::array<uint32_t, MAX_COLORS> const& cellColors,
         float maxX = FLT_MAX,
-        bool rightAligned = false)
+        bool rightAligned = false,
+        StatisticsWindow::ColorDistribution const* colorDistribution = nullptr)
     {
         auto swatchSize = scale(SwatchSize);
         auto gap = scale(SwatchGap);
@@ -158,7 +195,7 @@ namespace
         drawList->PushClipRect({pos.x, pos.y}, {maxX, pos.y + lineHeight}, true);
         for (int i = 0; i < MAX_COLORS; ++i) {
             if (colorBitset & (1 << i)) {
-                drawList->AddRectFilled({x, pos.y + offsetY}, {x + swatchSize, pos.y + offsetY + swatchSize}, toImColor(cellColors.at(i)), scale(3.0f));
+                drawColorSwatch(drawList, {x, pos.y + offsetY}, cellColors.at(i), colorDistribution ? colorDistribution->getShare(i) : 1.0);
                 x += swatchSize + gap;
             }
         }
@@ -232,13 +269,18 @@ namespace
         return getAggregatableMetricValue(sample.data, referenceSample ? &referenceSample->data : nullptr, deltaKSteps, metricIndex);
     }
 
-    // Sum of the per-color buckets whose colorBitset intersects the filter; a lineage falls into exactly one
-    // bucket (its full colorBitset), so this matches the "colorBitset & filter" row filter without double counting
+    // A creature passes if its genome has no colors outside the filter
+    bool passesColorFilter(int colorBitset, int colorFilter)
+    {
+        return colorFilter == 0 || (colorBitset & ~colorFilter) == 0;
+    }
+
+    // Sum of the per-color buckets that pass the filter; every creature falls into exactly one bucket
     ColorOverallDataPoint aggregateFilteredColors(std::unordered_map<uint32_t, ColorOverallDataPoint> const& data, int colorFilter)
     {
         ColorOverallDataPoint result;
         for (auto const& [colorBitset, dataPoint] : data) {
-            if ((colorFilter & static_cast<int>(colorBitset)) != 0) {
+            if (passesColorFilter(static_cast<int>(colorBitset), colorFilter)) {
                 result = result + dataPoint;
             }
         }
@@ -264,6 +306,28 @@ namespace
     {
         auto it = sample.lineages.find(lineageId);
         return it != sample.lineages.end() ? &it->second : nullptr;
+    }
+
+    // Sum over the creatures of a lineage that pass the filter; empty if the sample holds no data of the lineage
+    std::optional<LineageDataPoint> getFilteredLineageEntry(DataPointCollection const& sample, uint32_t lineageId, int colorFilter)
+    {
+        if (colorFilter == 0) {
+            if (auto const* entry = findLineageEntry(sample, lineageId)) {
+                return *entry;
+            }
+            return std::nullopt;
+        }
+        auto colorGroupsIt = sample.lineageColorGroups.find(lineageId);
+        if (colorGroupsIt == sample.lineageColorGroups.end()) {
+            return std::nullopt;
+        }
+        LineageDataPoint result;
+        for (auto const& colorGroup : colorGroupsIt->second) {
+            if (passesColorFilter(toInt(colorGroup.colorBitset), colorFilter)) {
+                result = result + colorGroup;
+            }
+        }
+        return result;
     }
 
     int formatTimestepsInThousands(double value, char* buff, int size, void*)
@@ -312,6 +376,21 @@ namespace
     }
 }
 
+void StatisticsWindow::ColorDistribution::add(uint32_t genomeColorBitset, double numCreaturesWithGenomeColors)
+{
+    for (auto&& [color, value] : numCreaturesWithColor | std::views::enumerate) {
+        if ((genomeColorBitset & (1u << color)) != 0) {
+            value += numCreaturesWithGenomeColors;
+        }
+    }
+    numCreatures += numCreaturesWithGenomeColors;
+}
+
+double StatisticsWindow::ColorDistribution::getShare(int color) const
+{
+    return numCreatures > 0 ? numCreaturesWithColor.at(color) / numCreatures : 0.0;
+}
+
 StatisticsWindow::StatisticsWindow()
     : AlienWindow("Statistics", "windows.statistics", false, true, {60.0f, 60.0f}, {700.0f, 910.0f}, {700.0f, 500.0f})
 {}
@@ -324,6 +403,9 @@ void StatisticsWindow::initIntern()
     _lastSteps = GlobalSettings::get().getValue("windows.statistics.last steps", _lastSteps);
     _plotHeight = GlobalSettings::get().getValue("windows.statistics.plot height", _plotHeight);
     _colorFilter = GlobalSettings::get().getValue("windows.statistics.color filter", _colorFilter);
+    if (_colorFilter == AllColorsFilter) {  // Older versions stored every color for "All"
+        _colorFilter = 0;
+    }
     _sortColumnIndex = GlobalSettings::get().getValue("windows.statistics.sort column", _sortColumnIndex);
     _sortAscending = GlobalSettings::get().getValue("windows.statistics.sort ascending", _sortAscending);
     validateAndCorrect();
@@ -425,34 +507,53 @@ void StatisticsWindow::updateTableData()
     }
     auto const& lastSample = liveHistory.back();
     auto referenceIndex = findRateReferenceIndex(liveHistory, lastSample.timestep);
-    for (auto const& [lineageId, entry] : lastSample.lineages) {
+    auto addCreatures = [this](LineageDisplayData& displayData, uint32_t genomeColorBitset, double numCreatures) {
+        if (numCreatures == 0) {
+            return;
+        }
+        if (passesColorFilter(toInt(genomeColorBitset), _colorFilter)) {
+            displayData.colorBitset |= toInt(genomeColorBitset);
+            displayData.colorDistribution.add(genomeColorBitset, numCreatures);
+        } else {
+            displayData.excludedCreatures.add(genomeColorBitset, numCreatures);
+        }
+    };
+    for (auto const& [lineageId, lineageEntry] : lastSample.lineages) {
+        for (auto&& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
+            if ((lineageEntry.colorBitset & (1u << color)) != 0) {
+                ++numLineages;
+            }
+        }
+
+        // A lineage is listed if at least one of its creatures passes the color filter, and only these creatures are counted
+        auto entry = getFilteredLineageEntry(lastSample, lineageId, _colorFilter);
+        if (!entry || entry->numCreatures == 0) {
+            continue;
+        }
         LineageDisplayData lineage;
         lineage.id = toInt(lineageId);
-        lineage.colorBitset = toInt(entry.colorBitset);
-        lineage.representativeCellId = entry.representativeCellId;
-        LineageDataPoint const* referenceEntry = nullptr;
+        lineage.representativeCellId = entry->representativeCellId;
+        if (auto colorGroupsIt = lastSample.lineageColorGroups.find(lineageId); colorGroupsIt != lastSample.lineageColorGroups.end()) {
+            for (auto const& colorGroup : colorGroupsIt->second) {
+                addCreatures(lineage, colorGroup.colorBitset, colorGroup.numCreatures);
+            }
+        }
+        std::optional<LineageDataPoint> referenceEntry;
         auto referenceTimestep = 0.0;
         for (auto sampleIndex = referenceIndex; sampleIndex + 1 < liveHistory.size(); ++sampleIndex) {  // Young lineages: use their oldest sample
-            if (auto const* candidate = findLineageEntry(liveHistory.at(sampleIndex), lineageId)) {
-                referenceEntry = candidate;
+            referenceEntry = getFilteredLineageEntry(liveHistory.at(sampleIndex), lineageId, _colorFilter);
+            if (referenceEntry) {
                 referenceTimestep = liveHistory.at(sampleIndex).timestep;
                 break;
             }
         }
         for (int i = 0; i < NumMetrics; ++i) {
-            lineage.currentValues.at(i) = getAggregatableMetricValue(entry, referenceEntry, (lastSample.timestep - referenceTimestep) / 1000.0, i);
+            lineage.currentValues.at(i) =
+                getAggregatableMetricValue(*entry, referenceEntry ? &*referenceEntry : nullptr, (lastSample.timestep - referenceTimestep) / 1000.0, i);
         }
         _lineages.emplace_back(std::move(lineage));
     }
     sortLineages();
-
-    for (auto const& lineage : _lineages) {
-        for (auto&& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
-            if ((lineage.colorBitset & (1 << color)) != 0) {
-                ++numLineages;
-            }
-        }
-    }
 
     // Current values for the table summary row
     DataPointCollection const* referenceDataPoints = liveHistory.size() >= 2 ? &liveHistory.at(referenceIndex) : nullptr;
@@ -460,12 +561,11 @@ void StatisticsWindow::updateTableData()
         _allLineages.currentValues.at(i) = getFilteredOverallMetricValue(lastSample, referenceDataPoints, _colorFilter, i);
     }
 
-    // Union of colors over all lineages matching the current filter, shown as swatches on the summary row
     _allLineages.colorBitset = 0;
-    for (auto const& lineage : _lineages) {
-        if ((_colorFilter & lineage.colorBitset) != 0) {
-            _allLineages.colorBitset |= lineage.colorBitset;
-        }
+    _allLineages.colorDistribution = {};
+    _allLineages.excludedCreatures = {};
+    for (auto const& [colorBitset, dataPoint] : lastSample.overall) {
+        addCreatures(_allLineages, colorBitset, dataPoint.numCreatures);
     }
 }
 
@@ -790,6 +890,56 @@ namespace
         }
         return StringHelper::formatCount(numLineages, "lineage") + (numLineages == 1 ? " has" : " have") + " this customization";
     }
+
+    void processExcludedCreaturesTooltip(
+        StatisticsWindow::ColorDistribution const& excludedCreatures,
+        double numCreatures,
+        int colorFilter,
+        std::array<uint32_t, MAX_COLORS> const& cellColors)
+    {
+        auto numExcludedCreatures = toUInt32(excludedCreatures.numCreatures);
+        AlienGui::Text(
+            StringHelper::format(numExcludedCreatures) + " of " + StringHelper::formatCount(toUInt32(numCreatures), "creature")
+            + (numExcludedCreatures == 1 ? " is not counted" : " are not counted"));
+        AlienGui::Text(numExcludedCreatures == 1 ? "because its genome has other colors:" : "because their genomes have other colors:");
+
+        auto drawList = ImGui::GetWindowDrawList();
+        auto lineHeight = ImGui::GetTextLineHeight();
+        auto swatchSize = scale(SwatchSize);
+        for (auto&& [color, rgb] : cellColors | std::views::enumerate) {
+            auto numCreaturesWithColor = excludedCreatures.numCreaturesWithColor.at(color);
+            if ((colorFilter & (1 << color)) != 0 || numCreaturesWithColor == 0) {
+                continue;
+            }
+            auto pos = ImGui::GetCursorScreenPos();
+            drawCrossedColorSwatch(drawList, {pos.x, pos.y + (lineHeight - swatchSize) / 2}, rgb);
+            ImGui::Dummy({swatchSize, lineHeight});
+            ImGui::SameLine();
+            AlienGui::Text(StringHelper::formatCount(toUInt32(numCreaturesWithColor), "creature"));
+        }
+    }
+
+    void processColorDistributionTooltip(
+        int colorBitset,
+        StatisticsWindow::ColorDistribution const& colorDistribution,
+        std::array<uint32_t, MAX_COLORS> const& cellColors)
+    {
+        auto drawList = ImGui::GetWindowDrawList();
+        auto lineHeight = ImGui::GetTextLineHeight();
+        auto swatchSize = scale(SwatchSize);
+        for (auto&& [color, rgb] : cellColors | std::views::enumerate) {
+            if ((colorBitset & (1 << color)) == 0) {
+                continue;
+            }
+            auto pos = ImGui::GetCursorScreenPos();
+            drawColorSwatch(drawList, {pos.x, pos.y + (lineHeight - swatchSize) / 2}, rgb, colorDistribution.getShare(toInt(color)));
+            ImGui::Dummy({swatchSize, lineHeight});
+            ImGui::SameLine();
+            AlienGui::Text(
+                StringHelper::format(toUInt32(colorDistribution.numCreaturesWithColor.at(color))) + " of "
+                + StringHelper::formatCount(toUInt32(colorDistribution.numCreatures), "creature"));
+        }
+    }
 }
 
 void StatisticsWindow::processFilterBar()
@@ -801,27 +951,23 @@ void StatisticsWindow::processFilterBar()
     ImGui::AlignTextToFramePadding();
     AlienGui::Text("Filter by customization");
     AlienGui::HelpMarker(
-        "Every cell has one of ten customization colors, and many simulation parameters can be set per color. Select colors to list only the lineages that "
-        "use at least one of them.");
+        "Every cell has one of ten customization colors, and many simulation parameters can be set per color. Select colors to count only the creatures "
+        "whose genome has no other colors. A lineage is listed if at least one of its creatures is counted.");
     ImGui::SameLine(0, scale(12.0f));
 
-    // Deselecting a color also deselects All
     ImGui::PushID("all");
-    if (filterChip("All", _colorFilter == AllColorsFilter, 0, _cellColors)) {
-        _colorFilter = _colorFilter == AllColorsFilter ? 0 : AllColorsFilter;
+    if (filterChip("All", _colorFilter == 0, 0, _cellColors)) {
+        _colorFilter = 0;
     }
     ImGui::PopID();
 
-    // A selected color without lineages stays listed so that it can be deselected, unless every color is selected
-    auto selectsEveryColor = _colorFilter == AllColorsFilter;
+    // A selected color without lineages stays listed so that it can be deselected
     std::vector<int> listedColors;
-    auto listedColorBitset = 0;
     auto widthWithCounts = 0.0f;
     for (auto const& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
         auto isSelected = (_colorFilter & (1 << color)) != 0;
-        if (numLineages > 0 || (isSelected && !selectsEveryColor)) {
+        if (numLineages > 0 || isSelected) {
             listedColors.emplace_back(toInt(color));
-            listedColorBitset |= 1 << color;
             widthWithCounts += scale(FilterChipSpacing) + calcFilterChipWidth(StringHelper::format(numLineages), true);
         }
     }
@@ -832,7 +978,7 @@ void StatisticsWindow::processFilterBar()
         ImGui::SameLine(0, scale(FilterChipSpacing));
         ImGui::PushID(color);
         if (filterChip(showCounts ? StringHelper::format(numLineages) : "", (_colorFilter & (1 << color)) != 0, 1 << color, _cellColors)) {
-            _colorFilter = (_colorFilter & listedColorBitset) ^ (1 << color);
+            _colorFilter ^= 1 << color;
         }
         ImGui::PopID();
         AlienGui::Tooltip(AlienGui::TooltipParameters().text(getNumLineagesTooltip(numLineages)));
@@ -852,7 +998,7 @@ void StatisticsWindow::limitTimelinesHeight()
 void StatisticsWindow::processLineageTable()
 {
     auto flags = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable;
-    if (ImGui::BeginTable("##lineages", NumColumns, flags)) {
+    if (ImGui::BeginTable("##lineageList", NumColumns, flags)) {
         ImGui::TableSetupScrollFreeze(1, 2);
         ImGui::TableSetupColumn("Lineage", ImGuiTableColumnFlags_WidthFixed, scale(150.0f));
         ImGui::TableSetupColumn("Customizations", ImGuiTableColumnFlags_WidthFixed, scale(105.0f));
@@ -862,9 +1008,56 @@ void StatisticsWindow::processLineageTable()
 
         auto drawList = ImGui::GetWindowDrawList();
 
-        // The creatures column ends with the genome button, so every value in it is shifted left by the same amount
+        // The creatures column ends with the genome button. If creatures of a row are not counted because of the color filter,
+        // the counted ones are followed by the total; all counts are shifted left by the widest total, which is the one of the summary row.
+        // The totals are left out if they do not fit next to the widest count, which is also the one of the summary row.
         auto genomeButtonWidth = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * 0.75f, FLT_MAX, 0.0f, ICON_FA_DNA).x + scale(6.0f);
-        auto metricRightMargin = [&](int metric) { return metric == CreaturesMetric ? genomeButtonWidth + scale(5.0f) : 0.0f; };
+        auto getNumCreatures = [](LineageDisplayData const& lineage) {
+            return lineage.colorDistribution.numCreatures + lineage.excludedCreatures.numCreatures;
+        };
+        auto getTotalText = [&](LineageDisplayData const& lineage) { return " / " + StringHelper::format(toUInt32(getNumCreatures(lineage))); };
+        auto totalTextWidth = _allLineages.excludedCreatures.numCreatures > 0 ? ImGui::CalcTextSize(getTotalText(_allLineages).c_str()).x : 0.0f;
+        auto countTextWidth =
+            ImGui::CalcTextSize(formatMetricValue(_allLineages.currentValues.at(CreaturesMetric), Metrics[CreaturesMetric].tableDecimals).c_str()).x;
+
+        auto processMetrics = [&](LineageDisplayData const& lineage) {
+            for (int i = 0; i < NumMetrics; ++i) {
+                ImGui::TableSetColumnIndex(i + FirstMetricColumn);
+                auto text = formatMetricValue(lineage.currentValues.at(i), Metrics[i].tableDecimals);
+                if (i != CreaturesMetric) {
+                    rightAlignedText(text);
+                    continue;
+                }
+                auto countRightMargin = genomeButtonWidth + scale(5.0f);
+                auto totalsFit = countTextWidth + totalTextWidth <= ImGui::GetContentRegionAvail().x - countRightMargin;
+                ImGui::BeginGroup();
+                rightAlignedText(text, countRightMargin + (totalsFit ? totalTextWidth : 0.0f));
+                if (totalsFit && lineage.excludedCreatures.numCreatures > 0) {
+                    ImGui::SameLine(0, 0);
+                    ImGui::PushStyleColor(ImGuiCol_Text, Const::TextDimColor.Value);
+                    ImGui::TextUnformatted(getTotalText(lineage).c_str());
+                    ImGui::PopStyleColor();
+                }
+                ImGui::EndGroup();
+                if (lineage.excludedCreatures.numCreatures > 0) {
+                    AlienGui::Tooltip(AlienGui::TooltipParameters().contentFunc(
+                        [&] { processExcludedCreaturesTooltip(lineage.excludedCreatures, getNumCreatures(lineage), _colorFilter, _cellColors); }));
+                }
+            }
+        };
+
+        auto processColorSwatches = [&](LineageDisplayData const& lineage) {
+            if (lineage.colorBitset == 0) {
+                return;
+            }
+            ImGui::TableSetColumnIndex(CustomizationsColumn);
+            auto pos = ImGui::GetCursorScreenPos();
+            auto width = ImGui::GetContentRegionAvail().x;
+            drawColorSwatches(drawList, pos, lineage.colorBitset, ImGui::GetTextLineHeight(), _cellColors, pos.x + width, true, &lineage.colorDistribution);
+            ImGui::Dummy({width, ImGui::GetTextLineHeight()});
+            AlienGui::Tooltip(AlienGui::TooltipParameters().contentFunc(
+                [&] { processColorDistributionTooltip(lineage.colorBitset, lineage.colorDistribution, _cellColors); }));
+        };
 
         // Header row: all labels are left-aligned and clamped to the visible part of each column, which can be
         // partially hidden behind the frozen lineage column or cut off at the right window border
@@ -917,24 +1110,12 @@ void StatisticsWindow::processLineageTable()
             ICON_FA_THUMBTACK);
         auto iconWidth = ImGui::GetFont()->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, ICON_FA_THUMBTACK).x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + iconWidth + scale(7.0f));
-        auto numFilteredLineages = std::ranges::count_if(_lineages, [this](auto const& lineage) { return (_colorFilter & lineage.colorBitset) != 0; });
-        AlienGui::Text("All filtered (" + std::to_string(numFilteredLineages) + ")");
-        if (_allLineages.colorBitset != 0) {
-            ImGui::TableSetColumnIndex(CustomizationsColumn);
-            auto pos = ImGui::GetCursorScreenPos();
-            auto rightEdge = pos.x + ImGui::GetContentRegionAvail().x;
-            drawColorSwatches(drawList, pos, _allLineages.colorBitset, ImGui::GetTextLineHeight(), _cellColors, rightEdge, true);
-        }
-        for (int i = 0; i < NumMetrics; ++i) {
-            ImGui::TableSetColumnIndex(i + FirstMetricColumn);
-            rightAlignedText(formatMetricValue(_allLineages.currentValues.at(i), Metrics[i].tableDecimals), metricRightMargin(i));
-        }
+        AlienGui::Text("All filtered (" + std::to_string(_lineages.size()) + ")");
+        processColorSwatches(_allLineages);
+        processMetrics(_allLineages);
 
         // Lineage rows
         for (auto const& lineage : _lineages) {
-            if ((_colorFilter & lineage.colorBitset) == 0) {
-                continue;
-            }
             ImGui::PushID(toInt(lineage.id));
             ImGui::TableNextRow();
 
@@ -975,16 +1156,8 @@ void StatisticsWindow::processLineageTable()
                 }
             }
 
-            if (lineage.colorBitset != 0) {
-                ImGui::TableSetColumnIndex(CustomizationsColumn);
-                auto pos = ImGui::GetCursorScreenPos();
-                auto rightEdge = pos.x + ImGui::GetContentRegionAvail().x;
-                drawColorSwatches(drawList, pos, lineage.colorBitset, ImGui::GetTextLineHeight(), _cellColors, rightEdge, true);
-            }
-            for (int i = 0; i < NumMetrics; ++i) {
-                ImGui::TableSetColumnIndex(i + FirstMetricColumn);
-                rightAlignedText(formatMetricValue(lineage.currentValues.at(i), Metrics[i].tableDecimals), metricRightMargin(i));
-            }
+            processColorSwatches(lineage);
+            processMetrics(lineage);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -1280,5 +1453,5 @@ void StatisticsWindow::validateAndCorrect()
     _lastSteps = std::clamp(_lastSteps, 1000, LiveStatisticsService::MaxLiveSteps);
     _plotHeight = std::clamp(_plotHeight, MinPlotHeight, MaxPlotHeight);
     _sortColumnIndex = std::clamp(_sortColumnIndex, 0, NumColumns - 1);
-    _colorFilter &= AllColorsFilter;  // An empty filter is allowed and simply shows no lineages
+    _colorFilter &= AllColorsFilter;
 }

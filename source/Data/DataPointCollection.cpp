@@ -1,5 +1,7 @@
 #include "DataPointCollection.h"
 
+#include <algorithm>
+
 ColorOverallDataPoint ColorOverallDataPoint::operator+(ColorOverallDataPoint const& other) const
 {
     ColorOverallDataPoint result;
@@ -38,7 +40,9 @@ LineageDataPoint LineageDataPoint::operator+(LineageDataPoint const& other) cons
 {
     LineageDataPoint result;
     result.colorBitset = colorBitset | other.colorBitset;
-    result.representativeCellId = representativeCellId != 0 ? representativeCellId : other.representativeCellId;
+    auto otherIsRepresentative = other.representativeCellId != 0 && (representativeCellId == 0 || other.maxCreatureGeneration > maxCreatureGeneration);
+    result.representativeCellId = otherIsRepresentative ? other.representativeCellId : representativeCellId;
+    result.maxCreatureGeneration = std::max(maxCreatureGeneration, other.maxCreatureGeneration);
     result.numCreatures = numCreatures + other.numCreatures;
     result.numGenomes = numGenomes + other.numGenomes;
     result.sumCreatureCells = sumCreatureCells + other.sumCreatureCells;
@@ -58,6 +62,7 @@ LineageDataPoint LineageDataPoint::operator/(double divisor) const
     LineageDataPoint result;
     result.colorBitset = colorBitset;
     result.representativeCellId = representativeCellId;
+    result.maxCreatureGeneration = maxCreatureGeneration;
     result.numCreatures = numCreatures / divisor;
     result.numGenomes = numGenomes / divisor;
     result.sumCreatureCells = sumCreatureCells / divisor;
@@ -95,6 +100,18 @@ DataPointCollection DataPointCollection::operator+(DataPointCollection const& ot
             result.lineages.emplace(lineageId, dataPoint);
         }
     }
+    result.lineageColorGroups = lineageColorGroups;
+    for (auto const& [lineageId, otherColorGroups] : other.lineageColorGroups) {
+        auto& colorGroups = result.lineageColorGroups[lineageId];
+        for (auto const& otherColorGroup : otherColorGroups) {
+            auto it = std::ranges::find(colorGroups, otherColorGroup.colorBitset, &LineageDataPoint::colorBitset);
+            if (it != colorGroups.end()) {
+                *it = *it + otherColorGroup;
+            } else {
+                colorGroups.emplace_back(otherColorGroup);
+            }
+        }
+    }
     return result;
 }
 
@@ -110,6 +127,12 @@ DataPointCollection DataPointCollection::operator/(double divisor) const
     result.lineages = lineages;
     for (auto& [lineageId, dataPoint] : result.lineages) {
         dataPoint = dataPoint / divisor;
+    }
+    result.lineageColorGroups = lineageColorGroups;
+    for (auto& [lineageId, colorGroups] : result.lineageColorGroups) {
+        for (auto& colorGroup : colorGroups) {
+            colorGroup = colorGroup / divisor;
+        }
     }
     return result;
 }

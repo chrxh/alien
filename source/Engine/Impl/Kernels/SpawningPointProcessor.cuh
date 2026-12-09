@@ -27,6 +27,7 @@ private:
     __inline__ __device__ static bool hasNodes(Genome const* genome);
     __inline__ __device__ static int getGenomeColor(Genome const* genome);
     __inline__ __device__ static bool containsLineage(SpawningPoint const* spawningPoint, uint32_t lineageId);
+    __inline__ __device__ static bool isUptakeCandidate(SpawningPoint const* spawningPoint, LineageStatisticsEntry const& entry);
     __inline__ __device__ static void addGenome(SimulationData& data, SpawningPoint* spawningPoint, Genome* genome, uint32_t lineageId, uint32_t generation);
 
     static auto constexpr RoundingErrorMargin = 0.001f;
@@ -74,44 +75,51 @@ __inline__ __device__ void SpawningPointProcessor::createMissingSeeds(Simulation
     }
 }
 
+// The statistics entries break the lineages down by the genome colors of their creatures. Of the most frequent lineage
+// with creatures passing the color filter, the genome of such a creature with the highest generation is taken up.
 __inline__ __device__ void SpawningPointProcessor::selectGenomesForUptake(SimulationData& data, SimulationStatistics& statistics)
 {
-    __shared__ unsigned long long bestCandidate;
+    __shared__ unsigned long long bestLineage;
+    __shared__ unsigned long long bestEntry;
 
     auto& spawningPoints = data.entities.spawningPoints;
     auto numSpawningPoints = toInt(spawningPoints.getNumEntries());
-    auto numLineages = statistics.getNumLineageStatisticsEntries();
+    auto numEntries = statistics.getNumLineageStatisticsEntries();
 
     for (int spawningPointIndex = blockIdx.x; spawningPointIndex < numSpawningPoints; spawningPointIndex += gridDim.x) {
         auto spawningPoint = spawningPoints.at(spawningPointIndex);
         if (threadIdx.x == 0) {
-            bestCandidate = 0;
+            bestLineage = 0;
+            bestEntry = 0;
             spawningPoint->uptakeCellId = VALUE_NOT_SET_UINT64;
         }
         __syncthreads();
 
         if (spawningPoint->mode == SpawningPointMode_Collecting) {
-            for (int lineageIndex = threadIdx.x; lineageIndex < numLineages; lineageIndex += blockDim.x) {
-                auto const& lineage = statistics.getLineageStatisticsEntry(lineageIndex);
-                if (lineage.numCreatures == 0 || lineage.representativeCellId == 0) {
-                    continue;
+            for (int entryIndex = threadIdx.x; entryIndex < numEntries; entryIndex += blockDim.x) {
+                auto const& entry = statistics.getLineageStatisticsEntry(entryIndex);
+                if (isUptakeCandidate(spawningPoint, entry)) {
+                    auto numLineageCreatures = statistics.getNumLineageCreatures(entry.lineageId);
+                    atomicMax(&bestLineage, (static_cast<unsigned long long>(numLineageCreatures) << 32) | static_cast<unsigned long long>(entry.lineageId));
                 }
-                if ((lineage.colorBitset & spawningPoint->restrictToColors) == 0) {
-                    continue;
-                }
-                if (containsLineage(spawningPoint, lineage.lineageId)) {
-                    continue;
-                }
-                auto candidate = (static_cast<unsigned long long>(lineage.numCreatures) << 32) | static_cast<unsigned long long>(lineageIndex);
-                atomicMax(&bestCandidate, candidate);
             }
         }
         __syncthreads();
 
-        if (threadIdx.x == 0 && bestCandidate != 0) {
-            auto const& lineage = statistics.getLineageStatisticsEntry(toInt(bestCandidate & 0xffffffffull));
-            spawningPoint->uptakeCellId = lineage.representativeCellId;
-            spawningPoint->uptakeLineageId = lineage.lineageId;
+        if (bestLineage != 0) {
+            for (int entryIndex = threadIdx.x; entryIndex < numEntries; entryIndex += blockDim.x) {
+                auto const& entry = statistics.getLineageStatisticsEntry(entryIndex);
+                if (entry.lineageId == static_cast<uint32_t>(bestLineage) && isUptakeCandidate(spawningPoint, entry)) {
+                    atomicMax(&bestEntry, (static_cast<unsigned long long>(entry.maxCreatureGeneration) << 32) | static_cast<unsigned long long>(entryIndex));
+                }
+            }
+        }
+        __syncthreads();
+
+        if (threadIdx.x == 0 && bestLineage != 0) {
+            auto const& entry = statistics.getLineageStatisticsEntry(toInt(bestEntry & 0xffffffffull));
+            spawningPoint->uptakeCellId = entry.representativeCellId;
+            spawningPoint->uptakeLineageId = entry.lineageId;
         }
         __syncthreads();
     }
@@ -193,6 +201,7 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     EntityFactory factory;
     factory.init(&data);
     cell.creature->genome = factory.cloneGenome(entry.genome);
+    cell.creature->updateGenomeColorBitset();
     cell.creature->lineageId = entry.lineageId;
     cell.creature->generation = entry.generation;
     boundConstructor->color = getGenomeColor(entry.genome);
@@ -249,6 +258,12 @@ __inline__ __device__ bool SpawningPointProcessor::hasNodes(Genome const* genome
 __inline__ __device__ int SpawningPointProcessor::getGenomeColor(Genome const* genome)
 {
     return calcMod(genome->genes[0].nodes[0].color, MAX_COLORS);
+}
+
+__inline__ __device__ bool SpawningPointProcessor::isUptakeCandidate(SpawningPoint const* spawningPoint, LineageStatisticsEntry const& entry)
+{
+    return entry.numCreatures > 0 && entry.representativeCellId != 0 && (entry.colorBitset & spawningPoint->restrictToColors) != 0
+        && !containsLineage(spawningPoint, entry.lineageId);
 }
 
 __inline__ __device__ bool SpawningPointProcessor::containsLineage(SpawningPoint const* spawningPoint, uint32_t lineageId)
