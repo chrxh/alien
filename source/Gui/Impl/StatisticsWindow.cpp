@@ -307,14 +307,14 @@ namespace
             }
             return std::nullopt;
         }
-        auto colorGroupsIt = sample.lineageColorGroups.find(lineageId);
-        if (colorGroupsIt == sample.lineageColorGroups.end()) {
+        auto colorGroups = sample.getLineageColorGroups(lineageId);
+        if (colorGroups.empty()) {
             return std::nullopt;
         }
         LineageDataPoint result;
-        for (auto const& colorGroup : colorGroupsIt->second) {
-            if (passesColorFilter(toInt(colorGroup.colorBitset), colorFilter)) {
-                result = result + colorGroup;
+        for (auto const& colorGroup : colorGroups) {
+            if (passesColorFilter(toInt(colorGroup.dataPoint.colorBitset), colorFilter)) {
+                result = result + colorGroup.dataPoint;
             }
         }
         return result;
@@ -523,10 +523,8 @@ void StatisticsWindow::updateTableData()
         LineageDisplayData lineage;
         lineage.id = toInt(lineageId);
         lineage.representativeCellId = entry->representativeCellId;
-        if (auto colorGroupsIt = lastSample.lineageColorGroups.find(lineageId); colorGroupsIt != lastSample.lineageColorGroups.end()) {
-            for (auto const& colorGroup : colorGroupsIt->second) {
-                addCreatures(lineage, colorGroup.colorBitset, colorGroup.numCreatures);
-            }
+        for (auto const& colorGroup : lastSample.getLineageColorGroups(lineageId)) {
+            addCreatures(lineage, colorGroup.dataPoint.colorBitset, colorGroup.dataPoint.numCreatures);
         }
         std::optional<LineageDataPoint> referenceEntry;
         auto referenceTimestep = 0.0;

@@ -1,38 +1,33 @@
 #include "ExtinctLineageAccumulator.h"
 
-namespace
-{
-    uint64_t toColorGroupKey(uint32_t lineageId, uint32_t colorBitset)
-    {
-        return (static_cast<uint64_t>(colorBitset) << 32) | lineageId;
-    }
-}
-
 void ExtinctLineageAccumulator::addExtinctLineageValues(DataPointCollection& dataPoints)
 {
-    std::unordered_map<uint64_t, AccumulatedValues> colorGroupValues;
-    for (auto const& [lineageId, colorGroups] : dataPoints.lineageColorGroups) {
-        for (auto const& colorGroup : colorGroups) {
-            auto& values = colorGroupValues[toColorGroupKey(lineageId, colorGroup.colorBitset)];
-            values.numCreatedCreatures = colorGroup.numCreatedCreatures;
-            values.totalMutations = colorGroup.totalMutations;
-            values.totalAttackedEnergy = colorGroup.totalAttackedEnergy;
-            values.totalMuscleActivity = colorGroup.totalMuscleActivity;
-        }
-    }
-
     // Archive color groups that disappeared; the engine keeps the color groups of a lineage until the lineage becomes extinct
+    auto const& colorGroups = dataPoints.lineageColorGroups;
+    auto colorGroupIt = colorGroups.begin();
     for (auto const& [key, lastValues] : _lastColorGroupValues) {
-        if (colorGroupValues.contains(key)) {
+        while (colorGroupIt != colorGroups.end() && colorGroupIt->getKey() < key) {
+            ++colorGroupIt;
+        }
+        if (colorGroupIt != colorGroups.end() && colorGroupIt->getKey() == key) {
             continue;
         }
-        auto& extinctValues = _extinctValues[static_cast<uint32_t>(key >> 32)];
+        auto& extinctValues = _extinctValues[static_cast<uint32_t>(key)];
         extinctValues.numCreatedCreatures += lastValues.numCreatedCreatures;
         extinctValues.totalMutations += lastValues.totalMutations;
         extinctValues.totalAttackedEnergy += lastValues.totalAttackedEnergy;
         extinctValues.totalMuscleActivity += lastValues.totalMuscleActivity;
     }
-    _lastColorGroupValues = std::move(colorGroupValues);
+
+    _lastColorGroupValues.clear();
+    for (auto const& colorGroup : colorGroups) {
+        auto& [key, values] = _lastColorGroupValues.emplace_back();
+        key = colorGroup.getKey();
+        values.numCreatedCreatures = colorGroup.dataPoint.numCreatedCreatures;
+        values.totalMutations = colorGroup.dataPoint.totalMutations;
+        values.totalAttackedEnergy = colorGroup.dataPoint.totalAttackedEnergy;
+        values.totalMuscleActivity = colorGroup.dataPoint.totalMuscleActivity;
+    }
 
     // Add the archived values back to dataPoints
     for (auto const& [colorBitset, extinctValues] : _extinctValues) {

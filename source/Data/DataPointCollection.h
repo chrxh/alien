@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
+#include <span>
 
 // Summable statistics of all creatures sharing one colorBitset; the fields mirror the aggregatable part of
 // LineageDataPoint (everything except colorBitset and representativeCellId) so that the same metric derivation
@@ -47,6 +48,16 @@ struct LineageDataPoint
     LineageDataPoint operator/(double divisor) const;
 };
 
+// Creatures of a lineage that share the genome colors in dataPoint.colorBitset
+struct LineageColorGroupDataPoint
+{
+    uint32_t lineageId = 0;
+    LineageDataPoint dataPoint;
+
+    // Lineage id in the upper and color bitset in the lower half, so that the keys are ordered by lineage first
+    uint64_t getKey() const { return (static_cast<uint64_t>(lineageId) << 32) | dataPoint.colorBitset; }
+};
+
 struct DataPointCollection
 {
     double timestep = 0;
@@ -56,7 +67,9 @@ struct DataPointCollection
     // assembled by summing the buckets whose colorBitset has no colors outside the filter
     std::unordered_map<uint32_t, ColorOverallDataPoint> overall;
     std::unordered_map<uint32_t, LineageDataPoint> lineages;
-    std::unordered_map<uint32_t, std::vector<LineageDataPoint>> lineageColorGroups;  // Lineages broken down by the genome colors of their creatures
+    std::vector<LineageColorGroupDataPoint> lineageColorGroups;  // Lineages broken down by the genome colors of their creatures, sorted by key
+
+    std::span<LineageColorGroupDataPoint const> getLineageColorGroups(uint32_t lineageId) const;
 
     DataPointCollection operator+(DataPointCollection const& other) const;
     DataPointCollection operator/(double divisor) const;

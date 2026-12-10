@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include "DataPointCollection.h"
 
@@ -28,6 +29,12 @@ private:
         double totalMuscleActivity = 0;
     };
 
-    std::unordered_map<uint64_t, AccumulatedValues> _lastColorGroupValues;  // Key: color bitset in the upper and lineage id in the lower half
-    std::unordered_map<uint32_t, AccumulatedValues> _extinctValues;         // Key: color bitset
+    struct ColorGroupValues
+    {
+        uint64_t key = 0;  // See LineageColorGroupDataPoint::getKey
+        AccumulatedValues values;
+    };
+
+    std::vector<ColorGroupValues> _lastColorGroupValues;             // Sorted by key
+    std::unordered_map<uint32_t, AccumulatedValues> _extinctValues;  // Key: color bitset
 };

@@ -9,7 +9,8 @@
 
 // Fixed-size hash map in global device memory with open addressing and linear probing, keyed by a lineage id that can be
 // combined with a color bitset (see toKey). Entries are never removed; a map is either reset as a whole or rebuilt into a
-// second map (see SimulationStatistics).
+// second map (see SimulationStatistics). The slot index only depends on the lineage id, so all keys of a lineage lie in one
+// probe sequence (see containsLineage).
 // The entry type must be trivially copyable and start with the key member `uint64_t key`, because free slots are marked
 // by writing EmptyKey into the leading eight bytes of every entry.
 template <typename Entry>
@@ -95,6 +96,23 @@ public:
         return NoLineageSlot;
     }
 
+    // Whether there is a key of the lineage with any color bitset
+    __inline__ __device__ bool containsLineage(uint32_t lineageId) const
+    {
+        auto index = toSlotIndex(toKey(lineageId));
+        for (int i = 0; i < Capacity; ++i) {
+            auto slotKey = _entries[index].key;
+            if (slotKey == EmptyKey) {
+                return false;
+            }
+            if (toLineageId(slotKey) == lineageId) {
+                return true;
+            }
+            index = toNextSlotIndex(index);
+        }
+        return false;
+    }
+
     // Not synchronized: may only be called while no other thread accesses the map
     __inline__ __device__ void resetSlot(int index)
     {
@@ -106,12 +124,8 @@ public:
 
 private:
     static auto constexpr KnuthHashFactor = 2654435761u;
-    static auto constexpr ColorHashFactor = 0x85ebca6bu;
 
-    __inline__ __device__ static int toSlotIndex(uint64_t key)
-    {
-        return toInt((toLineageId(key) * KnuthHashFactor ^ toColorBitset(key) * ColorHashFactor) & (Capacity - 1));
-    }
+    __inline__ __device__ static int toSlotIndex(uint64_t key) { return toInt((toLineageId(key) * KnuthHashFactor) & (Capacity - 1)); }
     __inline__ __device__ static int toNextSlotIndex(int index) { return (index + 1) & (Capacity - 1); }
 
     Entry* _entries;

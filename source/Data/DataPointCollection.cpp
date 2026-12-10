@@ -100,16 +100,18 @@ DataPointCollection DataPointCollection::operator+(DataPointCollection const& ot
             result.lineages.emplace(lineageId, dataPoint);
         }
     }
-    result.lineageColorGroups = lineageColorGroups;
-    for (auto const& [lineageId, otherColorGroups] : other.lineageColorGroups) {
-        auto& colorGroups = result.lineageColorGroups[lineageId];
-        for (auto const& otherColorGroup : otherColorGroups) {
-            auto it = std::ranges::find(colorGroups, otherColorGroup.colorBitset, &LineageDataPoint::colorBitset);
-            if (it != colorGroups.end()) {
-                *it = *it + otherColorGroup;
-            } else {
-                colorGroups.emplace_back(otherColorGroup);
-            }
+    result.lineageColorGroups.reserve(lineageColorGroups.size() + other.lineageColorGroups.size());
+    auto it = lineageColorGroups.begin();
+    auto otherIt = other.lineageColorGroups.begin();
+    while (it != lineageColorGroups.end() || otherIt != other.lineageColorGroups.end()) {
+        if (otherIt == other.lineageColorGroups.end() || (it != lineageColorGroups.end() && it->getKey() < otherIt->getKey())) {
+            result.lineageColorGroups.emplace_back(*it++);
+        } else if (it == lineageColorGroups.end() || otherIt->getKey() < it->getKey()) {
+            result.lineageColorGroups.emplace_back(*otherIt++);
+        } else {
+            result.lineageColorGroups.push_back({it->lineageId, it->dataPoint + otherIt->dataPoint});
+            ++it;
+            ++otherIt;
         }
     }
     return result;
@@ -129,10 +131,14 @@ DataPointCollection DataPointCollection::operator/(double divisor) const
         dataPoint = dataPoint / divisor;
     }
     result.lineageColorGroups = lineageColorGroups;
-    for (auto& [lineageId, colorGroups] : result.lineageColorGroups) {
-        for (auto& colorGroup : colorGroups) {
-            colorGroup = colorGroup / divisor;
-        }
+    for (auto& colorGroup : result.lineageColorGroups) {
+        colorGroup.dataPoint = colorGroup.dataPoint / divisor;
     }
     return result;
+}
+
+std::span<LineageColorGroupDataPoint const> DataPointCollection::getLineageColorGroups(uint32_t lineageId) const
+{
+    auto colorGroups = std::ranges::equal_range(lineageColorGroups, lineageId, {}, &LineageColorGroupDataPoint::lineageId);
+    return {colorGroups.begin(), colorGroups.end()};
 }

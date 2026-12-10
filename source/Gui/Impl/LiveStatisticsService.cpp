@@ -15,7 +15,7 @@ namespace
     void discardColorGroups(DataPointCollection& dataPoint)
     {
         if (!dataPoint.lineageColorGroups.empty()) {
-            std::exchange(dataPoint.lineageColorGroups, {});  // Unlike clear(), this also releases the buckets
+            std::exchange(dataPoint.lineageColorGroups, {});  // Unlike clear(), this also releases the memory
         }
     }
 }

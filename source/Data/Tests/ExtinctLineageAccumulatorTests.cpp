@@ -26,7 +26,7 @@ protected:
     {
         DataPointCollection result;
         for (auto const& [lineageId, lineage] : lineageEntries) {
-            result.lineageColorGroups[lineageId].emplace_back(lineage);
+            result.lineageColorGroups.push_back({lineageId, lineage});
             auto& colorPoint = result.overall[lineage.colorBitset];
             colorPoint.numCreatures += lineage.numCreatures;
             colorPoint.numCreatedCreatures += lineage.numCreatedCreatures;
@@ -55,6 +55,15 @@ TEST_F(ExtinctLineageAccumulatorTests, extinctLineageStillContributes)
 
     EXPECT_DOUBLE_EQ(35.0, dataPoints.overall.at(0b01).numCreatedCreatures);
     EXPECT_DOUBLE_EQ(6.0, dataPoints.overall.at(0b01).totalMutations);
+}
+
+TEST_F(ExtinctLineageAccumulatorTests, extinctLineageBetweenLivingLineages)
+{
+    addDataPoint({createLineageEntry(1, 0b01, 10, 2.0), createLineageEntry(2, 0b01, 20, 3.0), createLineageEntry(3, 0b01, 30, 4.0)});
+    auto dataPoints = addDataPoint({createLineageEntry(1, 0b01, 11, 2.0), createLineageEntry(3, 0b01, 31, 4.0)});
+
+    EXPECT_DOUBLE_EQ(62.0, dataPoints.overall.at(0b01).numCreatedCreatures);
+    EXPECT_DOUBLE_EQ(9.0, dataPoints.overall.at(0b01).totalMutations);
 }
 
 TEST_F(ExtinctLineageAccumulatorTests, extinctLineageUsesLastKnownValues)

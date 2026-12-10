@@ -472,7 +472,7 @@ struct Creature
     uint32_t numDetectedBy;
     uint32_t detectedByCapacity;
     int locked;
-    uint32_t genomeColorBitset;  // Updated in every statistics timestep and when the genome is replaced
+    uint32_t genomeColorBitset;  // Must be updated whenever the genome is replaced or changed
 
     __device__ __inline__ bool isSameLineage(Creature* other)
     {

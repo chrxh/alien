@@ -8,6 +8,7 @@ namespace
     std::vector<LineageStatisticsEntry> aggregateLineages(std::vector<LineageStatisticsEntry> const& sortedColorGroupEntries)
     {
         std::vector<LineageStatisticsEntry> result;
+        result.reserve(sortedColorGroupEntries.size());
         for (auto const& group : sortedColorGroupEntries) {
             if (result.empty() || result.back().lineageId != group.lineageId) {
                 LineageStatisticsEntry lineage;
@@ -44,7 +45,6 @@ void SimulationStatistics::init()
     CudaMemoryManager::getInstance().acquireMemory<ObjectStatisticsEntry>(1, _objectStatisticsEntry);
     CudaMemoryManager::getInstance().acquireMemory<LineageStatisticsEntry>(LineageStatisticsEntriesCapacity, _lineageStatisticsEntries);
     _lineageMap.init();
-    _livingLineageMap.init();
     for (auto& map : _accumulatorMaps) {
         map.init();
     }
@@ -59,7 +59,6 @@ void SimulationStatistics::free()
     CudaMemoryManager::getInstance().freeMemory(_objectStatisticsEntry);
     CudaMemoryManager::getInstance().freeMemory(_lineageStatisticsEntries);
     _lineageMap.free();
-    _livingLineageMap.free();
     for (auto& map : _accumulatorMaps) {
         map.free();
     }

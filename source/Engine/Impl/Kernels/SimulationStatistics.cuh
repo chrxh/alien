@@ -44,9 +44,9 @@ public:
     __inline__ __device__ void addLineageEnergy(int slotIndex, float energy);
     __inline__ __device__ void updateLineageRepresentativeCell(int slotIndex, uint32_t generation, uint64_t cellId);
 
-    // Copies the used slots of the lineage map into a dense array which can be read back by the host. Afterwards the
-    // accumulated values of genome colors that no creature of a living lineage has any more are appended, so that they
-    // remain visible until the lineage dies out.
+    // Copies the used slots of the lineage map into a dense array which can be read back by the host. The accumulated
+    // values of genome colors that no creature of a living lineage has any more are added as well, so that they remain
+    // visible until the lineage dies out.
     __inline__ __device__ void compactLineageSlot(int index);
     __inline__ __device__ void compactAccumulatorSlotWithoutCreatures(int index);
     __inline__ __device__ int getNumLineageStatisticsEntries() const;
@@ -89,10 +89,6 @@ private:
         double totalAttackedEnergy;
         double totalMuscleActivity;
     };
-    struct LivingLineageEntry
-    {
-        uint64_t key;  // Lineage id without colors, EmptyKey = slot is unused
-    };
     struct StatisticsControl
     {
         uint32_t numCompactedLineageEntries;  // Number of elements added to _lineageStatisticsEntries
@@ -100,7 +96,6 @@ private:
     };
 
     using AccumulatorMap = LineageIdMap<LineageAccumulatorEntry>;
-    using LivingLineageMap = LineageIdMap<LivingLineageEntry>;
 
     // Entries of the color groups with creatures plus entries of the color groups that only have accumulated values
     static auto constexpr LineageStatisticsEntriesCapacity = LineageMap::Capacity + AccumulatorMap::Capacity;
@@ -123,7 +118,6 @@ private:
 
     // Values of the current timestep and their dense representation for the host
     LineageMap _lineageMap;
-    LivingLineageMap _livingLineageMap;
     LineageStatisticsEntry* _lineageStatisticsEntries;
 
     // Accumulated values, double buffered for garbage collection
@@ -182,13 +176,11 @@ __inline__ __device__ void SimulationStatistics::addInternalEnergy(float value)
 __inline__ __device__ void SimulationStatistics::resetLineageMapSlot(int index)
 {
     _lineageMap.resetSlot(index);
-    _livingLineageMap.resetSlot(index);
 }
 
 __inline__ __device__ void SimulationStatistics::resetLineageMapCounters()
 {
     _lineageMap.resetNumUsedSlots();
-    _livingLineageMap.resetNumUsedSlots();
     _control->numCompactedLineageEntries = 0;
 }
 
@@ -233,7 +225,6 @@ __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
     if (slot.key == LineageMap::EmptyKey || slot.numCreatures == 0) {
         return;
     }
-    _livingLineageMap.insertOrFind(LivingLineageMap::toKey(LineageMap::toLineageId(slot.key)));
 
     auto entry = slot.toStatisticsEntry();
     auto const& accumulatorMap = getActiveAccumulatorMap();
@@ -353,7 +344,7 @@ __inline__ __device__ void SimulationStatistics::copyAccumulatedValues(LineageAc
 
 __inline__ __device__ bool SimulationStatistics::isLineageAlive(uint64_t key) const
 {
-    return _livingLineageMap.find(LivingLineageMap::toKey(AccumulatorMap::toLineageId(key))) != NoLineageSlot;
+    return _lineageMap.containsLineage(AccumulatorMap::toLineageId(key));
 }
 
 __inline__ __device__ SimulationStatistics::AccumulatorMap& SimulationStatistics::getActiveAccumulatorMap()

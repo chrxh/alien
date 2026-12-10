@@ -36,12 +36,14 @@ DataPointCollection StatisticsConverterService::convert(StatisticsEntry const& s
     auto unixEpoch = std::chrono::time_point<std::chrono::system_clock>();
     result.systemClock = toDouble(std::chrono::duration_cast<std::chrono::seconds>(now - unixEpoch).count());
 
+    result.lineages.reserve(statisticsEntry.lineageEntries.size());
     for (auto const& entry : statisticsEntry.lineageEntries) {
         result.lineages[entry.lineageId] = toLineageDataPoint(entry);
     }
+    result.lineageColorGroups.reserve(statisticsEntry.colorGroupEntries.size());
     for (auto const& entry : statisticsEntry.colorGroupEntries) {
         auto point = toLineageDataPoint(entry);
-        result.lineageColorGroups[entry.lineageId].emplace_back(point);
+        result.lineageColorGroups.push_back({entry.lineageId, point});
 
         // Aggregate the color group into the overall bucket of its colorBitset; the object counts are not per-color
         // (they also cover non-creature objects) and are read live from the engine instead
