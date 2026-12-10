@@ -180,6 +180,30 @@ namespace
     }
 }
 
+TEST_F(StatisticsTests, revivedLineageStartsFromZero)
+{
+    auto genome = createTestGenome();
+    genome._mutationRates._neuronMutations[0] =
+        NeuronMutationDesc().nodeProbability(1.0f).weightChangeSigma(1.0f).biasChangeSigma(1.0f).actfnChangeProbability(1.0f);
+
+    auto parameters = _parameters;
+    parameters.newLineageThreshold.value = 1.0e30f;
+    _simulationFacade->setSimulationParameters(parameters);
+
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(1)}, CreatureDesc().lineageId(45), genome));
+    for (int i = 0; i < 10; ++i) {
+        _simulationFacade->testOnly_mutate(1);
+    }
+    _simulationFacade->calcTimesteps(1);
+    ASSERT_GT(findLineageEntry(_simulationFacade->getStatisticsEntry(), 45).totalMutations, 0.0);
+
+    // The lineage dies out and is revived later, e.g. by a spawning point; its former values are kept by the host
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(2)}, CreatureDesc().lineageId(46), GenomeDesc()));
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(3)}, CreatureDesc().lineageId(45), genome));
+
+    EXPECT_EQ(0.0, findLineageEntry(_simulationFacade->getStatisticsEntry(), 45).totalMutations);
+}
+
 // Parameter: whether the cell type is activated by the neural network
 class StatisticsTests_CellTypeActivation
     : public StatisticsTests

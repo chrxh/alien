@@ -9,8 +9,8 @@
 // The accumulated counters of the overall statistics (numCreatedCreatures, totalMutations, totalAttackedEnergy,
 // totalMuscleActivity) are summed up from the color groups of the currently living lineages only, so they would drop as
 // soon as a lineage becomes extinct although they are meant to increase monotonically. This class remembers the last
-// known counters of the color groups of extinct lineages and adds them back.
-// Note: a lineage id that reappears after its extinction (only possible for imported objects) is counted twice.
+// known counters of the color groups of extinct lineages and adds them back. The engine resets the counters of extinct
+// lineages, so a lineage id that reappears later, e.g. from a spawning point, starts from zero and is not counted twice.
 class ExtinctLineageAccumulator
 {
 public:

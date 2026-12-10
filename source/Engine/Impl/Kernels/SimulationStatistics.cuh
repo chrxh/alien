@@ -46,7 +46,8 @@ public:
 
     // Copies the used slots of the lineage map into a dense array which can be read back by the host. The accumulated
     // values of genome colors that no creature of a living lineage has any more are added as well, so that they remain
-    // visible until the lineage dies out.
+    // visible until the lineage dies out. Then the host keeps them, and they are reset here so that a lineage id revived
+    // later, e.g. by a spawning point, is not counted twice.
     __inline__ __device__ void compactLineageSlot(int index);
     __inline__ __device__ void compactAccumulatorSlotWithoutCreatures(int index);
     __inline__ __device__ int getNumLineageStatisticsEntries() const;
@@ -237,8 +238,15 @@ __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
 
 __inline__ __device__ void SimulationStatistics::compactAccumulatorSlotWithoutCreatures(int index)
 {
-    auto const& accumulatorSlot = getActiveAccumulatorMap().at(index);
-    if (accumulatorSlot.key == AccumulatorMap::EmptyKey || _lineageMap.find(accumulatorSlot.key) != NoLineageSlot || !isLineageAlive(accumulatorSlot.key)) {
+    auto& accumulatorSlot = getActiveAccumulatorMap().at(index);
+    if (accumulatorSlot.key == AccumulatorMap::EmptyKey || _lineageMap.find(accumulatorSlot.key) != NoLineageSlot) {
+        return;
+    }
+    if (!isLineageAlive(accumulatorSlot.key)) {
+        accumulatorSlot.numCreatedCreatures = 0;
+        accumulatorSlot.totalMutations = 0;
+        accumulatorSlot.totalAttackedEnergy = 0;
+        accumulatorSlot.totalMuscleActivity = 0;
         return;
     }
     LineageStatisticsEntry entry;
