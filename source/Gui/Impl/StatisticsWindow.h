@@ -100,7 +100,7 @@ private:
     std::array<uint32_t, MAX_COLORS> _cellColors = {};
 
     std::set<int64_t> _selectedLineageIds;
-    int _colorFilter = 0;  // Colors that the genome of a creature may have to be counted, 0 = all creatures
+    int _colorFilter = 0x3ff;  // Colors that the genome of a creature may have to be counted
     std::array<uint64_t, MAX_COLORS> _numLineagesByColor = {};
 
     int _sortColumnIndex = 1;  // 0 = lineage column, 1..NumMetrics = metric columns

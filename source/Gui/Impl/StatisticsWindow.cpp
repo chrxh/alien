@@ -262,7 +262,7 @@ namespace
     // A creature passes if its genome has no colors outside the filter
     bool passesColorFilter(int colorBitset, int colorFilter)
     {
-        return colorFilter == 0 || (colorBitset & ~colorFilter) == 0;
+        return (colorBitset & ~colorFilter) == 0;
     }
 
     // Sum of the per-color buckets that pass the filter; every creature falls into exactly one bucket
@@ -301,7 +301,7 @@ namespace
     // Sum over the creatures of a lineage that pass the filter; empty if the sample holds no data of the lineage
     std::optional<LineageDataPoint> getFilteredLineageEntry(DataPointCollection const& sample, uint32_t lineageId, int colorFilter)
     {
-        if (colorFilter == 0) {
+        if (colorFilter == AllColorsFilter) {
             if (auto const* entry = findLineageEntry(sample, lineageId)) {
                 return *entry;
             }
@@ -393,8 +393,8 @@ void StatisticsWindow::initIntern()
     _lastSteps = GlobalSettings::get().getValue("windows.statistics.last steps", _lastSteps);
     _plotHeight = GlobalSettings::get().getValue("windows.statistics.plot height", _plotHeight);
     _colorFilter = GlobalSettings::get().getValue("windows.statistics.color filter", _colorFilter);
-    if (_colorFilter == AllColorsFilter) {  // Older versions stored every color for "All"
-        _colorFilter = 0;
+    if (_colorFilter == 0) {  // An empty filter would show no lineages after a restart
+        _colorFilter = AllColorsFilter;
     }
     _sortColumnIndex = GlobalSettings::get().getValue("windows.statistics.sort column", _sortColumnIndex);
     _sortAscending = GlobalSettings::get().getValue("windows.statistics.sort ascending", _sortAscending);
@@ -945,19 +945,23 @@ void StatisticsWindow::processFilterBar()
         "whose genome has no other colors. A lineage is listed if at least one of its creatures is counted.");
     ImGui::SameLine(0, scale(12.0f));
 
+    // Deselecting a color also deselects All
     ImGui::PushID("all");
-    if (filterChip("All", _colorFilter == 0, 0, _cellColors)) {
-        _colorFilter = 0;
+    if (filterChip("All", _colorFilter == AllColorsFilter, 0, _cellColors)) {
+        _colorFilter = _colorFilter == AllColorsFilter ? 0 : AllColorsFilter;
     }
     ImGui::PopID();
 
-    // A selected color without lineages stays listed so that it can be deselected
+    // A selected color without lineages stays listed so that it can be deselected, unless every color is selected
+    auto selectsEveryColor = _colorFilter == AllColorsFilter;
     std::vector<int> listedColors;
+    auto listedColorBitset = 0;
     auto widthWithCounts = 0.0f;
     for (auto const& [color, numLineages] : _numLineagesByColor | std::views::enumerate) {
         auto isSelected = (_colorFilter & (1 << color)) != 0;
-        if (numLineages > 0 || isSelected) {
+        if (numLineages > 0 || (isSelected && !selectsEveryColor)) {
             listedColors.emplace_back(toInt(color));
+            listedColorBitset |= 1 << color;
             widthWithCounts += scale(FilterChipSpacing) + calcFilterChipWidth(StringHelper::format(numLineages), true);
         }
     }
@@ -968,7 +972,7 @@ void StatisticsWindow::processFilterBar()
         ImGui::SameLine(0, scale(FilterChipSpacing));
         ImGui::PushID(color);
         if (filterChip(showCounts ? StringHelper::format(numLineages) : "", (_colorFilter & (1 << color)) != 0, 1 << color, _cellColors)) {
-            _colorFilter ^= 1 << color;
+            _colorFilter = (_colorFilter & listedColorBitset) ^ (1 << color);
         }
         ImGui::PopID();
         AlienGui::Tooltip(AlienGui::TooltipParameters().text(getNumLineagesTooltip(numLineages)));
