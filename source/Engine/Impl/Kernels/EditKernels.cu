@@ -94,6 +94,7 @@ __global__ void cudaInjectGenomeToSelectedCreatures(SimulationData data, Genome*
         }
         auto oldGenome = alienAtomicExch(&object->typeData.cell.creature->genome, *newGenome);
         if (oldGenome != *newGenome) {
+            object->typeData.cell.creature->updateGenomeColorBitset();
             atomicAdd(counter, 1);
         }
     }

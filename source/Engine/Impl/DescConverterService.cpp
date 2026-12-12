@@ -1039,7 +1039,10 @@ SpawningPointDesc DescConverterService::createSpawningPointDesc(TOs const& to, i
     for (auto const& genomeEntryTO : getArrayFromHeap<SpawningPointGenomeTO>(to.heap, spawningPointTO.genomesDataIndex, spawningPointTO.numGenomes)) {
         auto lineageId = genomeEntryTO.lineageId;
         NumberGenerator::get().adaptMaxLineageId(lineageId);
-        result._genomes.emplace_back(SpawningPointGenomeDesc().genome(createGenomeDesc(to, toInt(genomeEntryTO.genomeArrayIndex))).lineageId(toInt(lineageId)));
+        result._genomes.emplace_back(SpawningPointGenomeDesc()
+                                         .genome(createGenomeDesc(to, toInt(genomeEntryTO.genomeArrayIndex)))
+                                         .lineageId(toInt(lineageId))
+                                         .generation(toInt(genomeEntryTO.generation)));
     }
     return result;
 }
@@ -1722,7 +1725,7 @@ void DescConverterService::convertSpawningPointToTO(
         convertGenomeToTO(genomeTOs, geneTOs, nodeTOs, heap, entry._genome, genomeTOIndexById);
         auto lineageId = static_cast<uint32_t>(entry._lineageId);
         NumberGenerator::get().adaptMaxLineageId(lineageId);
-        genomeEntryTOs.emplace_back(SpawningPointGenomeTO{genomeTOs.size() - 1, lineageId});
+        genomeEntryTOs.emplace_back(SpawningPointGenomeTO{genomeTOs.size() - 1, lineageId, static_cast<uint32_t>(std::max(0, entry._generation))});
     }
     spawningPointTO.numGenomes = static_cast<uint32_t>(genomeEntryTOs.size());
     spawningPointTO.genomesDataIndex = addAlignedArrayToHeap(heap, genomeEntryTOs);

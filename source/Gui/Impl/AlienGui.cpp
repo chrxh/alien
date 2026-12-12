@@ -3168,12 +3168,16 @@ void AlienGui::StatusBar(StatusBarParameters const& parameters)
 void AlienGui::Tooltip(TooltipParameters const& parameters)
 {
     if (ImGui::IsItemHovered(parameters._hoveredFlags) && (!parameters._delay || GImGui->HoveredIdTimer > HoveredTimer)) {
-        auto text = parameters._textFunc.has_value() ? (*parameters._textFunc)() : parameters._text;
         ImGui::BeginTooltip();
         ImGui::PushStyleColor(ImGuiCol_Text, Const::TextTooltipColor.Value);
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-        ImGui::TextUnformatted(text.c_str());
-        ImGui::PopTextWrapPos();
+        if (parameters._contentFunc.has_value()) {
+            (*parameters._contentFunc)();
+        } else {
+            auto text = parameters._textFunc.has_value() ? (*parameters._textFunc)() : parameters._text;
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
+            ImGui::TextUnformatted(text.c_str());
+            ImGui::PopTextWrapPos();
+        }
         ImGui::PopStyleColor();
         ImGui::EndTooltip();
     }

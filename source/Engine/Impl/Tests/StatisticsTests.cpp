@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <iterator>
 #include <stdexcept>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -52,6 +54,35 @@ TEST_F(StatisticsTests, basicCounts)
     EXPECT_EQ(1u, entry43->sumCreatureCells);
     EXPECT_EQ(5u, entry43->sumCreatureGenerations);
     EXPECT_GT(entry43->sumCreatureEnergy, 0.0);
+}
+
+TEST_F(StatisticsTests, lineageBrokenDownByGenomeColors)
+{
+    auto genomeA = GenomeDesc().genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(5)})});
+    auto genomeB = GenomeDesc().genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(7)})});
+    auto data = ContentDesc()
+                    .addCreature({ObjectDesc().id(1)}, CreatureDesc().lineageId(44).generation(3), genomeA)
+                    .addCreature({ObjectDesc().id(2).pos({10.0f, 10.0f})}, CreatureDesc().lineageId(44).generation(5), genomeB)
+                    .addCreature({ObjectDesc().id(3).pos({20.0f, 20.0f})}, CreatureDesc().lineageId(44).generation(4), genomeB);
+
+    _simulationFacade->setSimulationData(data);
+
+    auto entries = _simulationFacade->getStatisticsEntry();
+    std::vector<LineageStatisticsEntry> colorGroups;
+    std::ranges::copy_if(entries.colorGroupEntries, std::back_inserter(colorGroups), [](auto const& entry) { return entry.numCreatures > 0; });
+    ASSERT_EQ(2, colorGroups.size());
+    EXPECT_EQ((1u << 2) | (1u << 5), colorGroups.at(0).colorBitset);
+    EXPECT_EQ(1, colorGroups.at(0).numCreatures);
+    EXPECT_EQ(1u, colorGroups.at(0).representativeCellId);
+    EXPECT_EQ((1u << 2) | (1u << 7), colorGroups.at(1).colorBitset);
+    EXPECT_EQ(2, colorGroups.at(1).numCreatures);
+    EXPECT_EQ(2u, colorGroups.at(1).representativeCellId);
+
+    ASSERT_EQ(1, entries.lineageEntries.size());
+    auto const& lineage = entries.lineageEntries.front();
+    EXPECT_EQ(3, lineage.numCreatures);
+    EXPECT_EQ((1u << 2) | (1u << 5) | (1u << 7), lineage.colorBitset);
+    EXPECT_EQ(2u, lineage.representativeCellId);
 }
 
 TEST_F(StatisticsTests, objectStatistics)
@@ -147,6 +178,30 @@ namespace
         }
         return *result;
     }
+}
+
+TEST_F(StatisticsTests, revivedLineageStartsFromZero)
+{
+    auto genome = createTestGenome();
+    genome._mutationRates._neuronMutations[0] =
+        NeuronMutationDesc().nodeProbability(1.0f).weightChangeSigma(1.0f).biasChangeSigma(1.0f).actfnChangeProbability(1.0f);
+
+    auto parameters = _parameters;
+    parameters.newLineageThreshold.value = 1.0e30f;
+    _simulationFacade->setSimulationParameters(parameters);
+
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(1)}, CreatureDesc().lineageId(45), genome));
+    for (int i = 0; i < 10; ++i) {
+        _simulationFacade->testOnly_mutate(1);
+    }
+    _simulationFacade->calcTimesteps(1);
+    ASSERT_GT(findLineageEntry(_simulationFacade->getStatisticsEntry(), 45).totalMutations, 0.0);
+
+    // The lineage dies out and is revived later, e.g. by a spawning point; its former values are kept by the host
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(2)}, CreatureDesc().lineageId(46), GenomeDesc()));
+    _simulationFacade->setSimulationData(ContentDesc().addCreature({ObjectDesc().id(3)}, CreatureDesc().lineageId(45), genome));
+
+    EXPECT_EQ(0.0, findLineageEntry(_simulationFacade->getStatisticsEntry(), 45).totalMutations);
 }
 
 // Parameter: whether the cell type is activated by the neural network

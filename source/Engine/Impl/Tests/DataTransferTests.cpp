@@ -172,7 +172,8 @@ TEST_F(DataTransferTests, spawningPoints)
             .genomes({
                 SpawningPointGenomeDesc()
                     .genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc(), NodeDesc()})}))
-                    .lineageId(4),
+                    .lineageId(4)
+                    .generation(17),
                 SpawningPointGenomeDesc().genome(GenomeDesc().name("Second").genes({GeneDesc().nodes({NodeDesc().color(1), NodeDesc()})})).lineageId(9),
             }),
         SpawningPointDesc()

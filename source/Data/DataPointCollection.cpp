@@ -1,5 +1,7 @@
 #include "DataPointCollection.h"
 
+#include <algorithm>
+
 ColorOverallDataPoint ColorOverallDataPoint::operator+(ColorOverallDataPoint const& other) const
 {
     ColorOverallDataPoint result;
@@ -38,7 +40,9 @@ LineageDataPoint LineageDataPoint::operator+(LineageDataPoint const& other) cons
 {
     LineageDataPoint result;
     result.colorBitset = colorBitset | other.colorBitset;
-    result.representativeCellId = representativeCellId != 0 ? representativeCellId : other.representativeCellId;
+    auto otherIsRepresentative = other.representativeCellId != 0 && (representativeCellId == 0 || other.maxCreatureGeneration > maxCreatureGeneration);
+    result.representativeCellId = otherIsRepresentative ? other.representativeCellId : representativeCellId;
+    result.maxCreatureGeneration = std::max(maxCreatureGeneration, other.maxCreatureGeneration);
     result.numCreatures = numCreatures + other.numCreatures;
     result.numGenomes = numGenomes + other.numGenomes;
     result.sumCreatureCells = sumCreatureCells + other.sumCreatureCells;
@@ -58,6 +62,7 @@ LineageDataPoint LineageDataPoint::operator/(double divisor) const
     LineageDataPoint result;
     result.colorBitset = colorBitset;
     result.representativeCellId = representativeCellId;
+    result.maxCreatureGeneration = maxCreatureGeneration;
     result.numCreatures = numCreatures / divisor;
     result.numGenomes = numGenomes / divisor;
     result.sumCreatureCells = sumCreatureCells / divisor;
@@ -95,6 +100,20 @@ DataPointCollection DataPointCollection::operator+(DataPointCollection const& ot
             result.lineages.emplace(lineageId, dataPoint);
         }
     }
+    result.lineageColorGroups.reserve(lineageColorGroups.size() + other.lineageColorGroups.size());
+    auto it = lineageColorGroups.begin();
+    auto otherIt = other.lineageColorGroups.begin();
+    while (it != lineageColorGroups.end() || otherIt != other.lineageColorGroups.end()) {
+        if (otherIt == other.lineageColorGroups.end() || (it != lineageColorGroups.end() && it->getKey() < otherIt->getKey())) {
+            result.lineageColorGroups.emplace_back(*it++);
+        } else if (it == lineageColorGroups.end() || otherIt->getKey() < it->getKey()) {
+            result.lineageColorGroups.emplace_back(*otherIt++);
+        } else {
+            result.lineageColorGroups.push_back({it->lineageId, it->dataPoint + otherIt->dataPoint});
+            ++it;
+            ++otherIt;
+        }
+    }
     return result;
 }
 
@@ -111,5 +130,15 @@ DataPointCollection DataPointCollection::operator/(double divisor) const
     for (auto& [lineageId, dataPoint] : result.lineages) {
         dataPoint = dataPoint / divisor;
     }
+    result.lineageColorGroups = lineageColorGroups;
+    for (auto& colorGroup : result.lineageColorGroups) {
+        colorGroup.dataPoint = colorGroup.dataPoint / divisor;
+    }
     return result;
+}
+
+std::span<LineageColorGroupDataPoint const> DataPointCollection::getLineageColorGroups(uint32_t lineageId) const
+{
+    auto colorGroups = std::ranges::equal_range(lineageColorGroups, lineageId, {}, &LineageColorGroupDataPoint::lineageId);
+    return {colorGroups.begin(), colorGroups.end()};
 }

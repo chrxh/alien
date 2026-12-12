@@ -648,7 +648,7 @@ namespace
             for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
                 auto const& entry = spawningPoint->genomes[i];
                 entry.genome->genomeIndex = VALUE_NOT_SET_UINT64;
-                genomeEntryTOs[i] = SpawningPointGenomeTO{createGenomeTO(entry.genome, to), entry.lineageId};
+                genomeEntryTOs[i] = SpawningPointGenomeTO{createGenomeTO(entry.genome, to), entry.lineageId, entry.generation};
             }
         }
         spawningPointTO.color = spawningPoint->color;

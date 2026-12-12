@@ -397,7 +397,7 @@ TEST_F(SerializerServiceTests, spawningPoints)
             .timestepsSinceSpawn(45)
             .genomes({
                 SpawningPointGenomeDesc().genome(GenomeDesc().name("First").genes({GeneDesc().nodes({NodeDesc().color(2), NodeDesc().color(3)})})).lineageId(3),
-                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second")).lineageId(5),
+                SpawningPointGenomeDesc().genome(GenomeDesc().name("Second")).lineageId(5).generation(21),
             }));
     data._spawningPoints.emplace_back(SpawningPointDesc().pos({1.0f, 2.0f}));
     data.addCreature(

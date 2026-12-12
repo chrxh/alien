@@ -178,7 +178,7 @@ A spawning point builds creatures again and again from a list of genomes, see [S
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| Genome uptake interval | 10000 | Number of time steps after which each spawning point in the mode Collecting adds the genome of the most frequent lineage that passes its color filter and is not yet in its genome list. |
+| Genome uptake interval | 10000 | Number of time steps after which each spawning point in the mode Collecting adds the genome of a randomly chosen creature whose genome has no other colors than those of its color filter. |
 
 ## Mutations
 

@@ -4,6 +4,29 @@
 
 #include <Base/Definitions.h>
 
+namespace
+{
+    LineageDataPoint toLineageDataPoint(LineageStatisticsEntry const& entry)
+    {
+        LineageDataPoint result;
+        result.colorBitset = entry.colorBitset;
+        result.representativeCellId = entry.representativeCellId;
+        result.maxCreatureGeneration = entry.maxCreatureGeneration;
+        result.numCreatures = toDouble(entry.numCreatures);
+        result.numGenomes = toDouble(entry.numGenomes);
+        result.sumCreatureCells = toDouble(entry.sumCreatureCells);
+        result.sumCreatureGenerations = toDouble(entry.sumCreatureGenerations);
+        result.sumGenomeNodes = toDouble(entry.sumGenomeNodes);
+        result.sumMutationRates = toDouble(entry.sumMutationRates);
+        result.sumCreatureEnergy = toDouble(entry.sumCreatureEnergy);
+        result.numCreatedCreatures = toDouble(entry.numCreatedCreatures);
+        result.totalMutations = entry.totalMutations;
+        result.totalAttackedEnergy = entry.totalAttackedEnergy;
+        result.totalMuscleActivity = entry.totalMuscleActivity;
+        return result;
+    }
+}
+
 DataPointCollection StatisticsConverterService::convert(StatisticsEntry const& statisticsEntry, uint64_t timestep)
 {
     DataPointCollection result;
@@ -13,24 +36,16 @@ DataPointCollection StatisticsConverterService::convert(StatisticsEntry const& s
     auto unixEpoch = std::chrono::time_point<std::chrono::system_clock>();
     result.systemClock = toDouble(std::chrono::duration_cast<std::chrono::seconds>(now - unixEpoch).count());
 
+    result.lineages.reserve(statisticsEntry.lineageEntries.size());
     for (auto const& entry : statisticsEntry.lineageEntries) {
-        LineageDataPoint point;
-        point.colorBitset = entry.colorBitset;
-        point.representativeCellId = entry.representativeCellId;
-        point.numCreatures = toDouble(entry.numCreatures);
-        point.numGenomes = toDouble(entry.numGenomes);
-        point.sumCreatureCells = toDouble(entry.sumCreatureCells);
-        point.sumCreatureGenerations = toDouble(entry.sumCreatureGenerations);
-        point.sumGenomeNodes = toDouble(entry.sumGenomeNodes);
-        point.sumMutationRates = toDouble(entry.sumMutationRates);
-        point.sumCreatureEnergy = toDouble(entry.sumCreatureEnergy);
-        point.numCreatedCreatures = toDouble(entry.numCreatedCreatures);
-        point.totalMutations = entry.totalMutations;
-        point.totalAttackedEnergy = entry.totalAttackedEnergy;
-        point.totalMuscleActivity = entry.totalMuscleActivity;
-        result.lineages[entry.lineageId] = point;
+        result.lineages[entry.lineageId] = toLineageDataPoint(entry);
+    }
+    result.lineageColorGroups.reserve(statisticsEntry.colorGroupEntries.size());
+    for (auto const& entry : statisticsEntry.colorGroupEntries) {
+        auto point = toLineageDataPoint(entry);
+        result.lineageColorGroups.push_back({entry.lineageId, point});
 
-        // Aggregate the lineage into the overall bucket of its colorBitset; the object counts are not per-color
+        // Aggregate the color group into the overall bucket of its colorBitset; the object counts are not per-color
         // (they also cover non-creature objects) and are read live from the engine instead
         auto& colorPoint = result.overall[entry.colorBitset];
         colorPoint.numCreatures += point.numCreatures;

@@ -401,7 +401,7 @@ namespace
         {EntityAttribute::SpawningPointVelocity,
          "Velocity of the spawning point. Its seed moves along with it and pulls the creature under construction, until the creature is released."},
         {EntityAttribute::SpawningPointMode,
-         "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of frequent lineages to the list."},
+         "Fixed: only the user changes the genome list.\nCollecting: the spawning point also adds the genomes of randomly chosen creatures to the list."},
         {EntityAttribute::SpawningPointSeparation,
          "If enabled, the spawning point builds one creature at a time and releases it when it is finished. If disabled, one creature "
          "grows attached to a cell at the spawning point and is built again from a random genome of the list as soon as it gets separated."},
@@ -413,12 +413,13 @@ namespace
          "repetition. With infinitely many repetitions, it grows until it gets separated."},
         {EntityAttribute::SpawningPointAutoTriggerInterval, "Number of time steps between the construction of two cells of a creature."},
         {EntityAttribute::SpawningPointMaxNumGenomes, "Maximum number of genomes in the list. A new genome replaces the oldest one when the list is full."},
-        {EntityAttribute::SpawningPointRestrictToColors, "Only lineages with cells of these colors are added to the list."},
+        {EntityAttribute::SpawningPointRestrictToColors, "Only genomes without other colors than these are added to the list."},
         {EntityAttribute::SpawningPointColor,
          "Color of the spawning point. Its seeds receive energy according to the simulation parameter 'Inflow for spawning points' of this color."},
         {EntityAttribute::SpawningPointRadius, "Radius of the circle that marks the spawning point in the world."},
         {EntityAttribute::SpawningPointGenomes,
-         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes."},
+         "The spawning point builds each creature from a randomly chosen genome of this list. Injector cells cannot change the genomes. Spawned "
+         "creatures count their generations on from the generation of their genome, which is 0 for genomes from the editor."},
     });
 
     constexpr bool isComplete()

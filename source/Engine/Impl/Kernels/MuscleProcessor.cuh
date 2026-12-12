@@ -557,7 +557,8 @@ __inline__ __device__ void MuscleProcessor::directMovement(SimulationData& data,
     object->vel += direction;
     auto velocityChange = Math::length(direction);
     if (velocityChange > NEAR_ZERO) {
-        statistics.addMuscleActivity(object->typeData.cell.creature->lineageId, velocityChange);
+        auto const& creature = *object->typeData.cell.creature;
+        statistics.addMuscleActivity(creature.lineageId, creature.genomeColorBitset, velocityChange);
     }
     object->typeData.cell.cellTypeData.muscle.lastMovementX = direction.x;
     object->typeData.cell.cellTypeData.muscle.lastMovementY = direction.y;
@@ -679,7 +680,8 @@ __inline__ __device__ void MuscleProcessor::applyAcceleration(SimulationStatisti
     }
     auto sumVelocityChanges = Math::length(accPerCell) * toFloat(chainLength);
     if (sumVelocityChanges > NEAR_ZERO) {
-        statistics.addMuscleActivity(object->typeData.cell.creature->lineageId, sumVelocityChanges);
+        auto const& creature = *object->typeData.cell.creature;
+        statistics.addMuscleActivity(creature.lineageId, creature.genomeColorBitset, sumVelocityChanges);
     }
 }
 

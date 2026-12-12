@@ -27,6 +27,9 @@ __global__ void cudaTestMutate(SimulationData data, SimulationStatistics statist
 
         if (shouldMutate) {
             MutationProcessor::applyMutations(data, statistics, object->typeData.cell.creature, object->typeData.cell.creature->genome);
+            if (laneId == 0) {
+                object->typeData.cell.creature->updateGenomeColorBitset();
+            }
         }
         block.sync();
     }

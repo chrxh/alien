@@ -640,8 +640,8 @@ ParametersSpec const& SimulationParameters::getSpec()
                     ParameterSpec()
                         .name("Genome uptake interval")
                         .reference(IntSpec().member(&SimulationParameters::spawningPointGenomeUptakeInterval).min(10000).max(1e7).logarithmic(true).infinity(true))
-                        .description("Number of time steps after which each spawning point in the mode Collecting adds the genome of the most frequent "
-                                     "lineage that passes its color filter and is not yet in its genome list."),
+                        .description("Number of time steps after which each spawning point in the mode Collecting adds the genome of a randomly chosen "
+                                     "creature whose genome has no other colors than those of its color filter."),
                 }),
             ParameterGroupSpec()
                 .name("Mutations")

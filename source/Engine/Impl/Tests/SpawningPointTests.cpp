@@ -162,6 +162,21 @@ TEST_F(SpawningPointTests, spawnCreature)
     EXPECT_NEAR(3 * normalEnergy, getEnergy(actualData), 1.0f);
 }
 
+TEST_F(SpawningPointTests, spawnCreature_continueGenerationOfGenome)
+{
+    setExternalEnergy(10000.0f);
+    auto spawningPoint = createDueSpawningPoint(createGenome("Genome", 3), 7);
+    spawningPoint._genomes.front()._generation = 5;
+    auto data = ContentDesc().spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(600);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    ASSERT_EQ(1, actualData._creatures.size());
+    EXPECT_EQ(6, actualData._creatures.front()._generation);
+}
+
 TEST_F(SpawningPointTests, spawnCreature_infiniteExternalEnergy)
 {
     setExternalEnergy(Infinity<float>::value);
@@ -618,6 +633,27 @@ TEST_F(SpawningPointTests, withoutSeparation_rebuildWithGenomeOfListAfterSeparat
     }
 }
 
+TEST_F(SpawningPointTests, withoutSeparation_rebuildContinuesGenerationOfGenome)
+{
+    setExternalEnergy(10000.0f);
+    auto spawningPoint = createSpawningPointWithoutSeparation(createGenome("New", 2), 9);
+    spawningPoint._genomes.front()._generation = 5;
+    auto boundConstructor = createBoundConstructor(spawningPoint._id);
+    boundConstructor.getCellRef()._constructor->_lastConstructedCellId = 12345;
+    auto data =
+        ContentDesc().addCreature({boundConstructor}, CreatureDesc().lineageId(1).generation(2), createGenome("Old", 3)).spawningPoints({spawningPoint});
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(200);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    std::multiset<int> generations;
+    for (auto const& creature : actualData._creatures) {
+        generations.insert(creature._generation);
+    }
+    EXPECT_EQ((std::multiset<int>{5, 6}), generations);
+}
+
 TEST_F(SpawningPointTests, withoutSeparation_boundConstructorWithoutSpawningPointDies)
 {
     setExternalEnergy(1000.0f);
@@ -825,12 +861,12 @@ TEST_F(SpawningPointTests, withoutSeparation_copyAndPasteKeepsBoundConstructors)
     EXPECT_EQ((std::set<uint64_t>{actualData._spawningPoints.at(0)._id, actualData._spawningPoints.at(1)._id}), spawningPointIds);
 }
 
-TEST_F(SpawningPointTests, genomeUptake_mostFrequentLineage)
+TEST_F(SpawningPointTests, genomeUptake_genomeOfCreature)
 {
     setGenomeUptakeInterval(100);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
-    addSingleCellCreatures(data, "Rare", 2, 0, 1, 300.0f);
+    addSingleCellCreatures(data, "Creature", 1, 0, 1, 200.0f);
+    data._creatures.at(0)._generation = 42;
     data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting));
 
     _simulationFacade->setSimulationData(data);
@@ -841,37 +877,35 @@ TEST_F(SpawningPointTests, genomeUptake_mostFrequentLineage)
     auto const& genomes = actualData._spawningPoints.front()._genomes;
     ASSERT_EQ(1, genomes.size());
     EXPECT_EQ(1, genomes.front()._lineageId);
-    EXPECT_EQ("Frequent", genomes.front()._genome._name);
+    EXPECT_EQ(42, genomes.front()._generation);
+    EXPECT_EQ("Creature", genomes.front()._genome._name);
 }
 
-TEST_F(SpawningPointTests, genomeUptake_excludeLineageInCollection)
+TEST_F(SpawningPointTests, genomeUptake_randomCreature)
 {
-    setGenomeUptakeInterval(100);
+    setGenomeUptakeInterval(10);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
-    addSingleCellCreatures(data, "Rare", 2, 0, 1, 300.0f);
-    data._spawningPoints.emplace_back(SpawningPointDesc()
-                                          .pos({500.0f, 500.0f})
-                                          .mode(SpawningPointMode_Collecting)
-                                          .genomes({SpawningPointGenomeDesc().genome(createGenome("Frequent", 1)).lineageId(1)}));
+    addSingleCellCreatures(data, "First", 1, 0, 1, 200.0f);
+    addSingleCellCreatures(data, "Second", 2, 0, 1, 300.0f);
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).maxNumGenomes(100));
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(100);
+    _simulationFacade->calcTimesteps(200);
     auto actualData = _simulationFacade->getSimulationData();
 
-    auto const& genomes = actualData._spawningPoints.front()._genomes;
-    ASSERT_EQ(2, genomes.size());
-    EXPECT_EQ(1, genomes.at(0)._lineageId);
-    EXPECT_EQ(2, genomes.at(1)._lineageId);
-    EXPECT_EQ("Rare", genomes.at(1)._genome._name);
+    std::set<int> lineageIds;
+    for (auto const& genome : actualData._spawningPoints.front()._genomes) {
+        lineageIds.insert(genome._lineageId);
+    }
+    EXPECT_EQ((std::set<int>{1, 2}), lineageIds);
 }
 
 TEST_F(SpawningPointTests, genomeUptake_colorFilter)
 {
     setGenomeUptakeInterval(100);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
-    addSingleCellCreatures(data, "Rare", 2, 1, 1, 300.0f);
+    addSingleCellCreatures(data, "Other", 1, 0, 3, 200.0f);
+    addSingleCellCreatures(data, "Matching", 2, 1, 1, 300.0f);
     data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).restrictToColors(1 << 1));
 
     _simulationFacade->setSimulationData(data);
@@ -883,11 +917,34 @@ TEST_F(SpawningPointTests, genomeUptake_colorFilter)
     EXPECT_EQ(2, genomes.front()._lineageId);
 }
 
+TEST_F(SpawningPointTests, genomeUptake_colorFilterRequiresAllGenomeColors)
+{
+    setGenomeUptakeInterval(100);
+    ContentDesc data;
+    for (int i = 0; i < 3; ++i) {
+        data.addCreature(
+            {ObjectDesc().pos({100.0f + toFloat(i) * 10.0f, 200.0f}).color(1).type(CellDesc().headCell(true))},
+            CreatureDesc().lineageId(1),
+            GenomeDesc().name("Mixed").genes({GeneDesc().nodes({NodeDesc().color(1), NodeDesc().color(0)})}));
+    }
+    addSingleCellCreatures(data, "Matching", 2, 1, 1, 300.0f);
+    data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).restrictToColors(1 << 1));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& genomes = actualData._spawningPoints.front()._genomes;
+    ASSERT_EQ(1, genomes.size());
+    EXPECT_EQ(2, genomes.front()._lineageId);
+    EXPECT_EQ("Matching", genomes.front()._genome._name);
+}
+
 TEST_F(SpawningPointTests, genomeUptake_replaceOldestGenomeWhenFull)
 {
     setGenomeUptakeInterval(100);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    addSingleCellCreatures(data, "Creature", 1, 0, 3, 200.0f);
     data._spawningPoints.emplace_back(SpawningPointDesc()
                                           .pos({500.0f, 500.0f})
                                           .mode(SpawningPointMode_Collecting)
@@ -907,7 +964,7 @@ TEST_F(SpawningPointTests, genomeUptake_growGenomeList)
 {
     setGenomeUptakeInterval(100);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    addSingleCellCreatures(data, "Creature", 1, 0, 3, 200.0f);
     auto initialGenomes = createGenomeEntries(30, 100);
     data._spawningPoints.emplace_back(SpawningPointDesc().pos({500.0f, 500.0f}).mode(SpawningPointMode_Collecting).maxNumGenomes(100).genomes(initialGenomes));
 
@@ -923,7 +980,7 @@ TEST_F(SpawningPointTests, genomeUptake_growGenomeList)
         EXPECT_EQ(initialGenome._genome._name, genome._genome._name);
     }
     EXPECT_EQ(1, genomes.back()._lineageId);
-    EXPECT_EQ("Frequent", genomes.back()._genome._name);
+    EXPECT_EQ("Creature", genomes.back()._genome._name);
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
 }
 
@@ -931,7 +988,7 @@ TEST_F(SpawningPointTests, genomeUptake_fixedListUnchanged)
 {
     setGenomeUptakeInterval(100);
     ContentDesc data;
-    addSingleCellCreatures(data, "Frequent", 1, 0, 3, 200.0f);
+    addSingleCellCreatures(data, "Creature", 1, 0, 3, 200.0f);
     data._spawningPoints.emplace_back(SpawningPointDesc()
                                           .pos({500.0f, 500.0f})
                                           .genomes({

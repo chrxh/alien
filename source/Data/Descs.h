@@ -604,6 +604,7 @@ struct SpawningPointGenomeDesc
 
     MEMBER(SpawningPointGenomeDesc, GenomeDesc, genome, GenomeDesc());
     MEMBER(SpawningPointGenomeDesc, int, lineageId, 0);
+    MEMBER(SpawningPointGenomeDesc, int, generation, 0);
 };
 
 struct SpawningPointDesc

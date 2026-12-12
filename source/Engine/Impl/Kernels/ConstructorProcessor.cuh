@@ -335,6 +335,7 @@ __inline__ __device__ void ConstructorProcessor::mutateGenome(SimulationData& da
         MutationProcessor::applyMutations(data, statistics, cell.creature, clonedGenome);
         if (threadIdx.x == 0) {
             cell.creature->genome = clonedGenome;
+            cell.creature->updateGenomeColorBitset();
             data.mutatedGenomes.tryAddEntry(clonedGenome);
         }
     }
@@ -369,7 +370,7 @@ __inline__ __device__ Creature* ConstructorProcessor::findOrCreateNewCreature(Si
     factory.init(&data);
     auto result = factory.cloneCreature(object->typeData.cell.creature);
     result->numCells = 0;
-    statistics.incCreatedCreature(result->lineageId);
+    statistics.incCreatedCreature(result->lineageId, result->genomeColorBitset);
 
     return result;
 }

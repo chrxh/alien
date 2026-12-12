@@ -61,5 +61,5 @@ __global__ void cudaApplyClusterData(SimulationData data);
 
 __global__ void cudaResetDensity(SimulationData data);
 
-__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data, SimulationStatistics statistics);
+__global__ void cudaSelectGenomesForUptakeBySpawningPoints(SimulationData data);
 __global__ void cudaTakeUpGenomesBySpawningPoints(SimulationData data);

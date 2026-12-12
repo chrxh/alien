@@ -5,8 +5,10 @@
 #include "Base.cuh"
 #include "LineageIdMap.cuh"
 
-// Collects statistics of a single timestep (object counters and per-lineage values) plus accumulated per-lineage
-// values that survive across timesteps. Instances are copied by value into kernels; all state lives in device memory.
+// Collects statistics of a single timestep (object counters and lineage values) plus accumulated lineage values that
+// survive across timesteps. The lineage values are broken down by the genome colors of the creatures, so a lineage whose
+// creatures differ in their colors yields several entries. Instances are copied by value into kernels; all state lives
+// in device memory.
 class SimulationStatistics
 {
     struct LineageMapEntry;  // Defined below
@@ -36,22 +38,26 @@ public:
     // Lineage statistics (recalculated in every statistics timestep)
     __inline__ __device__ void resetLineageMapSlot(int index);
     __inline__ __device__ void resetLineageMapCounters();
-    __inline__ __device__ int insertOrFindLineageSlot(uint32_t lineageId);
+    __inline__ __device__ int insertOrFindLineageSlot(uint32_t lineageId, uint32_t genomeColorBitset);
     __inline__ __device__ void addLineageCreatureData(int slotIndex, uint32_t numCells, uint32_t generation);
-    __inline__ __device__ void addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate, uint32_t nodeColorBitset);
+    __inline__ __device__ void addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate);
     __inline__ __device__ void addLineageEnergy(int slotIndex, float energy);
     __inline__ __device__ void updateLineageRepresentativeCell(int slotIndex, uint32_t generation, uint64_t cellId);
 
-    // Copies the used slots of the lineage map into a dense array which can be read back by the host
+    // Copies the used slots of the lineage map into a dense array which can be read back by the host. The accumulated
+    // values of genome colors that no creature of a living lineage has any more are added as well, so that they remain
+    // visible until the lineage dies out. Then the host keeps them, and they are reset here so that a lineage id revived
+    // later, e.g. by a spawning point, is not counted twice.
     __inline__ __device__ void compactLineageSlot(int index);
+    __inline__ __device__ void compactAccumulatorSlotWithoutCreatures(int index);
     __inline__ __device__ int getNumLineageStatisticsEntries() const;
     __inline__ __device__ LineageStatisticsEntry const& getLineageStatisticsEntry(int index) const;
 
     // Accumulated lineage statistics (kept across timesteps)
-    __inline__ __device__ void incCreatedCreature(uint32_t lineageId);
-    __inline__ __device__ void addMutations(uint32_t lineageId, float value);
-    __inline__ __device__ void addAttackedEnergy(uint32_t lineageId, float value);
-    __inline__ __device__ void addMuscleActivity(uint32_t lineageId, float value);
+    __inline__ __device__ void incCreatedCreature(uint32_t lineageId, uint32_t genomeColorBitset);
+    __inline__ __device__ void addMutations(uint32_t lineageId, uint32_t genomeColorBitset, float value);
+    __inline__ __device__ void addAttackedEnergy(uint32_t lineageId, uint32_t genomeColorBitset, float value);
+    __inline__ __device__ void addMuscleActivity(uint32_t lineageId, uint32_t genomeColorBitset, float value);
 
     // Garbage collection: the accumulator map fills up over time because extinct lineages are never removed from it.
     // Therefore all lineages that are still alive are rebuilt into the inactive map, which then becomes the active one.
@@ -63,8 +69,7 @@ public:
 private:
     struct LineageMapEntry
     {
-        uint32_t lineageId;  // Key, EmptyLineageId = slot is unused
-        uint32_t colorBitset;
+        uint64_t key;  // Lineage id and genome colors, EmptyKey = slot is unused
         uint32_t numCreatures;
         uint32_t numGenomes;
         uint64_t sumCreatureCells;
@@ -72,14 +77,14 @@ private:
         uint64_t sumGenomeNodes;
         double sumMutationRates;
         double sumCreatureEnergy;
-        uint64_t representativeCellId;   // Cell of a creature with the highest generation; 0 = not set
-        uint32_t maxCreatureGeneration;  // Only needed to determine the representative cell
+        uint64_t representativeCellId;  // Cell of a creature with the highest generation; 0 = not set
+        uint32_t maxCreatureGeneration;
 
         __inline__ __device__ LineageStatisticsEntry toStatisticsEntry() const;
     };
     struct LineageAccumulatorEntry
     {
-        uint32_t lineageId;  // Key, EmptyLineageId = slot is unused
+        uint64_t key;  // Lineage id and genome colors, EmptyKey = slot is unused
         uint64_t numCreatedCreatures;
         double totalMutations;
         double totalAttackedEnergy;
@@ -87,13 +92,20 @@ private:
     };
     struct StatisticsControl
     {
-        uint32_t numCompactedLineageEntries;  // Number of valid elements in _lineageStatisticsEntries
+        uint32_t numCompactedLineageEntries;  // Number of elements added to _lineageStatisticsEntries
         uint32_t activeAccumulatorMapIndex;
     };
 
     using AccumulatorMap = LineageIdMap<LineageAccumulatorEntry>;
 
+    // Entries of the color groups with creatures plus entries of the color groups that only have accumulated values
+    static auto constexpr LineageStatisticsEntriesCapacity = LineageMap::Capacity + AccumulatorMap::Capacity;
+
     __host__ StatisticsControl readControl() const;
+
+    __inline__ __device__ void addCompactedEntry(LineageStatisticsEntry const& entry);
+    __inline__ __device__ static void copyAccumulatedValues(LineageAccumulatorEntry const& accumulatorSlot, LineageStatisticsEntry& entry);
+    __inline__ __device__ bool isLineageAlive(uint64_t key) const;
 
     __inline__ __device__ AccumulatorMap& getActiveAccumulatorMap();
     __inline__ __device__ AccumulatorMap const& getActiveAccumulatorMap() const;
@@ -173,9 +185,9 @@ __inline__ __device__ void SimulationStatistics::resetLineageMapCounters()
     _control->numCompactedLineageEntries = 0;
 }
 
-__inline__ __device__ int SimulationStatistics::insertOrFindLineageSlot(uint32_t lineageId)
+__inline__ __device__ int SimulationStatistics::insertOrFindLineageSlot(uint32_t lineageId, uint32_t genomeColorBitset)
 {
-    return _lineageMap.insertOrFind(lineageId);
+    return _lineageMap.insertOrFind(LineageMap::toKey(lineageId, genomeColorBitset));
 }
 
 __inline__ __device__ void SimulationStatistics::addLineageCreatureData(int slotIndex, uint32_t numCells, uint32_t generation)
@@ -187,13 +199,12 @@ __inline__ __device__ void SimulationStatistics::addLineageCreatureData(int slot
     atomicMax(&slot.maxCreatureGeneration, generation);
 }
 
-__inline__ __device__ void SimulationStatistics::addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate, uint32_t nodeColorBitset)
+__inline__ __device__ void SimulationStatistics::addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate)
 {
     auto& slot = _lineageMap.at(slotIndex);
     atomicAdd(&slot.numGenomes, 1u);
     alienAtomicAdd64(&slot.sumGenomeNodes, static_cast<uint64_t>(numNodes));
     atomicAdd(&slot.sumMutationRates, toDouble(meanMutationRate));
-    atomicOr(&slot.colorBitset, nodeColorBitset);
 }
 
 __inline__ __device__ void SimulationStatistics::addLineageEnergy(int slotIndex, float energy)
@@ -212,27 +223,42 @@ __inline__ __device__ void SimulationStatistics::updateLineageRepresentativeCell
 __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
 {
     auto const& slot = _lineageMap.at(index);
-    if (slot.lineageId == LineageMap::EmptyLineageId || slot.numCreatures == 0) {
+    if (slot.key == LineageMap::EmptyKey || slot.numCreatures == 0) {
         return;
     }
-    auto entryIndex = atomicAdd(&_control->numCompactedLineageEntries, 1u);
-    auto& entry = _lineageStatisticsEntries[entryIndex];
-    entry = slot.toStatisticsEntry();
 
+    auto entry = slot.toStatisticsEntry();
     auto const& accumulatorMap = getActiveAccumulatorMap();
-    auto accumulatorIndex = accumulatorMap.find(slot.lineageId);
+    auto accumulatorIndex = accumulatorMap.find(slot.key);
     if (accumulatorIndex != NoLineageSlot) {
-        auto const& accumulatorSlot = accumulatorMap.at(accumulatorIndex);
-        entry.numCreatedCreatures = accumulatorSlot.numCreatedCreatures;
-        entry.totalMutations = accumulatorSlot.totalMutations;
-        entry.totalAttackedEnergy = accumulatorSlot.totalAttackedEnergy;
-        entry.totalMuscleActivity = accumulatorSlot.totalMuscleActivity;
+        copyAccumulatedValues(accumulatorMap.at(accumulatorIndex), entry);
     }
+    addCompactedEntry(entry);
+}
+
+__inline__ __device__ void SimulationStatistics::compactAccumulatorSlotWithoutCreatures(int index)
+{
+    auto& accumulatorSlot = getActiveAccumulatorMap().at(index);
+    if (accumulatorSlot.key == AccumulatorMap::EmptyKey || _lineageMap.find(accumulatorSlot.key) != NoLineageSlot) {
+        return;
+    }
+    if (!isLineageAlive(accumulatorSlot.key)) {
+        accumulatorSlot.numCreatedCreatures = 0;
+        accumulatorSlot.totalMutations = 0;
+        accumulatorSlot.totalAttackedEnergy = 0;
+        accumulatorSlot.totalMuscleActivity = 0;
+        return;
+    }
+    LineageStatisticsEntry entry;
+    entry.lineageId = AccumulatorMap::toLineageId(accumulatorSlot.key);
+    entry.colorBitset = AccumulatorMap::toColorBitset(accumulatorSlot.key);
+    copyAccumulatedValues(accumulatorSlot, entry);
+    addCompactedEntry(entry);
 }
 
 __inline__ __device__ int SimulationStatistics::getNumLineageStatisticsEntries() const
 {
-    return toInt(_control->numCompactedLineageEntries);
+    return min(toInt(_control->numCompactedLineageEntries), LineageStatisticsEntriesCapacity);
 }
 
 __inline__ __device__ LineageStatisticsEntry const& SimulationStatistics::getLineageStatisticsEntry(int index) const
@@ -240,37 +266,37 @@ __inline__ __device__ LineageStatisticsEntry const& SimulationStatistics::getLin
     return _lineageStatisticsEntries[index];
 }
 
-__inline__ __device__ void SimulationStatistics::incCreatedCreature(uint32_t lineageId)
+__inline__ __device__ void SimulationStatistics::incCreatedCreature(uint32_t lineageId, uint32_t genomeColorBitset)
 {
     auto& map = getActiveAccumulatorMap();
-    auto slotIndex = map.insertOrFind(lineageId);
+    auto slotIndex = map.insertOrFind(AccumulatorMap::toKey(lineageId, genomeColorBitset));
     if (slotIndex != NoLineageSlot) {
         alienAtomicAdd64(&map.at(slotIndex).numCreatedCreatures, static_cast<uint64_t>(1));
     }
 }
 
-__inline__ __device__ void SimulationStatistics::addMutations(uint32_t lineageId, float value)
+__inline__ __device__ void SimulationStatistics::addMutations(uint32_t lineageId, uint32_t genomeColorBitset, float value)
 {
     auto& map = getActiveAccumulatorMap();
-    auto slotIndex = map.insertOrFind(lineageId);
+    auto slotIndex = map.insertOrFind(AccumulatorMap::toKey(lineageId, genomeColorBitset));
     if (slotIndex != NoLineageSlot) {
         atomicAdd(&map.at(slotIndex).totalMutations, value);
     }
 }
 
-__inline__ __device__ void SimulationStatistics::addAttackedEnergy(uint32_t lineageId, float value)
+__inline__ __device__ void SimulationStatistics::addAttackedEnergy(uint32_t lineageId, uint32_t genomeColorBitset, float value)
 {
     auto& map = getActiveAccumulatorMap();
-    auto slotIndex = map.insertOrFind(lineageId);
+    auto slotIndex = map.insertOrFind(AccumulatorMap::toKey(lineageId, genomeColorBitset));
     if (slotIndex != NoLineageSlot) {
         atomicAdd(&map.at(slotIndex).totalAttackedEnergy, toDouble(value));
     }
 }
 
-__inline__ __device__ void SimulationStatistics::addMuscleActivity(uint32_t lineageId, float value)
+__inline__ __device__ void SimulationStatistics::addMuscleActivity(uint32_t lineageId, uint32_t genomeColorBitset, float value)
 {
     auto& map = getActiveAccumulatorMap();
-    auto slotIndex = map.insertOrFind(lineageId);
+    auto slotIndex = map.insertOrFind(AccumulatorMap::toKey(lineageId, genomeColorBitset));
     if (slotIndex != NoLineageSlot) {
         atomicAdd(&map.at(slotIndex).totalMuscleActivity, toDouble(value));
     }
@@ -289,11 +315,11 @@ __inline__ __device__ void SimulationStatistics::resetInactiveAccumulatorSlot(in
 __inline__ __device__ void SimulationStatistics::migrateActiveAccumulatorSlot(int index)
 {
     auto const& slot = getActiveAccumulatorMap().at(index);
-    if (slot.lineageId == LineageMap::EmptyLineageId || _lineageMap.find(slot.lineageId) == NoLineageSlot) {
+    if (slot.key == AccumulatorMap::EmptyKey || !isLineageAlive(slot.key)) {
         return;
     }
     auto& targetMap = getInactiveAccumulatorMap();
-    auto targetIndex = targetMap.insertOrFind(slot.lineageId);
+    auto targetIndex = targetMap.insertOrFind(slot.key);
     if (targetIndex != NoLineageSlot) {
         auto& targetSlot = targetMap.at(targetIndex);
         targetSlot.numCreatedCreatures = slot.numCreatedCreatures;
@@ -306,6 +332,27 @@ __inline__ __device__ void SimulationStatistics::migrateActiveAccumulatorSlot(in
 __inline__ __device__ void SimulationStatistics::flipAccumulatorMaps()
 {
     _control->activeAccumulatorMapIndex = 1 - _control->activeAccumulatorMapIndex;
+}
+
+__inline__ __device__ void SimulationStatistics::addCompactedEntry(LineageStatisticsEntry const& entry)
+{
+    auto entryIndex = atomicAdd(&_control->numCompactedLineageEntries, 1u);
+    if (entryIndex < static_cast<uint32_t>(LineageStatisticsEntriesCapacity)) {
+        _lineageStatisticsEntries[entryIndex] = entry;
+    }
+}
+
+__inline__ __device__ void SimulationStatistics::copyAccumulatedValues(LineageAccumulatorEntry const& accumulatorSlot, LineageStatisticsEntry& entry)
+{
+    entry.numCreatedCreatures = accumulatorSlot.numCreatedCreatures;
+    entry.totalMutations = accumulatorSlot.totalMutations;
+    entry.totalAttackedEnergy = accumulatorSlot.totalAttackedEnergy;
+    entry.totalMuscleActivity = accumulatorSlot.totalMuscleActivity;
+}
+
+__inline__ __device__ bool SimulationStatistics::isLineageAlive(uint64_t key) const
+{
+    return _lineageMap.containsLineage(AccumulatorMap::toLineageId(key));
 }
 
 __inline__ __device__ SimulationStatistics::AccumulatorMap& SimulationStatistics::getActiveAccumulatorMap()
@@ -326,8 +373,8 @@ __inline__ __device__ SimulationStatistics::AccumulatorMap& SimulationStatistics
 __inline__ __device__ LineageStatisticsEntry SimulationStatistics::LineageMapEntry::toStatisticsEntry() const
 {
     LineageStatisticsEntry result;
-    result.lineageId = lineageId;
-    result.colorBitset = colorBitset;
+    result.lineageId = LineageMap::toLineageId(key);
+    result.colorBitset = LineageMap::toColorBitset(key);
     result.numCreatures = numCreatures;
     result.numGenomes = numGenomes;
     result.sumCreatureCells = sumCreatureCells;
@@ -336,5 +383,6 @@ __inline__ __device__ LineageStatisticsEntry SimulationStatistics::LineageMapEnt
     result.sumMutationRates = sumMutationRates;
     result.sumCreatureEnergy = sumCreatureEnergy;
     result.representativeCellId = representativeCellId;
+    result.maxCreatureGeneration = maxCreatureGeneration;
     return result;  // The accumulated members are taken from the accumulator map
 }

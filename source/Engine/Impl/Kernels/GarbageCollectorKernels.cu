@@ -267,7 +267,7 @@ __global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, 
         newSpawningPoint->genomes = newHeap.getTypedSubArray<SpawningPointGenome>(spawningPoint->genomesCapacity);
         for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
             auto const& entry = spawningPoint->genomes[i];
-            newSpawningPoint->genomes[i] = SpawningPointGenome{copyGenomeToHeap(entry.genome, newHeap), entry.lineageId};
+            newSpawningPoint->genomes[i] = SpawningPointGenome{copyGenomeToHeap(entry.genome, newHeap), entry.lineageId, entry.generation};
         }
         spawningPoint = newSpawningPoint;
     }

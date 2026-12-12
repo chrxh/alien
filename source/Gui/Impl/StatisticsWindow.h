@@ -26,6 +26,15 @@ class StatisticsWindow : public AlienWindow
 public:
     static auto constexpr NumMetrics = 10;
 
+    struct ColorDistribution
+    {
+        std::array<double, MAX_COLORS> numCreaturesWithColor = {};
+        double numCreatures = 0;
+
+        void add(uint32_t genomeColorBitset, double numCreaturesWithGenomeColors);
+        double getShare(int color) const;
+    };
+
 private:
     struct LineageDisplayData;
 
@@ -73,23 +82,25 @@ private:
 
     struct LineageDisplayData
     {
-        int64_t id = 0;  // -1 = "all lineages"
-        int colorBitset = 0;
-        uint64_t representativeCellId = 0;  // Cell of a creature with the highest generation; 0 = not available
+        int64_t id = 0;                       // -1 = "all lineages"
+        int colorBitset = 0;                  // Colors of the creatures passing the color filter
+        ColorDistribution colorDistribution;  // Creatures passing the color filter
+        ColorDistribution excludedCreatures;  // Creatures whose genome has colors outside the color filter
+        uint64_t representativeCellId = 0;    // Cell of a creature with the highest generation; 0 = not available
         std::array<double, NumMetrics> currentValues = {};
         std::array<std::vector<double>, NumMetrics> series = {};  // Only filled for plotted lineages
         std::vector<double> timePoints;                           // Only filled for plotted lineages
         std::vector<double> systemClockPoints;                    // Only filled for plotted lineages
     };
 
-    std::vector<LineageDisplayData> _lineages;  // Table rows from the latest sample, sorted by the selected table column
+    std::vector<LineageDisplayData> _lineages;  // Listed table rows from the latest sample, sorted by the selected table column
     std::vector<LineageDisplayData> _plottedLineages;
     LineageDisplayData _allLineages;
 
     std::array<uint32_t, MAX_COLORS> _cellColors = {};
 
     std::set<int64_t> _selectedLineageIds;
-    int _colorFilter = 0x3ff;  // Bitset for MAX_COLORS cell colors
+    int _colorFilter = 0x3ff;  // Colors that the genome of a creature may have to be counted
     std::array<uint64_t, MAX_COLORS> _numLineagesByColor = {};
 
     int _sortColumnIndex = 1;  // 0 = lineage column, 1..NumMetrics = metric columns

@@ -512,6 +512,7 @@ struct SpawningPointGenomeTO
 {
     uint64_t genomeArrayIndex;
     uint32_t lineageId;
+    uint32_t generation;
 };
 
 struct SpawningPointTO

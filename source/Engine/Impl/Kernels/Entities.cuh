@@ -472,10 +472,23 @@ struct Creature
     uint32_t numDetectedBy;
     uint32_t detectedByCapacity;
     int locked;
+    uint32_t genomeColorBitset;  // Must be updated whenever the genome is replaced or changed
 
     __device__ __inline__ bool isSameLineage(Creature* other)
     {
         return lineageId == other->lineageId;
+    }
+
+    __device__ __inline__ void updateGenomeColorBitset()
+    {
+        auto colorBitset = 0u;
+        for (int i = 0; i < genome->numGenes; ++i) {
+            auto const& gene = genome->genes[i];
+            for (int j = 0; j < gene.numNodes; ++j) {
+                colorBitset |= 1u << gene.nodes[j].color;
+            }
+        }
+        genomeColorBitset = colorBitset;
     }
 
     __device__ __inline__ void initDetectedBy()
@@ -780,6 +793,7 @@ struct SpawningPointGenome
 {
     Genome* genome;
     uint32_t lineageId;
+    uint32_t generation;
 };
 
 struct SpawningPoint
@@ -807,8 +821,7 @@ struct SpawningPoint
     uint8_t selected;
 
     // Temporary data
-    uint64_t uptakeCellId;
-    uint32_t uptakeLineageId;
+    uint64_t uptakeCandidate;  // Random key of a creature in the upper and object index of one of its cells in the lower 32 bits, 0 = none
     int hasSeed;  // Set by the seeds of this spawning point in each cell function step
     uint32_t newIndex;  // Set by the garbage collector to remap the spawning point indices of constructors
 };
