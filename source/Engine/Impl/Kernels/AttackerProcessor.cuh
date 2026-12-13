@@ -101,6 +101,11 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                         return;
                     }
 
+                    if (toFloat(cell->creature->numCells) > cudaSimulationParameters.attackerFreeCellSizeLimit.value) {
+                        energyToTransfer *=
+                            1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFreeCellSizeProtection, data, object->pos);
+                    }
+
                     // Evaluate food chain color matrix
                     auto color = calcMod(object->color, MAX_COLORS);
                     auto otherColor = calcMod(otherObject->color, MAX_COLORS);
@@ -166,8 +171,13 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                     }
 
                     // There is a slight systematic disadvantage for smaller creatures. This factor balances that out.
-                    if (otherCell->creature->numCells > cell->creature->numCells) {
+                    auto sizeProtectionRatio = cudaSimulationParameters.attackerSizeProtectionRatio.value;
+                    if (toFloat(otherCell->creature->numCells) > toFloat(cell->creature->numCells) * sizeProtectionRatio) {
                         energyToTransfer *= 1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSizeProtection, data, object->pos);
+                    }
+                    auto smallPreySizeRatio = cudaSimulationParameters.attackerSmallPreySizeRatio.value;
+                    if (toFloat(cell->creature->numCells) > toFloat(otherCell->creature->numCells) * smallPreySizeRatio) {
+                        energyToTransfer *= 1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSmallPreyProtection, data, object->pos);
                     }
 
                     if (energyToTransfer > NEAR_ZERO) {

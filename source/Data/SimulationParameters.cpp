@@ -802,8 +802,31 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .name("Size protection")
                         .reference(FloatSpec().member(&SimulationParameters::attackerSizeProtection).min(0.0f).max(1.0f).format("%.2f"))
                         .description(
-                            "If the attacked creature consists of more cells than the attacking creature, the obtained energy is reduced by this fraction. "
+                            "If the attacked creature consists of more cells than the attacking creature times the size protection ratio, the obtained "
+                            "energy is reduced by this fraction. "
                             "This compensates for the systematic advantage smaller creatures would otherwise have."),
+                    ParameterSpec()
+                        .name("Size protection ratio")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerSizeProtectionRatio).min(1.0f).max(20.0f).format("%.1f"))
+                        .description("Size ratio between attacked and attacking creature above which the size protection applies."),
+                    ParameterSpec()
+                        .name("Small prey protection")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerSmallPreyProtection).min(0.0f).max(1.0f).format("%.2f"))
+                        .description("If the attacking creature consists of more cells than the attacked creature times the small prey size ratio, the "
+                                     "obtained energy is reduced by this fraction. Tiny creatures are then not worth hunting for much larger ones."),
+                    ParameterSpec()
+                        .name("Small prey size ratio")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerSmallPreySizeRatio).min(1.0f).max(20.0f).format("%.1f"))
+                        .description("Size ratio between attacking and attacked creature above which the small prey protection applies."),
+                    ParameterSpec()
+                        .name("Free cell size protection")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerFreeCellSizeProtection).min(0.0f).max(1.0f).format("%.2f"))
+                        .description("If the attacking creature consists of more cells than the free cell size limit, the energy obtained from free cells "
+                                     "is reduced by this fraction. Feeding on free cells then pays off only for small creatures."),
+                    ParameterSpec()
+                        .name("Free cell size limit")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerFreeCellSizeLimit).min(1.0f).max(100.0f).format("%.0f"))
+                        .description("Number of cells above which the free cell size protection applies."),
                     ParameterSpec()
                         .name("Attack radius")
                         .reference(FloatSpec().member(&SimulationParameters::attackerRadius).min(0.0f).max(4.0f))

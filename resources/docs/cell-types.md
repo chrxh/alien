@@ -166,7 +166,7 @@ The amount of energy depends on several factors:
 - **Attack strength** sets the fraction of the energy of the target that is stolen per time step.
 - The **Food chain color matrix** scales the amount depending on the colors of the attacker and the target.
 - **Defender** cells in *Anti-attacker* mode reduce the amount if the target is such a defender or is directly connected to one, see [Defender](#defender).
-- **Same lineage protection** reduces attacks on related creatures and **Size protection** reduces attacks on larger creatures.
+- **Same lineage protection** reduces attacks on related creatures, **Size protection** reduces attacks on larger creatures and **Small prey protection** reduces attacks on much smaller creatures. **Free cell size protection** reduces what larger creatures gain from free cells.
 
 Each attack attempt costs the amount set by **Energy cost**. This energy is emitted as energy particles. An attacker does not attack if this would bring its usable energy below the minimum energy.
 
@@ -177,7 +177,7 @@ Each attack attempt costs the amount set by **Energy cost**. This energy is emit
 | Free cell | Free cells, optionally restricted to colors. |
 | Creature | Cells of other creatures. Only creatures that a sensor of the same creature has detected and tagged in the current cycle are attacked, see **Tag for attackers** of the sensor. Within such a creature, only cells whose color is selected in **Restrict to colors** of at least one tagging sensor are attacked. A creature never attacks its own offspring. |
 
-**Parameters:** the *Cell type: Attacker* group with **Energy cost**, **Food chain color matrix**, **Attack strength**, **Same lineage protection**, **Size protection** and **Attack radius** (2 by default).
+**Parameters:** the *Cell type: Attacker* group with **Energy cost**, **Food chain color matrix**, **Attack strength**, **Same lineage protection**, **Size protection**, **Small prey protection**, **Free cell size protection** and **Attack radius** (2 by default).
 
 **Example:** A predator needs a sensor in *Detect creature* mode with **Tag for attackers** enabled, an attacker and a digestor connected to the attacker. The sensor has to scan in the same cycle in which the attacker is triggered, for example with **Auto trigger**. The sensor signal can trigger the attacker through channel #0.
 
