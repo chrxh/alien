@@ -10,7 +10,7 @@ __global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData 
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(SimulationData data);
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data);
-__global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles);
+__global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles, bool tearOverstretchedConnections);
 __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData data);
 __global__ void cudaNextTimestep_signal_calcSignal(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_signal_setSignal(SimulationData data);

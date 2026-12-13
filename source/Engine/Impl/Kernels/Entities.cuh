@@ -660,7 +660,8 @@ union ObjectTypeData
     Cell cell;
 };
 
-struct Object
+// Aligned to the 32-byte memory sectors so that the leading members of an object never straddle two sectors
+struct alignas(32) Object
 {
     // Members are ordered for cache optimization
     float2 pos;
@@ -788,6 +789,7 @@ struct Object
         atomicExch(&locked, 0);
     }
 };
+static_assert(alignof(Object) <= GpuMemoryAlignmentBytes, "Heap allocations must preserve the alignment of objects");
 
 struct SpawningPointGenome
 {
