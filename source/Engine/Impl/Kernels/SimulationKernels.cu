@@ -155,7 +155,15 @@ __global__ void cudaNextTimestep_constructor_processSpawnedSeeds(SimulationData 
 
 __global__ void cudaNextTimestep_constructor_mutate(SimulationData data, SimulationStatistics statistics, bool isPreview)
 {
-    ConstructorProcessor::checkReadyAndMutate(data, statistics, isPreview);
+    // The mutation code takes the address of data, which would make every thread copy the whole parameter struct to its stack
+    __shared__ alignas(SimulationData) unsigned char sharedDataBuffer[sizeof(SimulationData)];
+    auto& sharedData = *reinterpret_cast<SimulationData*>(sharedDataBuffer);
+    if (0 == threadIdx.x) {
+        sharedData = data;
+    }
+    __syncthreads();
+
+    ConstructorProcessor::checkReadyAndMutate(sharedData, statistics, isPreview);
 }
 
 __global__ void cudaNextTimestep_constructor_construct(SimulationData data, SimulationStatistics statistics, bool isPreview)
