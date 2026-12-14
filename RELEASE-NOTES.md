@@ -1,5 +1,15 @@
 # Release notes
 
+## [5.0.0-beta.10] - 2026-12-14
+### Changed
+- engine: faster simulation of large worlds
+- gui/statistics: the color filter counts each creature by the colors of its genome
+- engine: spawning points in Collecting mode take random creatures that match their color filter
+
+### Fixed
+- rendering: simulations with many spawning points no longer run slowly while they are shown
+- gui/statistics: rate plots no longer jump when spawning points bring back extinct lineages
+
 ## [5.0.0-beta.9] - 2026-12-08
 ### Added
 - gui: documentation path for newcomers with new chapters on watching a world, playing with parameters, changing a creature and mutations
