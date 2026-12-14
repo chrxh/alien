@@ -160,13 +160,11 @@ void GeometryKernelsService::extractObjectData(
         renderingData.getBuffer<FluidParticleVertexData>(GeometryBufferType_FluidParticles),
         &_counters->fluidParticles,
         context);
+    auto locationData = renderingData.getBuffer<LocationVertexData>(GeometryBufferType_Locations);
     launchKernelOnDefaultStream(
-        KERNEL(cudaExtractLocationData),
-        LaunchConfig{1, 1},
-        data,
-        renderingData.getBuffer<LocationVertexData>(GeometryBufferType_Locations),
-        &_counters->locations,
-        getRenderedWorldTopLeft(data, visibleWorldRect));
+        KERNEL(cudaExtractLocationData), LaunchConfig{1, 1}, data, locationData, &_counters->locations, getRenderedWorldTopLeft(data, visibleWorldRect));
+    launchKernelOnDefaultStream(
+        KERNEL(cudaExtractSpawningPointLocationData), LaunchConfig{launchSettings.numBlocks, 8}, data, locationData, &_counters->locations);
     launchKernelOnDefaultStream(
         KERNEL(cudaExtractSelectedObjectData),
         LaunchConfig{launchSettings.numBlocks, 8},

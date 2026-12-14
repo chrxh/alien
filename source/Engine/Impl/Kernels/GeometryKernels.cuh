@@ -27,6 +27,7 @@ __global__ void cudaSmoothSolidOutlines(SimulationData data, ObjectVertexData* o
 __global__ void
 cudaExtractFluidParticleData(SimulationData data, FluidParticleVertexData* fluidParticleData, uint64_t* numFluidParticles, GeometryExtractionContext context);
 __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, uint64_t* numLocations, float2 renderedWorldTopLeft);
+__global__ void cudaExtractSpawningPointLocationData(SimulationData data, LocationVertexData* locationData, uint64_t* numLocations);
 __global__ void cudaExtractSelectedObjectData(
     SimulationData data,
     SelectedObjectVertexData* selectedObjectData,
