@@ -12,11 +12,8 @@ public:
     __inline__ __device__ static void collectCellTypeOperations(SimulationData& data);
     __inline__ __device__ static bool isCellReady(SimulationData& data, Object* object);
 
-    __inline__ __device__ static void aging(SimulationData& data);
-    __inline__ __device__ static void cellStateTransition_calcFutureState(SimulationData& data);
-    __inline__ __device__ static void cellStateTransition_applyNextState(SimulationData& data);
-    __inline__ __device__ static void headUpdate_calcFutureValue(SimulationData& data);
-    __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data);
+    __inline__ __device__ static void updateCellState_substep1(SimulationData& data);
+    __inline__ __device__ static void updateCellState_substep2(SimulationData& data);
 
     __inline__ __device__ static void updateCellEvents(SimulationData& data);
 
@@ -25,6 +22,12 @@ public:
     __inline__ __device__ static void decay(SimulationData& data, bool isPreview);
 
 private:
+    __inline__ __device__ static void aging(SimulationData& data, Object* object);
+    __inline__ __device__ static void cellStateTransition_calcFutureState(SimulationData& data, Object* object);
+    __inline__ __device__ static void cellStateTransition_applyNextState(Object* object);
+    __inline__ __device__ static void headUpdate_calcFutureValue(SimulationData& data, Object* object);
+    __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data, Object* object);
+
     __inline__ __device__ static float getInitialAngelSpan(Object* cell, int connectionIndex1, int connectionIndex2);
     __inline__ __device__ static float getInitialAngelSpan(Object* cell, Object* connectedObject1, Object* connectedObject2);
 };
@@ -61,202 +64,193 @@ __inline__ __device__ bool CellProcessor::isCellReady(SimulationData& data, Obje
         && object->typeData.cell.activationTime == 0;
 }
 
-__inline__ __device__ void CellProcessor::aging(SimulationData& data)
+__inline__ __device__ void CellProcessor::updateCellState_substep1(SimulationData& data)
 {
-    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = data.entities.objects.at(index);
-        if (object->isStatic() || object->type == ObjectType_Solid || object->type == ObjectType_Fluid) {
-            continue;
-        }
-        uint32_t* age = nullptr;
-        if (object->type == ObjectType_Cell) {
-            age = &object->typeData.cell.age;
-        } else if (object->type == ObjectType_FreeCell) {
-            age = &object->typeData.freeCell.age;
-        }
-        ++*age;
+    auto& objects = data.entities.objects;
+    auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
-        if (cudaSimulationParameters.colorTransitionRulesToggle.value) {
-            int transitionDuration;
-            int targetColor;
-            auto color = calcMod(object->color, MAX_COLORS);
-            auto index = ParameterCalculator::getFirstMatchingLayerOrBase(data, object->pos, cudaSimulationParameters.colorTransitionRules);
-            if (index == -1) {
-                transitionDuration = cudaSimulationParameters.colorTransitionRules.baseValue[color].duration;
-                targetColor = cudaSimulationParameters.colorTransitionRules.baseValue[color].targetColor;
-            } else {
-                transitionDuration = cudaSimulationParameters.colorTransitionRules.layerValues[index].value[color].duration;
-                targetColor = cudaSimulationParameters.colorTransitionRules.layerValues[index].value[color].targetColor;
-            }
-            if (transitionDuration > 0 && *age > transitionDuration) {
-                object->color = targetColor;
-                *age = 0;
-            }
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto object = objects.at(index);
+        aging(data, object);
+        cellStateTransition_calcFutureState(data, object);
+        headUpdate_calcFutureValue(data, object);
+    }
+}
+
+__inline__ __device__ void CellProcessor::updateCellState_substep2(SimulationData& data)
+{
+    auto& objects = data.entities.objects;
+    auto const partition = calcSystemThreadPartition(objects.getNumEntries());
+
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto object = objects.at(index);
+        cellStateTransition_applyNextState(object);
+        headUpdate_applyFutureValue(data, object);
+    }
+}
+
+__inline__ __device__ void CellProcessor::aging(SimulationData& data, Object* object)
+{
+    if (object->isStatic() || object->type == ObjectType_Solid || object->type == ObjectType_Fluid) {
+        return;
+    }
+    uint32_t* age = nullptr;
+    if (object->type == ObjectType_Cell) {
+        age = &object->typeData.cell.age;
+    } else if (object->type == ObjectType_FreeCell) {
+        age = &object->typeData.freeCell.age;
+    }
+    ++*age;
+
+    if (cudaSimulationParameters.colorTransitionRulesToggle.value) {
+        int transitionDuration;
+        int targetColor;
+        auto color = calcMod(object->color, MAX_COLORS);
+        auto index = ParameterCalculator::getFirstMatchingLayerOrBase(data, object->pos, cudaSimulationParameters.colorTransitionRules);
+        if (index == -1) {
+            transitionDuration = cudaSimulationParameters.colorTransitionRules.baseValue[color].duration;
+            targetColor = cudaSimulationParameters.colorTransitionRules.baseValue[color].targetColor;
+        } else {
+            transitionDuration = cudaSimulationParameters.colorTransitionRules.layerValues[index].value[color].duration;
+            targetColor = cudaSimulationParameters.colorTransitionRules.layerValues[index].value[color].targetColor;
         }
-        if (object->type == ObjectType_Cell) {
-            if (object->typeData.cell.cellState == CellState_Ready && object->typeData.cell.activationTime > 0) {
-                --object->typeData.cell.activationTime;
-            }
+        if (transitionDuration > 0 && *age > transitionDuration) {
+            object->color = targetColor;
+            *age = 0;
+        }
+    }
+    if (object->type == ObjectType_Cell) {
+        if (object->typeData.cell.cellState == CellState_Ready && object->typeData.cell.activationTime > 0) {
+            --object->typeData.cell.activationTime;
         }
     }
 }
 
-__inline__ __device__ void CellProcessor::cellStateTransition_calcFutureState(SimulationData& data)
+__inline__ __device__ void CellProcessor::cellStateTransition_calcFutureState(SimulationData& data, Object* object)
 {
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
+    if (object->type != ObjectType_Cell) {
+        return;
+    }
 
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->type != ObjectType_Cell) {
-            continue;
-        }
+    auto origCellState = object->typeData.cell.cellState;
+    auto cellState = origCellState;
 
-        bool isNeighborBeingActivated = false;
-        if (object->numConnections > 0) {
-            isNeighborBeingActivated = object->connections[0].object->typeData.cell.cellState == CellState_BeingActivated;
-        }
-
-        auto origCellState = object->typeData.cell.cellState;
-        auto cellState = origCellState;
-
-        if (object->isStatic()) {
+    if (object->isStatic()) {
+        cellState = CellState_Ready;
+    } else {
+        if (origCellState == CellState_BeingActivated) {
             cellState = CellState_Ready;
-        } else {
-            if (origCellState == CellState_BeingActivated) {
-                cellState = CellState_Ready;
-            } else if (origCellState == CellState_UnderConstruction) {
-                if (isNeighborBeingActivated) {
-                    cellState = CellState_BeingActivated;
-                }
-            }
-            if (object->type != ObjectType_Cell) {
-                cellState = origCellState;
-            }
-            if (object->typeData.cell.lastUpdate >= 2 * CELL_UPDATE_INTERVAL) {
-                cellState = CellState_Dying;
-            }
-            if (origCellState == CellState_UnderConstruction && object->typeData.cell.headCell && *data.timestep % CELL_UPDATE_INTERVAL == 1
-                && object->typeData.cell.creature->creatureState == CreatureState_HostUnconfirmed) {
-                cellState = CellState_Dying;
+        } else if (origCellState == CellState_UnderConstruction) {
+            if (object->numConnections > 0 && object->connections[0].object->typeData.cell.cellState == CellState_BeingActivated) {
+                cellState = CellState_BeingActivated;
             }
         }
-        object->tempValue1.as_uint32_float.uint32Part = cellState;
-    }
-}
-
-__inline__ __device__ void CellProcessor::cellStateTransition_applyNextState(SimulationData& data)
-{
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
         if (object->type != ObjectType_Cell) {
-            continue;
+            cellState = origCellState;
         }
-        auto nextCellState = object->tempValue1.as_uint32_float.uint32Part;
-        if (nextCellState == CellState_BeingActivated) {
-            object->typeData.cell.creature->creatureState = CreatureState_HostConfirmed;
+        if (object->typeData.cell.lastUpdate >= 2 * CELL_UPDATE_INTERVAL) {
+            cellState = CellState_Dying;
         }
-        object->typeData.cell.cellState = nextCellState;
-        object->tempValue1.as_uint32_float.uint32Part = 0;
-    }
-}
-
-__inline__ __device__ void CellProcessor::headUpdate_calcFutureValue(SimulationData& data)
-{
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->type != ObjectType_Cell) {
-            continue;
-        }
-        if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
-            object->typeData.cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
-            if (object->typeData.cell.constructorAvailable) {
-                ConstructorHelper::confirmOffspring(object);
-            }
-        }
-
-        auto update = false;
-        if (object->typeData.cell.headUpdateId != object->typeData.cell.creature->headUpdateId) {
-            if (!object->typeData.cell.headCell) {
-                for (int i = 0, j = object->numConnections; i < j; ++i) {
-                    auto const& otherObject = object->connections[i].object;
-                    if (otherObject->type != ObjectType_Cell) {
-                        continue;
-                    }
-                    if (!object->typeData.cell.isSameCreature(&otherObject->typeData.cell)) {
-                        continue;
-                    }
-                    if (otherObject->typeData.cell.headUpdateId > object->typeData.cell.headUpdateId) {
-                        auto frontAngle_otherObject_object = Math::getNormalizedAngle(
-                            -getInitialAngelSpan(otherObject, object, otherObject->connections[0].object) - otherObject->typeData.cell.frontAngle, -180.0f);
-
-                        auto frontAngle_object_otherObject = Math::getNormalizedAngle(180.0f - frontAngle_otherObject_object, -180.0f);
-                        auto frontAngle_object_connection0 =
-                            Math::getNormalizedAngle(frontAngle_object_otherObject + getInitialAngelSpan(object, 0, i), -180.0f);
-                        object->tempValue2.as_uint32_float.uint32Part = otherObject->typeData.cell.headUpdateId;
-                        object->tempValue2.as_uint32_float.floatPart = frontAngle_object_connection0;
-                        update = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if (!update) {
-            object->tempValue2.as_uint32_float.uint32Part = object->typeData.cell.headUpdateId;
+        if (origCellState == CellState_UnderConstruction && object->typeData.cell.headCell && *data.timestep % CELL_UPDATE_INTERVAL == 1
+            && object->typeData.cell.creature->creatureState == CreatureState_HostUnconfirmed) {
+            cellState = CellState_Dying;
         }
     }
+    object->tempValue1.as_uint32_float.uint32Part = cellState;
 }
 
-__inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(SimulationData& data)
+__inline__ __device__ void CellProcessor::cellStateTransition_applyNextState(Object* object)
 {
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
+    if (object->type != ObjectType_Cell) {
+        return;
+    }
+    auto nextCellState = object->tempValue1.as_uint32_float.uint32Part;
+    if (nextCellState == CellState_BeingActivated) {
+        object->typeData.cell.creature->creatureState = CreatureState_HostConfirmed;
+    }
+    object->typeData.cell.cellState = nextCellState;
+    object->tempValue1.as_uint32_float.uint32Part = 0;
+}
 
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->type != ObjectType_Cell) {
-            continue;
+__inline__ __device__ void CellProcessor::headUpdate_calcFutureValue(SimulationData& data, Object* object)
+{
+    if (object->type != ObjectType_Cell) {
+        return;
+    }
+    if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
+        object->typeData.cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
+        if (object->typeData.cell.constructorAvailable) {
+            ConstructorHelper::confirmOffspring(object);
         }
+    }
 
-        // Regularly update creature's for headUpdateId to trigger head update
-        auto const& creature = object->typeData.cell.creature;
-        if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
-            if (alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0)) == VALUE_NOT_SET_UINT64) {
-                ++creature->headUpdateId;
-            }
-        }
-
+    auto update = false;
+    if (object->typeData.cell.headUpdateId != object->typeData.cell.creature->headUpdateId) {
         if (!object->typeData.cell.headCell) {
-            ++object->typeData.cell.lastUpdate;
-        }
+            for (int i = 0, j = object->numConnections; i < j; ++i) {
+                auto const& otherObject = object->connections[i].object;
+                if (otherObject->type != ObjectType_Cell) {
+                    continue;
+                }
+                if (!object->typeData.cell.isSameCreature(&otherObject->typeData.cell)) {
+                    continue;
+                }
+                if (otherObject->typeData.cell.headUpdateId > object->typeData.cell.headUpdateId) {
+                    auto frontAngle_otherObject_object = Math::getNormalizedAngle(
+                        -getInitialAngelSpan(otherObject, object, otherObject->connections[0].object) - otherObject->typeData.cell.frontAngle, -180.0f);
 
-        if (object->typeData.cell.headCell) {
-            if (*data.timestep % CELL_UPDATE_INTERVAL == 1) {
-                object->typeData.cell.headUpdateId = creature->headUpdateId;
-                object->typeData.cell.frontAngle = creature->genome->frontAngle;
-                if (object->typeData.cell.cellState == CellState_UnderConstruction) {
-                    creature->creatureState = CreatureState_HostUnconfirmed;
+                    auto frontAngle_object_otherObject = Math::getNormalizedAngle(180.0f - frontAngle_otherObject_object, -180.0f);
+                    auto frontAngle_object_connection0 = Math::getNormalizedAngle(frontAngle_object_otherObject + getInitialAngelSpan(object, 0, i), -180.0f);
+                    object->tempValue2.as_uint32_float.uint32Part = otherObject->typeData.cell.headUpdateId;
+                    object->tempValue2.as_uint32_float.floatPart = frontAngle_object_connection0;
+                    update = true;
+                    break;
                 }
             }
-        } else {
-            auto const& newHeadUpdateId = object->tempValue2.as_uint32_float.uint32Part;
-            auto const& newFrontAngle = object->tempValue2.as_uint32_float.floatPart;
-
-            if (newHeadUpdateId > object->typeData.cell.headUpdateId) {
-                object->typeData.cell.headUpdateId = newHeadUpdateId;
-                object->typeData.cell.frontAngle = newFrontAngle;
-                object->typeData.cell.lastUpdate = 0;
-            }
-
-            object->tempValue2.as_uint64 = 0;
         }
+    }
+    if (!update) {
+        object->tempValue2.as_uint32_float.uint32Part = object->typeData.cell.headUpdateId;
+    }
+}
+
+__inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(SimulationData& data, Object* object)
+{
+    if (object->type != ObjectType_Cell) {
+        return;
+    }
+
+    // Regularly update creature's for headUpdateId to trigger head update
+    auto const& creature = object->typeData.cell.creature;
+    if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
+        if (alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0)) == VALUE_NOT_SET_UINT64) {
+            ++creature->headUpdateId;
+        }
+    }
+
+    if (!object->typeData.cell.headCell) {
+        ++object->typeData.cell.lastUpdate;
+    }
+
+    if (object->typeData.cell.headCell) {
+        if (*data.timestep % CELL_UPDATE_INTERVAL == 1) {
+            object->typeData.cell.headUpdateId = creature->headUpdateId;
+            object->typeData.cell.frontAngle = creature->genome->frontAngle;
+            if (object->typeData.cell.cellState == CellState_UnderConstruction) {
+                creature->creatureState = CreatureState_HostUnconfirmed;
+            }
+        }
+    } else {
+        auto const& newHeadUpdateId = object->tempValue2.as_uint32_float.uint32Part;
+        auto const& newFrontAngle = object->tempValue2.as_uint32_float.floatPart;
+
+        if (newHeadUpdateId > object->typeData.cell.headUpdateId) {
+            object->typeData.cell.headUpdateId = newHeadUpdateId;
+            object->typeData.cell.frontAngle = newFrontAngle;
+            object->typeData.cell.lastUpdate = 0;
+        }
+
+        object->tempValue2.as_uint64 = 0;
     }
 }
 
@@ -322,38 +316,34 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
 
         // Flow of usable energy
         {
-            auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
             auto cellNormalEnergy = cudaSimulationParameters.normalCellEnergy.value[object->color];
+            auto cellEnergy = object->typeData.cell.usableEnergy;
+            auto connectedObjectEnergy = connectedObject->typeData.cell.usableEnergy;
 
             auto needsEnergy = [](Object* obj) {
                 return (obj->typeData.cell.cellState == CellState_Ready) && obj->typeData.cell.constructorAvailable && obj->typeData.cell.creature
                     && !ConstructorHelper::isFinished(obj, *obj->typeData.cell.creature->genome);
             };
-            auto lowEnergy = [&](Object* obj) { return obj->typeData.cell.usableEnergy < cellNormalEnergy; };
 
-            auto cellNeedsEnergy = needsEnergy(object);
-            auto connectedObjectNeedsEnergy = needsEnergy(connectedObject);
-            auto connectedObjectLowEnergy = lowEnergy(object);
-
+            // The construction state of both cells is only looked up when it can decide a flow
             auto flow = 0.0f;
-            if (connectedObjectLowEnergy) {
-                if (object->typeData.cell.usableEnergy > connectedObject->typeData.cell.usableEnergy) {
-                    flow = (object->typeData.cell.usableEnergy - connectedObject->typeData.cell.usableEnergy) / 2;
+            if (cellEnergy < cellNormalEnergy) {
+                if (cellEnergy > connectedObjectEnergy) {
+                    flow = (cellEnergy - connectedObjectEnergy) / 2;
                 }
-            } else {
-                if ((cellNeedsEnergy && connectedObjectNeedsEnergy) || (!cellNeedsEnergy && !connectedObjectNeedsEnergy)) {
-                    if (object->typeData.cell.usableEnergy > connectedObject->typeData.cell.usableEnergy) {
-                        flow = (object->typeData.cell.usableEnergy - connectedObject->typeData.cell.usableEnergy) / 2;
-                    }
+            } else if (cellEnergy > connectedObjectEnergy || cellEnergy > cellNormalEnergy) {
+                auto cellNeedsEnergy = needsEnergy(object);
+                auto connectedObjectNeedsEnergy = needsEnergy(connectedObject);
+                if (cellNeedsEnergy == connectedObjectNeedsEnergy && cellEnergy > connectedObjectEnergy) {
+                    flow = (cellEnergy - connectedObjectEnergy) / 2;
                 }
-                if (!cellNeedsEnergy && connectedObjectNeedsEnergy) {
-                    if (object->typeData.cell.usableEnergy > cellNormalEnergy) {
-                        flow = object->typeData.cell.usableEnergy - cellNormalEnergy;
-                    }
+                if (!cellNeedsEnergy && connectedObjectNeedsEnergy && cellEnergy > cellNormalEnergy) {
+                    flow = cellEnergy - cellNormalEnergy;
                 }
             }
 
             if (flow > 0) {
+                auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
                 flow = min(2.0f, flow);
                 auto orig = atomicAdd(&object->typeData.cell.usableEnergy, -flow);
                 if (orig < cellMinEnergy) {
@@ -394,16 +384,18 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
                 }
 
                 flow = min(maxFlow, flow);
-                auto orig = atomicAdd(&object->typeData.cell.rawEnergy, -flow);
-                if (orig < 0) {
-                    atomicAdd(&object->typeData.cell.rawEnergy, flow);
-                } else {
-                    auto origConnected = atomicAdd(&connectedObject->typeData.cell.rawEnergy, flow);
+                if (flow > 0) {
+                    auto orig = atomicAdd(&object->typeData.cell.rawEnergy, -flow);
+                    if (orig < 0) {
+                        atomicAdd(&object->typeData.cell.rawEnergy, flow);
+                    } else {
+                        auto origConnected = atomicAdd(&connectedObject->typeData.cell.rawEnergy, flow);
 
-                    // The raw energy carries its share of prey into the digestor
-                    if (flow > NEAR_ZERO) {
-                        auto const& source = object->typeData.cell;
-                        FoodHelper::mixFood(connectedObject->typeData.cell, origConnected, flow, toFloat(source.foodShare) / 255.0f, source.foodColor);
+                        // The raw energy carries its share of prey into the digestor
+                        if (flow > NEAR_ZERO) {
+                            auto const& source = object->typeData.cell;
+                            FoodHelper::mixFood(connectedObject->typeData.cell, origConnected, flow, toFloat(source.foodShare) / 255.0f, source.foodColor);
+                        }
                     }
                 }
             }

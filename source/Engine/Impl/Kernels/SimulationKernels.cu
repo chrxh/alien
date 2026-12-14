@@ -89,15 +89,14 @@ __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(Simulatio
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data)
 {
     ObjectProcessor::verletPositionUpdate(data);
-    ObjectProcessor::tearOverstretchedConnections(data);
 
     EnergyProcessor::splitHighEnergyParticles(data);
     SpawningPointProcessor::move(data);
 }
 
-__global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles)
+__global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles, bool tearOverstretchedConnections)
 {
-    ObjectProcessor::calcConnectionForces(data, considerAngles);
+    ObjectProcessor::calcConnectionForces(data, considerAngles, tearOverstretchedConnections);
 }
 
 __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData data)
@@ -128,16 +127,13 @@ __global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data)
 
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)
 {
-    CellProcessor::aging(data);
+    CellProcessor::updateCellState_substep1(data);
     SpawningPointProcessor::countTimestepsSinceSpawn(data);
-    CellProcessor::cellStateTransition_calcFutureState(data);
-    CellProcessor::headUpdate_calcFutureValue(data);
 }
 
 __global__ void cudaNextTimestep_cellState_substep2(SimulationData data)
 {
-    CellProcessor::cellStateTransition_applyNextState(data);
-    CellProcessor::headUpdate_applyFutureValue(data);
+    CellProcessor::updateCellState_substep2(data);
 }
 
 __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data)
@@ -159,7 +155,15 @@ __global__ void cudaNextTimestep_constructor_processSpawnedSeeds(SimulationData 
 
 __global__ void cudaNextTimestep_constructor_mutate(SimulationData data, SimulationStatistics statistics, bool isPreview)
 {
-    ConstructorProcessor::checkReadyAndMutate(data, statistics, isPreview);
+    // The mutation code takes the address of data, which would make every thread copy the whole parameter struct to its stack
+    __shared__ alignas(SimulationData) unsigned char sharedDataBuffer[sizeof(SimulationData)];
+    auto& sharedData = *reinterpret_cast<SimulationData*>(sharedDataBuffer);
+    if (0 == threadIdx.x) {
+        sharedData = data;
+    }
+    __syncthreads();
+
+    ConstructorProcessor::checkReadyAndMutate(sharedData, statistics, isPreview);
 }
 
 __global__ void cudaNextTimestep_constructor_construct(SimulationData data, SimulationStatistics statistics, bool isPreview)
