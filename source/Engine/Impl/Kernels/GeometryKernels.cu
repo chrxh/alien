@@ -12,6 +12,9 @@ namespace
     __device__ float constexpr SpawningPointBrightness = 0.6f;
     __device__ float constexpr SelectedSpawningPointBrightness = 1.0f;
 
+    // Each spawning point is rendered at its position and at the 4 positions one world size away for periodic boundaries
+    __device__ int constexpr NumSpawningPointCopies = 5;
+
     // The rendered activity approaches signal #0 with this time constant, so that signals changing with every cell function pass do not let it
     // flicker
     __device__ float constexpr ActivityResponseTimesteps = 30.0f;
@@ -768,36 +771,46 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
         }
     }
 
-    for (int i = 0, numSpawningPoints = toInt(data.entities.spawningPoints.getNumEntries()); i < numSpawningPoints; ++i) {
-        auto const& spawningPoint = data.entities.spawningPoints.at(i);
+    // The spawning points follow and are written in parallel by cudaExtractSpawningPointLocationData
+    *numLocations += NumSpawningPointCopies * data.entities.spawningPoints.getNumEntries();
+}
+
+__global__ void cudaExtractSpawningPointLocationData(SimulationData data, LocationVertexData* locationData, uint64_t* numLocations)
+{
+    auto worldSize = data.world.getSize();
+    auto numSpawningPoints = data.entities.spawningPoints.getNumEntries();
+    auto firstLocationIndex = *numLocations - NumSpawningPointCopies * numSpawningPoints;
+
+    auto const& partition = calcSystemThreadPartition(numSpawningPoints);
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& spawningPoint = data.entities.spawningPoints.at(index);
         auto brightness = spawningPoint->selected != 0 ? SelectedSpawningPointBrightness : SpawningPointBrightness;
         auto const& customizationColor = cudaSimulationParameters.customizationColors.value[calcMod(spawningPoint->color, MAX_COLORS)];
         float3 color = {customizationColor.r * brightness, customizationColor.g * brightness, customizationColor.b * brightness};
-        float offsets[5][2] = {
+        float offsets[NumSpawningPointCopies][2] = {
             {0.0f, 0.0f},
             {static_cast<float>(worldSize.x), 0.0f},
             {-static_cast<float>(worldSize.x), 0.0f},
             {0.0f, static_cast<float>(worldSize.y)},
             {0.0f, -static_cast<float>(worldSize.y)}};
 
-        for (int j = 0; j < 5; ++j) {
-            if (locationData != nullptr) {
-                locationData[*numLocations].pos[0] = spawningPoint->pos.x + offsets[j][0];
-                locationData[*numLocations].pos[1] = spawningPoint->pos.y + offsets[j][1];
-                locationData[*numLocations].color[0] = color.x;
-                locationData[*numLocations].color[1] = color.y;
-                locationData[*numLocations].color[2] = color.z;
-                locationData[*numLocations].shapeType = 0;
-                locationData[*numLocations].dimension1 = spawningPoint->radius;
-                locationData[*numLocations].dimension2 = 0.0f;
-                locationData[*numLocations].fadeoutRadius = spawningPoint->radius / 2;
-                locationData[*numLocations].opacity = 1.0f;
-                locationData[*numLocations].fieldType = ForceField_None;
-                locationData[*numLocations].fieldParam1 = 0.0f;
-                locationData[*numLocations].fieldParam2 = 0.0f;
-                locationData[*numLocations].colored = 1;
-            }
-            ++(*numLocations);
+        auto location = &locationData[firstLocationIndex + index * NumSpawningPointCopies];
+        for (auto const& offset : offsets) {
+            location->pos[0] = spawningPoint->pos.x + offset[0];
+            location->pos[1] = spawningPoint->pos.y + offset[1];
+            location->color[0] = color.x;
+            location->color[1] = color.y;
+            location->color[2] = color.z;
+            location->shapeType = 0;
+            location->dimension1 = spawningPoint->radius;
+            location->dimension2 = 0.0f;
+            location->fadeoutRadius = spawningPoint->radius / 2;
+            location->opacity = 1.0f;
+            location->fieldType = ForceField_None;
+            location->fieldParam1 = 0.0f;
+            location->fieldParam2 = 0.0f;
+            location->colored = 1;
+            ++location;
         }
     }
 }

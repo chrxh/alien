@@ -738,3 +738,48 @@ TEST_F(GeometryTests, copyBuffers_shadowGridWithoutNodes)
     EXPECT_EQ(0u, geometryBuffers->getNumObjects().shadowGridNodes);
     EXPECT_TRUE(geometryBuffers->getShadowGridData().empty());
 }
+
+TEST_F(GeometryTests, copyBuffers_spawningPoints)
+{
+    auto data = ContentDesc().spawningPoints({
+        SpawningPointDesc().pos({100.0f, 200.0f}).radius(2.0f),
+        SpawningPointDesc().pos({300.0f, 400.0f}).radius(3.0f),
+    });
+    _simulationFacade->setSimulationData(data);
+    auto geometryBuffers = _HostGeometryBuffers::create();
+    RealRect visibleWorldRect{{0, 0}, {1000, 1000}};
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
+
+    auto locationData = geometryBuffers->getLocationData();
+    ASSERT_EQ(10u, locationData.size());
+    std::vector<RealVector2D> const copyOffsets{{0.0f, 0.0f}, {1000.0f, 0.0f}, {-1000.0f, 0.0f}, {0.0f, 1000.0f}, {0.0f, -1000.0f}};
+    for (auto const& [spawningPointIndex, spawningPoint] : data._spawningPoints | std::views::enumerate) {
+        for (auto const& [copyIndex, offset] : copyOffsets | std::views::enumerate) {
+            auto const& location = locationData.at(spawningPointIndex * 5 + copyIndex);
+            EXPECT_FLOAT_EQ(spawningPoint._pos.x + offset.x, location.pos[0]);
+            EXPECT_FLOAT_EQ(spawningPoint._pos.y + offset.y, location.pos[1]);
+            EXPECT_FLOAT_EQ(spawningPoint._radius, location.dimension1);
+        }
+    }
+}
+
+TEST_F(GeometryTests, copyBuffers_spawningPointsFollowSources)
+{
+    _parameters.numSources = 1;
+    _parameters.sourcePosition.sourceValues[0] = {500.0f, 500.0f};
+    _simulationFacade->setSimulationParameters(_parameters);
+    auto data = ContentDesc().spawningPoints({SpawningPointDesc().pos({100.0f, 200.0f})});
+    _simulationFacade->setSimulationData(data);
+    auto geometryBuffers = _HostGeometryBuffers::create();
+    RealRect visibleWorldRect{{0, 0}, {1000, 1000}};
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
+
+    auto locationData = geometryBuffers->getLocationData();
+    ASSERT_EQ(10u, locationData.size());
+    EXPECT_FLOAT_EQ(500.0f, locationData.at(0).pos[0]);
+    EXPECT_FLOAT_EQ(500.0f, locationData.at(0).pos[1]);
+    EXPECT_FLOAT_EQ(100.0f, locationData.at(5).pos[0]);
+    EXPECT_FLOAT_EQ(200.0f, locationData.at(5).pos[1]);
+}
