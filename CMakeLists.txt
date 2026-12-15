@@ -221,6 +221,21 @@ elseif(NOT USE_HIP)
 endif()
 add_compile_definitions($<$<COMPILE_LANGUAGE:CXX>:NOMINMAX>)
 
+# GCC rejects precompiled headers of another compiler build, and -Werror makes that fatal.
+# A build tree reused across a compiler update (CI runners) therefore drops them for a rebuild.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} --version OUTPUT_VARIABLE CXX_COMPILER_VERSION_TEXT)
+    string(SHA256 CXX_COMPILER_VERSION_HASH "${CXX_COMPILER_VERSION_TEXT}")
+    if(NOT "${CXX_COMPILER_VERSION_HASH}" STREQUAL "${PCH_CXX_COMPILER_VERSION_HASH}")
+        file(GLOB_RECURSE STALE_PCH_FILES "${CMAKE_BINARY_DIR}/cmake_pch*.gch")
+        if(STALE_PCH_FILES)
+            message(STATUS "C++ compiler changed, removing precompiled headers")
+            file(REMOVE ${STALE_PCH_FILES})
+        endif()
+        set(PCH_CXX_COMPILER_VERSION_HASH "${CXX_COMPILER_VERSION_HASH}" CACHE INTERNAL "")
+    endif()
+endif()
+
 if(NOT USE_HIP)
     # Treat all NVCC (CUDA) warnings as errors
     add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--Werror=all-warnings>)
