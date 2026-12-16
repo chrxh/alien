@@ -145,6 +145,7 @@ __inline__ __device__ void SensorProcessor::processCell(SimulationData& data, Si
     if (isTriggered) {
         processDetection(data, statistics, object);
     }
+    __syncthreads();
 }
 
 __inline__ __device__ void SensorProcessor::processDetection(SimulationData& data, SimulationStatistics& statistics, Object* object)
