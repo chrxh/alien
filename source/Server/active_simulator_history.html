@@ -717,7 +717,7 @@
 <main>
     <header class="header">
         <h1>Active simulators <span class="badge" id="demo-badge" hidden>Demo data</span></h1>
-        <p class="subtitle">Running ALIEN instances and the different IP addresses of the last 24 hours, counted by the server and recorded at every full hour.</p>
+        <p class="subtitle">Running ALIEN instances and the different simulators of the last 24 hours, counted by the server and recorded at every full hour.</p>
     </header>
 
     <div class="toolbar">
@@ -774,7 +774,7 @@
                 <div class="tooltip-row" id="tooltip-hourly-row"><span class="key key-hourly"></span><strong id="tooltip-hourly"></strong><span>Hourly count</span></div>
                 <div class="tooltip-row" id="tooltip-range-row"><span class="key key-band"></span><strong id="tooltip-range"></strong><span>Daily range</span></div>
                 <div class="tooltip-row" id="tooltip-average-row"><span class="key key-average"></span><strong id="tooltip-average"></strong><span>24-hour average</span></div>
-                <div class="tooltip-row" id="tooltip-last-day-row"><span class="key key-last-day"></span><strong id="tooltip-last-day"></strong><span>IP addresses, last 24 h</span></div>
+                <div class="tooltip-row" id="tooltip-last-day-row"><span class="key key-last-day"></span><strong id="tooltip-last-day"></strong><span>Simulators, last 24 h</span></div>
             </div>
             <div class="state" id="state" hidden>
                 <div class="state-title" id="state-title"></div>
@@ -792,7 +792,7 @@
                         <th scope="col">Time</th>
                         <th scope="col" class="num">Hourly count</th>
                         <th scope="col" class="num">24-hour average</th>
-                        <th scope="col" class="num" id="last-day-column">IP addresses, last 24 h</th>
+                        <th scope="col" class="num" id="last-day-column">Simulators, last 24 h</th>
                     </tr>
                 </thead>
                 <tbody id="table-body"></tbody>
@@ -1130,7 +1130,7 @@ function renderKpis() {
     const latestLastDay = samples.findLast(sample => sample.d !== null);
     if (latestLastDay) {
         els.lastDayValue.textContent = integerFormat.format(latestLastDay.d);
-        els.lastDayNote.textContent = latestLastDay === latest ? "Different IP addresses" : `Different IP addresses · ${formatTime(latestLastDay.t)}`;
+        els.lastDayNote.textContent = latestLastDay === latest ? "Different simulators" : `Different simulators ·${formatTime(latestLastDay.t)}`;
     } else {
         els.lastDayValue.textContent = "–";
         els.lastDayNote.textContent = "Not recorded yet";
@@ -1399,7 +1399,7 @@ function renderChart() {
     const x = t => margin.left + ((t - start) / (end - start)) * plotWidth;
     const y = v => margin.top + plotHeight - (v / yMax) * plotHeight;
     const yLastDay = v => lastDayBaseY - (v / lastDayMax) * (lastDayBaseY - lastDayTop);
-    const subject = hasLastDay ? "the active simulator count and the different IP addresses of the last 24 hours" : "the active simulator count";
+    const subject = hasLastDay ? "the active simulator count and the different simulators of the last 24 hours" : "the active simulator count";
 
     const root = svgElement("svg", {
         width,
@@ -1425,7 +1425,7 @@ function renderChart() {
     };
     drawValueAxis(yTicks, y);
     if (hasLastDay) {
-        svgElement("text", { class: "panel-title", x: margin.left, y: lastDayTop - 16 }, root).textContent = "Different IP addresses in the last 24 hours";
+        svgElement("text", { class: "panel-title", x: margin.left, y: lastDayTop - 16 }, root).textContent = "Different simulators in the last 24 hours";
         drawValueAxis(lastDayTicks, yLastDay);
     }
     const timeBaselines = hasLastDay ? [baseY, lastDayBaseY] : [baseY];
@@ -1565,7 +1565,7 @@ function showHover(index, announce) {
 
     if (announce) {
         const averageText = average === null ? "" : `, 24-hour average ${decimalFormat.format(average)}`;
-        const lastDayText = sample.d === null ? "" : `, ${integerFormat.format(sample.d)} different IP addresses in the last 24 hours`;
+        const lastDayText = sample.d === null ? "" : `, ${integerFormat.format(sample.d)} different simulators in the last 24 hours`;
         els.live.textContent = `${fullTimeFormat.format(sample.t)}: ${integerFormat.format(sample.v)} active simulators${averageText}${lastDayText}`;
     }
 }

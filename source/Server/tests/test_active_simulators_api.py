@@ -21,8 +21,8 @@ def _fetch_list(client, **data):
     assert resp.status_code == 200
 
 
-def _report(client):
-    resp = client.post("/reportactivesimulator")
+def _report(client, **data):
+    resp = client.post("/reportactivesimulator", data=data)
     assert resp.status_code == 200
     assert resp.json() == {"result": True}
 
@@ -89,6 +89,68 @@ def test_report_and_list_fetch_from_one_address_count_once(app_client):
     _fetch_list(client)
 
     assert _active_simulators(app_client) == 1
+
+
+def _create_accounts(client, helpers, *names):
+    for name in names:
+        helpers.create_active_user(client, user_name=name, email=f"{name}@b.c")
+
+
+def test_accounts_at_one_address_are_counted_separately(app_client, helpers):
+    _create_accounts(app_client, helpers, "alice", "bob", "carol")
+    client = _client_from(app_client, "10.0.0.1")
+
+    _report(client, userName="alice", password="pw")
+    _report(client, userName="bob", password="pw")
+    _fetch_list(client, userName="bob", password="pw")
+    _fetch_list(client, userName="carol", password="pw")
+
+    assert _active_simulators(app_client) == 3
+
+
+def test_login_during_the_run_does_not_count_twice(app_client, helpers):
+    _create_accounts(app_client, helpers, "alice")
+    client = _client_from(app_client, "10.0.0.1")
+
+    _fetch_list(client)
+    _fetch_list(client, userName="alice", password="pw")
+    _fetch_list(client)
+
+    assert _active_simulators(app_client) == 1
+
+
+def test_account_at_several_addresses_is_counted_per_address(app_client, helpers):
+    _create_accounts(app_client, helpers, "alice")
+
+    _report(_client_from(app_client, "10.0.0.1"), userName="alice", password="pw")
+    _report(_client_from(app_client, "10.0.0.2"), userName="alice", password="pw")
+
+    assert _active_simulators(app_client) == 2
+
+
+def test_callers_with_invalid_login_count_as_anonymous(app_client, helpers):
+    _create_accounts(app_client, helpers, "alice", "bob")
+    client = _client_from(app_client, "10.0.0.1")
+
+    _report(client, userName="alice", password="wrong")
+    _report(client, userName="bob", password="wrong")
+    _report(client, userName="unknown", password="pw")
+    _report(client, userName="alice")
+
+    assert _active_simulators(app_client) == 1
+
+
+def test_accounts_at_one_address_expire_separately(app_client, helpers, monkeypatch):
+    main = app_client.app_module
+    _create_accounts(app_client, helpers, "alice", "bob")
+    now = _fake_clock(main, monkeypatch, main.LAST_DAY_SECONDS)
+    client = _client_from(app_client, "10.0.0.1")
+
+    _report(client, userName="alice", password="pw")
+    now[0] += main.ACTIVE_SIMULATOR_TIMEOUT_SECONDS + 1
+    _report(client, userName="bob", password="pw")
+
+    assert _simulator_counts(app_client) == {"activeSimulators": 1, "lastDaySimulators": 2}
 
 
 def test_inactive_simulators_expire(app_client, monkeypatch):
@@ -312,6 +374,21 @@ def test_restart_keeps_the_counts(app_client, monkeypatch, tmp_path):
     _restart(main, monkeypatch, now, 5)
 
     assert _simulator_counts(app_client) == {"activeSimulators": 1, "lastDaySimulators": 2}
+
+
+def test_restart_keeps_accounts_at_one_address(app_client, helpers, monkeypatch, tmp_path):
+    main = app_client.app_module
+    _create_accounts(app_client, helpers, "alice", "bob")
+    _use_runtime_directory(monkeypatch, tmp_path)
+    now = _fake_clock(main, monkeypatch, main.LAST_DAY_SECONDS)
+    client = _client_from(app_client, "10.0.0.1")
+
+    _report(client, userName="alice", password="pw")
+    _report(client, userName="bob", password="pw")
+    _restart(main, monkeypatch, now, 5)
+    _report(client, userName="alice", password="pw")
+
+    assert _simulator_counts(app_client) == {"activeSimulators": 2, "lastDaySimulators": 2}
 
 
 def test_restarted_server_takes_over_the_counts(app_client, monkeypatch, tmp_path):

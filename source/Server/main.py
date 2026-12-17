@@ -12,7 +12,8 @@ import time
 import urllib.request
 import urllib.error
 
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from itertools import takewhile
@@ -283,8 +284,11 @@ def health():
 # the last ``ACTIVE_SIMULATOR_TIMEOUT_SECONDS`` are the running simulators, all
 # of them are the simulators of the last day. Callers are told apart by a keyed
 # hash of their IP address, IPv6 addresses reduced to their /64 prefix because
-# hosts change their interface identifier. The key is random and, like the
-# hashes, kept in memory only, never in the database.
+# hosts change their interface identifier, and by a keyed hash of their account
+# if they are logged in. Each account at an address counts, callers without
+# login only count if their address has no account, so a login during the run
+# does not count twice. The key is random and, like the hashes, kept in memory
+# only, never in the database.
 # Clients that opt out send ``countAsActive=false`` or do not report and are
 # not recorded. This requires a single server process, which is how the server
 # is deployed. The last day count only covers the callers since the recording
@@ -303,6 +307,7 @@ def health():
 ACTIVE_SIMULATOR_TIMEOUT_SECONDS = 25 * 60
 LAST_DAY_SECONDS = 24 * 60 * 60
 MAX_ACTIVE_SIMULATORS = 100_000
+ACTIVE_SIMULATOR_ACCOUNT_SEPARATOR = ":"
 ACTIVE_SIMULATOR_HANDOVER_FILE_NAME = "active-simulators.json"
 ACTIVE_SIMULATOR_HANDOVER_VERSION = 1
 ACTIVE_SIMULATOR_HANDOVER_MAX_DOWNTIME_SECONDS = 60
@@ -331,24 +336,40 @@ def _caller_address(host: str, ipv6_prefix: int = 64) -> str:
     return str(address)
 
 
-def _record_active_simulator(request: Request):
+def _active_simulator_hash(value: str) -> str:
+    return hmac.new(_active_simulator_key, value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _record_active_simulator(request: Request, user: "User | None"):
     if request.client is None:
         return
-    caller_hash = hmac.new(_active_simulator_key, _caller_address(request.client.host).encode("utf-8"), hashlib.sha256).hexdigest()
+    caller = _active_simulator_hash(_caller_address(request.client.host))
+    if user is not None:
+        caller += ACTIVE_SIMULATOR_ACCOUNT_SEPARATOR + _active_simulator_hash(str(user.id))
     now = time.monotonic()
     with _active_simulators_lock:
         _remove_expired_simulators(now)
-        _active_simulators[caller_hash] = now
-        _active_simulators.move_to_end(caller_hash)
+        _active_simulators[caller] = now
+        _active_simulators.move_to_end(caller)
         if len(_active_simulators) > MAX_ACTIVE_SIMULATORS:
             _active_simulators.popitem(last=False)
+
+
+def _count_simulators(callers: Iterable[str]) -> int:
+    num_accounts_by_address = Counter()
+    for caller in callers:
+        address, _, account = caller.partition(ACTIVE_SIMULATOR_ACCOUNT_SEPARATOR)
+        num_accounts_by_address[address] += 1 if account else 0
+    return sum(max(1, num_accounts) for num_accounts in num_accounts_by_address.values())
 
 
 def _count_active_simulators() -> int:
     now = time.monotonic()
     with _active_simulators_lock:
         _remove_expired_simulators(now)
-        return sum(1 for _ in takewhile(lambda last_seen: now - last_seen <= ACTIVE_SIMULATOR_TIMEOUT_SECONDS, reversed(_active_simulators.values())))
+        return _count_simulators(
+            takewhile(lambda caller: now - _active_simulators[caller] <= ACTIVE_SIMULATOR_TIMEOUT_SECONDS, reversed(_active_simulators))
+        )
 
 
 def _count_last_day_simulators() -> int | None:
@@ -357,7 +378,7 @@ def _count_last_day_simulators() -> int | None:
         return None
     with _active_simulators_lock:
         _remove_expired_simulators(now)
-        return len(_active_simulators)
+        return _count_simulators(_active_simulators)
 
 
 @app.get("/getactivesimulatorcount")
@@ -370,8 +391,13 @@ def get_active_simulator_count():
 
 
 @app.post("/reportactivesimulator")
-def report_active_simulator(request: Request):
-    _record_active_simulator(request)
+def report_active_simulator(
+    request: Request,
+    userName: str | None = Form(None),
+    password: str | None = Form(None),
+):
+    with Session(engine) as session:
+        _record_active_simulator(request, _checked_optional_user(session, userName, password))
     return {"result": True}
 
 
@@ -925,6 +951,10 @@ def _checked_user(session: Session, user_name: str, password: str) -> "User | No
     return user
 
 
+def _checked_optional_user(session: Session, user_name: str | None, password: str | None) -> "User | None":
+    return _checked_user(session, user_name, password) if user_name and password else None
+
+
 # --- API endpoints (form-encoded, matching the C++ NetworkService client) ---
 @app.post("/createuser")
 def create_user(
@@ -1235,11 +1265,13 @@ def get_versioned_simulation_list(
     still count as active.
     """
     _ = version
-    if countAsActive.lower() != "false":
-        _record_active_simulator(request)
     _forget_expired_anonymous_callers()
 
     with Session(engine) as session:
+        caller = _checked_optional_user(session, userName, password)
+        if countAsActive.lower() != "false":
+            _record_active_simulator(request, caller)
+
         # Aggregate likes by (simulation_id, type).
         likes_by_sim: dict[int, dict[int, int]] = {}
         for like_table in (UserLike, AnonymousLike):
@@ -1251,13 +1283,6 @@ def get_versioned_simulation_list(
                 normalized_type = 0 if like_type is None else int(like_type)
                 bucket = likes_by_sim.setdefault(sim_id, {})
                 bucket[normalized_type] = bucket.get(normalized_type, 0) + int(num)
-
-        # Determine whether the caller is authenticated (for private filter).
-        caller_name: str | None = None
-        if userName and password:
-            caller = _get_user_by_name(session, userName)
-            if caller is not None and _check_password(caller, password):
-                caller_name = userName
 
         sims = session.execute(
             select(
@@ -1294,7 +1319,7 @@ def get_versioned_simulation_list(
             sim_type,
         ) in sims:
             if int(workspace) == _WORKSPACE_PRIVATE and (
-                caller_name is None or owner_name != caller_name
+                caller is None or owner_name != caller.name
             ):
                 continue
 

@@ -50,13 +50,15 @@ namespace Const
 
     std::string const BrowserSimulatorCountsTooltip =
         "Active: ALIEN instances running in the last 25 minutes.\n"
-        "Last 24h: different IP addresses that ran ALIEN in the last 24 hours.\n\n"
-        "Both include the command-line interface and instances without login. The server keeps only a hash of each IP address in memory and deletes it "
-        "24 hours after the last report. Instances sharing one IP address count once. Disable 'Count me as active' in the network settings to be left out.";
+        "Last 24h: different ALIEN instances that ran in the last 24 hours.\n\n"
+        "Both include the command-line interface and instances without login. Instances sharing one IP address count once per account. The server keeps "
+        "only hashes of the IP address and the account in memory and deletes them 24 hours after the last report. Disable 'Count me as active' in the "
+        "network settings to be left out.";
 
     std::string const NetworkCountAsActiveTooltip =
         "If this option is enabled, this program and the command-line interface are included in the numbers of active simulators shown in the browser "
-        "window. The server tells the instances apart by a hash of their IP address that it keeps only in memory for 24 hours and never stores.";
+        "window. The server tells the instances apart by hashes of their IP address and account that it keeps only in memory for 24 hours and never "
+        "stores.";
 
     std::string const BrowserLocalWorkspaceTooltip =
         "The simulations in one folder of this computer, including the autosaves in it. Save (Ctrl+S) stores the current simulation there. Nobody else can "
