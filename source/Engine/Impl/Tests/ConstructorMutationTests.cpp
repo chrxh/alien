@@ -63,7 +63,8 @@ TEST_F(ConstructorMutationTests, constructorMutation_changesConstructorAttribute
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._provideEnergy; }));
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._separation; }));
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numBranches; }));
-    EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numConcatenations; }));
+    // Disabled: mutation of the number of concatenations
+    // EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numConcatenations; }));
 }
 
 TEST_F(ConstructorMutationTests, constructorMutation_addsConstructorWithDefaultValues)

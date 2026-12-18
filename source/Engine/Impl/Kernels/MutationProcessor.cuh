@@ -2194,9 +2194,10 @@ __inline__ __device__ void MutationProcessor::applyMutations_constructor(Simulat
                     mutateNumber(constructor.constructionAngle, Const::ConstructorConstructionAngle_Min, Const::ConstructorConstructionAngle_Max);
                     mutateEnumField(constructor.provideEnergy, ProvideEnergyGenome_Count);
                     mutateNumber(constructor.numBranches, 1, 6);
-                    if (!ConstructorHelper::hasInfiniteConcatenations(constructor)) {
-                        mutateNumber(constructor.numConcatenations, 1, MaxMutatedConcatenations);
-                    }
+                    // Disabled: mutation of the number of concatenations
+                    // if (!ConstructorHelper::hasInfiniteConcatenations(constructor)) {
+                    //     mutateNumber(constructor.numConcatenations, 1, MaxMutatedConcatenations);
+                    // }
                     mutateBoolField(constructor.separation);
                 }
 
