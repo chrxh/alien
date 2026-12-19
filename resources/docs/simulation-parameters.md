@@ -37,7 +37,7 @@ The **base parameters** apply to the whole world. **Layers** override some of th
 - A layer can exert a **force field** on all objects and energy particles inside it. See [Force field](#force-field).
 - A layer can tint the background with its own color and draw its force field. This is often used for [generative art](generative-art.md).
 
-The following parameters can be overridden by layers: background color, friction, rigidity of solids, maximum force, fusion velocity, absorption factor, radiation type I strength, minimum energy, decay rate of dying cells, attacker energy cost, food chain color matrix, size protection and color transition rules. In addition, **Disable radiation sources** switches off the radiation sources whose center lies in the core of the layer. This only works at an opacity of 1.
+The following parameters can be overridden by layers: background color, friction, rigidity of solids, maximum force, fusion velocity, absorption factor, radiation type I strength, minimum energy, decay rate of dying cells, attacker energy cost, food chain color matrix, size protection, small prey protection, free cell size protection and color transition rules. In addition, **Disable radiation sources** switches off the radiation sources whose center lies in the core of the layer. This only works at an opacity of 1.
 
 Featured worlds often use layers. *Evolution/Presets/Hanging Garden/Base*, for example, creates its gravity with two layers. Select a layer in the **Overview** to see which parameters it overrides before you create a layer of your own.
 
@@ -209,7 +209,12 @@ Meta-mutations change the mutation rates stored in genomes whose **Apply meta-mu
 | Food chain color matrix | 1 | How much energy a cell of one color (row) can gain from a cell of another color (column). 0 means that cells of the row color cannot digest cells of the column color at all. Can be overridden by layers. |
 | Attack strength | 0.05 | Fraction of the energy of a target that is stolen per time step. |
 | Same lineage protection | 0 | Reduction of the stolen energy if the target belongs to the same lineage. Per color. |
-| Size protection | 0 | Reduction of the stolen energy if the target creature has more cells than the attacking creature. Can be overridden by layers. |
+| Size protection | 0 | Reduction of the stolen energy if the target creature has more cells than the attacking creature times the size protection ratio. Can be overridden by layers. |
+| Size protection ratio | 1 | Size ratio between target and attacking creature above which the size protection applies. |
+| Small prey protection | 0 | Reduction of the stolen energy if the attacking creature has more cells than the target creature times the small prey size ratio. Can be overridden by layers. |
+| Small prey size ratio | 4 | Size ratio between attacking and target creature above which the small prey protection applies. |
+| Free cell size protection | 0 | Reduction of the energy stolen from free cells if the attacking creature has more cells than the free cell size limit. Can be overridden by layers. |
+| Free cell size limit | 4 | Number of cells above which the free cell size protection applies. |
 | Attack radius | 2 | Maximum distance of an attack. Per color. |
 
 ## Cell type: Digestor
