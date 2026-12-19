@@ -5,6 +5,7 @@
 
 #include "ConstantMemory.cuh"
 #include "ConstructorHelper.cuh"
+#include "CreatureHelper.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "Physics.cuh"
 #include "SimulationData.cuh"
@@ -352,7 +353,7 @@ __inline__ __device__ Creature* EntityFactory::createCreatureFromTO(TOs const& t
 
     auto const& genomeTO = to.genomes[creatureTO.genomeArrayIndex];
     creature->genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
-    creature->updateGenomeColorBitset();
+    CreatureHelper::updateGenomeColorBitset(creature);
 
     return creature;
 }
@@ -643,6 +644,7 @@ __inline__ __device__ void EntityFactory::changeCreatureFromTO(CreatureTO const&
     creature->lineageId = creatureTO.lineageId;
     creature->accumulatedMutations = creatureTO.accumulatedMutations;
     creature->accumulatedMutationsInLineage = creatureTO.accumulatedMutationsInLineage;
+    creature->fullyGrown = creatureTO.fullyGrown;
     creature->headUpdateId = creatureTO.headUpdateId;
     creature->nextConstructionId = creatureTO.nextConstructionId;
     creature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
@@ -725,7 +727,8 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     creature->generation = generation;
     creature->numCells = 1;
     creature->genome = genome;
-    creature->updateGenomeColorBitset();
+    CreatureHelper::updateGenomeColorBitset(creature);
+    ConstructorHelper::updateFullyGrown(creature);
     creature->mutationState = MutationState_Mutated;
     creature->lineageId = lineageId;
     creature->accumulatedMutations = 0;
@@ -881,6 +884,7 @@ __inline__ __device__ Creature* EntityFactory::cloneCreature(Creature* creature)
     newCreature->mutationState = MutationState_NotMutated;
     newCreature->creatureState = CreatureState_HostConfirmed;
     newCreature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
+    newCreature->fullyGrown = false;
     newCreature->initDetectedBy();
     return newCreature;
 }
@@ -1213,6 +1217,7 @@ __inline__ __device__ Creature* EntityFactory::createEmptyCreature()
 {
     auto creature = _data->entities.heap.getTypedSubArray<Creature>(1);
     creature->id = _data->primaryNumberGen.createEntityId();
+    creature->fullyGrown = false;
     creature->initDetectedBy();
     return creature;
 }

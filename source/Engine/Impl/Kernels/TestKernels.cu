@@ -1,5 +1,6 @@
 #include <cooperative_groups.h>
 
+#include "CreatureHelper.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "MutationProcessor.cuh"
 #include "ObjectConnectionProcessor.cuh"
@@ -28,7 +29,7 @@ __global__ void cudaTestMutate(SimulationData data, SimulationStatistics statist
         if (shouldMutate) {
             MutationProcessor::applyMutations(data, statistics, object->typeData.cell.creature, object->typeData.cell.creature->genome);
             if (laneId == 0) {
-                object->typeData.cell.creature->updateGenomeColorBitset();
+                CreatureHelper::updateGenomeColorBitset(object->typeData.cell.creature);
             }
         }
         block.sync();

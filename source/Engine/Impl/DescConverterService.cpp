@@ -1001,6 +1001,7 @@ CreatureDesc DescConverterService::createCreatureDesc(TOs const& to, int creatur
     NumberGenerator::get().adaptMaxLineageId(creatureTO.lineageId);
     result._accumulatedMutations = creatureTO.accumulatedMutations;
     result._accumulatedMutationsInLineage = creatureTO.accumulatedMutationsInLineage;
+    result._fullyGrown = creatureTO.fullyGrown;
     result._headUpdateId = creatureTO.headUpdateId;
     result._nextConstructionId = creatureTO.nextConstructionId;
 
@@ -1358,6 +1359,7 @@ void DescConverterService::convertCreatureToTO(
     NumberGenerator::get().adaptMaxLineageId(creatureTO.lineageId);
     creatureTO.accumulatedMutations = creatureDesc._accumulatedMutations;
     creatureTO.accumulatedMutationsInLineage = creatureDesc._accumulatedMutationsInLineage;
+    creatureTO.fullyGrown = creatureDesc._fullyGrown;
     creatureTO.genomeArrayIndex = genomeTOIndexById.at(creatureDesc._genomeId);
 }
 

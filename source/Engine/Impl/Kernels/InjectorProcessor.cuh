@@ -72,6 +72,7 @@ __inline__ __device__ void InjectorProcessor::processCell(SimulationData& data, 
             factory.init(&data);
             auto cloneCreature = factory.cloneCreature(object->typeData.cell.creature);
             cloneCreature->numCells = 1;
+            ConstructorHelper::updateFullyGrown(cloneCreature);
             injectedCell->typeData.cell.creature = cloneCreature;
             injectedCell->typeData.cell.constructor.geneIndex = object->typeData.cell.cellTypeData.injector.geneIndex;
             injectedCell->typeData.cell.constructor.lastConstructedCellId = VALUE_NOT_SET_UINT64;

@@ -320,6 +320,7 @@ namespace
             creatureTO.lineageId = creature->lineageId;
             creatureTO.accumulatedMutations = creature->accumulatedMutations;
             creatureTO.accumulatedMutationsInLineage = creature->accumulatedMutationsInLineage;
+            creatureTO.fullyGrown = creature->fullyGrown;
             creatureTO.headUpdateId = creature->headUpdateId;
             creatureTO.nextConstructionId = creature->nextConstructionId;
             creatureTO.genomeArrayIndex = creature->genome->genomeIndex;

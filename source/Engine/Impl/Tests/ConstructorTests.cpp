@@ -42,6 +42,22 @@ protected:
     float getSeparatedCellDistance() const { return _parameters.smoothingLength.value * Const::SeparatedCellDistance; }
     static float getReservedEnergy(CellDesc const& cell) { return cell._constructor.has_value() ? cell._constructor->_reservedEnergy : 0.0f; }
 
+    // Whether the offspring counts as fully grown after its first cell has been built
+    bool isOffspringFullyGrownAfterFirstCell(GenomeDesc const& genome)
+    {
+        auto hostCell = CellDesc().usableEnergy(getConstructorEnergy()).constructor(ConstructorDesc().geneIndex(0).separation(true));
+        auto data = ContentDesc().addCreature({ObjectDesc().id(0).pos({100.0f, 100.0f}).type(hostCell)}, CreatureDesc().id(0), genome);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+
+        auto actualData = _simulationFacade->getSimulationData();
+        EXPECT_EQ(2, actualData._creatures.size());
+        auto const& offspring = actualData.getOtherCreatureRef(0);
+        EXPECT_EQ(1, offspring._numCells);
+        return offspring._fullyGrown;
+    }
+
     DescTestDataFactory* _descTestDataFactory;
 };
 
@@ -4150,4 +4166,34 @@ TEST_F(ConstructorTests, finishedConstructorDoesNotRequestExternalEnergy)
     ASSERT_EQ(1, actualData._creatures.size());
     EXPECT_TRUE(approxCompare(normalEnergy, actualData.getObjectRef(0).getCellRef()._usableEnergy));
     EXPECT_TRUE(approxCompare(0.0f, getReservedEnergy(actualData.getObjectRef(0).getCellRef())));
+}
+
+TEST_F(ConstructorTests, fullyGrown_bodyComplete)
+{
+    EXPECT_TRUE(isOffspringFullyGrownAfterFirstCell(GenomeDesc().genes({GeneDesc().nodes({NodeDesc()})})));
+}
+
+TEST_F(ConstructorTests, fullyGrown_bodyIncomplete)
+{
+    EXPECT_FALSE(isOffspringFullyGrownAfterFirstCell(GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc()})})));
+}
+
+TEST_F(ConstructorTests, fullyGrown_nonSeparatedGeneMissing)
+{
+    auto genome = GenomeDesc().genes({
+        GeneDesc().nodes({NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(false))}),
+        GeneDesc().nodes({NodeDesc()}),
+    });
+
+    EXPECT_FALSE(isOffspringFullyGrownAfterFirstCell(genome));
+}
+
+TEST_F(ConstructorTests, fullyGrown_separatedGeneNotPartOfBody)
+{
+    auto genome = GenomeDesc().genes({
+        GeneDesc().nodes({NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(true))}),
+        GeneDesc().nodes({NodeDesc(), NodeDesc(), NodeDesc()}),
+    });
+
+    EXPECT_TRUE(isOffspringFullyGrownAfterFirstCell(genome));
 }

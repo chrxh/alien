@@ -465,6 +465,7 @@ struct Creature
     uint32_t nextConstructionId;
     CreatureState creatureState;
     uint64_t externalEnergyInflowCellId;  // May be invalid, only used for externalEnergyInflowOnlyForFirstOffspring
+    bool fullyGrown;                      // Stays set once all cells of the body have been built, even if cells are lost later
 
     // Temporary data
     uint64_t creatureIndex;  // May be invalid
@@ -477,18 +478,6 @@ struct Creature
     __device__ __inline__ bool isSameLineage(Creature* other)
     {
         return lineageId == other->lineageId;
-    }
-
-    __device__ __inline__ void updateGenomeColorBitset()
-    {
-        auto colorBitset = 0u;
-        for (int i = 0; i < genome->numGenes; ++i) {
-            auto const& gene = genome->genes[i];
-            for (int j = 0; j < gene.numNodes; ++j) {
-                colorBitset |= 1u << gene.nodes[j].color;
-            }
-        }
-        genomeColorBitset = colorBitset;
     }
 
     __device__ __inline__ void initDetectedBy()

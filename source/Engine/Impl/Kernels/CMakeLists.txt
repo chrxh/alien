@@ -12,6 +12,7 @@ add_library(EngineKernels
     Constants.cuh
     ConstructorHelper.cuh
     ConstructorProcessor.cuh
+    CreatureHelper.cuh
     CudaGeometryBuffers.cu
     CudaGeometryBuffers.cuh
     CudaMemoryManager.cuh

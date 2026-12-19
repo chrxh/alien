@@ -42,9 +42,9 @@ TEST_F(ConstructorMutationTests, constructorMutation_changesConstructorAttribute
     _simulationFacade->setSimulationData(data);
 
     // A single mutation can leave an attribute at its previous value, e.g. when the Gaussian step of a small
-    // integer range rounds to zero, therefore several rounds are collected.
+    // integer range rounds to zero or for the rarely mutated branches and concatenations, therefore many rounds are collected.
     std::vector<ConstructorGenomeDesc> mutations;
-    for ([[maybe_unused]] auto round : std::views::iota(0, 10)) {
+    for ([[maybe_unused]] auto round : std::views::iota(0, 400)) {
         _simulationFacade->testOnly_mutate(1);
         auto const actualGenome = getMutatedGenome();
         auto const& constructor = actualGenome._genes.at(0)._nodes.at(0)._constructor;
@@ -63,8 +63,7 @@ TEST_F(ConstructorMutationTests, constructorMutation_changesConstructorAttribute
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._provideEnergy; }));
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._separation; }));
     EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numBranches; }));
-    // Disabled: mutation of the number of concatenations
-    // EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numConcatenations; }));
+    EXPECT_TRUE(changedAtLeastOnce([](auto const& c) { return c._numConcatenations; }));
 }
 
 TEST_F(ConstructorMutationTests, constructorMutation_addsConstructorWithDefaultValues)

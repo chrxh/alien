@@ -1028,6 +1028,7 @@ namespace
     auto constexpr Id_Creature_AccumulatedMutations = SerializationKey(9, "accumulatedMutations");
     auto constexpr Id_Creature_AccumulatedMutationsInLineage = SerializationKey(10, "accumulatedMutationsInLineage");
     auto constexpr Id_Creature_NextConstructionId = SerializationKey(11, "nextConstructionId");
+    auto constexpr Id_Creature_FullyGrown = SerializationKey(12, "fullyGrown");
 
     auto constexpr Id_SpawningPointGenome_Genome = SerializationKey(0, "genome");
     auto constexpr Id_SpawningPointGenome_LineageId = SerializationKey(1, "lineageId");
@@ -1863,6 +1864,7 @@ namespace cereal
         scope.addMember(Id_Creature_LineageId, data._lineageId, defaultObject._lineageId);
         scope.addMember(Id_Creature_AccumulatedMutations, data._accumulatedMutations, defaultObject._accumulatedMutations);
         scope.addMember(Id_Creature_AccumulatedMutationsInLineage, data._accumulatedMutationsInLineage, defaultObject._accumulatedMutationsInLineage);
+        scope.addMember(Id_Creature_FullyGrown, data._fullyGrown, defaultObject._fullyGrown);
     }
     SPLIT_SERIALIZATION(CreatureDesc)
 

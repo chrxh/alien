@@ -594,6 +594,7 @@ struct CreatureDesc
     MEMBER(CreatureDesc, float, accumulatedMutationsInLineage, 0.0f);
 
     // Process data
+    MEMBER(CreatureDesc, bool, fullyGrown, false);
     MEMBER(CreatureDesc, int, headUpdateId, 0);
     MEMBER(CreatureDesc, uint32_t, nextConstructionId, 0);
 };
