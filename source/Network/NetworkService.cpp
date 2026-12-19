@@ -534,9 +534,15 @@ void NetworkService::reportActiveSimulator()
     }
     log(Priority::Important, "network: report active simulator");
 
+    httplib::Params params;
+    if (_loggedInUserName && _password) {
+        params.emplace("userName", *_loggedInUserName);
+        params.emplace("password", *_password);
+    }
+
     try {
         auto client = createClient(_serverAddress);
-        executeRequest([&] { return client.Post("/reportactivesimulator"); }, false);
+        executeRequest([&] { return client.Post("/reportactivesimulator", params); }, false);
     } catch (...) {
     }
 }

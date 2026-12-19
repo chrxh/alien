@@ -81,7 +81,7 @@ alien-cli -i input.sim -o output.sim -t 100000
 | --no-count-as-active | Do not count this run as an active simulator (see below). |
 | -h | Show all options and exit. The long form is --help. |
 
-Like the graphical program, *alien-cli* is included in the number of active simulators that the **Browser** window shows, even without a login. While it runs, it reports to the ALIEN server every 5 minutes, the first time 5 minutes after its start. Each instance stays counted for 25 minutes after its last report. Instances that share one IP address count once. To leave a run out, start it with --no-count-as-active or disable **Count me as active** in **Settings > Network settings** of the graphical program. Both programs share this setting if they run on the same computer under the same operating system user, regardless of the ALIEN account.
+Like the graphical program, *alien-cli* is included in the number of active simulators that the **Browser** window shows, even without a login. While it runs, it reports to the ALIEN server every 5 minutes, the first time 5 minutes after its start. Each instance stays counted for 25 minutes after its last report. Instances that share one IP address count once per account. To leave a run out, start it with --no-count-as-active or disable **Count me as active** in **Settings > Network settings** of the graphical program. Both programs share this setting if they run on the same computer under the same operating system user, regardless of the ALIEN account.
 
 A Docker image with the command line interface is published as *chrxh/alien:nightly*. See the README of the project for details.
 
