@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CreatureHelper.cuh"
 #include "EntityFactory.cuh"
 #include "SimulationData.cuh"
 
@@ -171,7 +172,7 @@ __inline__ __device__ void SpawningPointProcessor::exchangeGenome(SimulationData
     EntityFactory factory;
     factory.init(&data);
     cell.creature->genome = factory.cloneGenome(entry.genome);
-    cell.creature->updateGenomeColorBitset();
+    CreatureHelper::updateGenomeColorBitset(cell.creature);
     cell.creature->lineageId = entry.lineageId;
     cell.creature->generation = entry.generation;
     boundConstructor->color = getGenomeColor(entry.genome);

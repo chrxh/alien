@@ -480,25 +480,6 @@ struct Creature
         return lineageId == other->lineageId;
     }
 
-    __device__ __inline__ void updateGenomeColorBitset()
-    {
-        auto colorBitset = 0u;
-        for (int i = 0; i < genome->numGenes; ++i) {
-            auto const& gene = genome->genes[i];
-            for (int j = 0; j < gene.numNodes; ++j) {
-                colorBitset |= 1u << gene.nodes[j].color;
-            }
-        }
-        genomeColorBitset = colorBitset;
-    }
-
-    __device__ __inline__ void updateFullyGrown()
-    {
-        if (!fullyGrown && (genome->numGenes == 0 || numCells >= genome->genes[0].bodyNumCells)) {
-            fullyGrown = true;
-        }
-    }
-
     __device__ __inline__ void initDetectedBy()
     {
         detectedBy = nullptr;

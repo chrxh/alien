@@ -4,6 +4,7 @@
 #include <Data/ShapeGenerator.h>
 
 #include "CellProcessor.cuh"
+#include "CreatureHelper.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "MutationProcessor.cuh"
 #include "SpawningPointProcessor.cuh"
@@ -286,7 +287,7 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
         object->typeData.cell.neuralActivity.signals[Channels::ConstructorSuccess] = 1;  // Successful
 
         alienAtomicAdd32(&constructionData.creature->numCells, static_cast<uint32_t>(1));
-        constructionData.creature->updateFullyGrown();
+        ConstructorHelper::updateFullyGrown(constructionData.creature);
         if (ConstructorHelper::createsNewCreature(constructor)) {
             constructionData.creature->creatureState = CreatureState_HostConfirmed;
         }
@@ -336,7 +337,7 @@ __inline__ __device__ void ConstructorProcessor::mutateGenome(SimulationData& da
         MutationProcessor::applyMutations(data, statistics, cell.creature, clonedGenome);
         if (threadIdx.x == 0) {
             cell.creature->genome = clonedGenome;
-            cell.creature->updateGenomeColorBitset();
+            CreatureHelper::updateGenomeColorBitset(cell.creature);
             data.mutatedGenomes.tryAddEntry(clonedGenome);
         }
     }

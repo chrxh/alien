@@ -21,6 +21,7 @@ public:
     __inline__ __device__ static Object* getLastConstructedCell(Object* constructorCell);
     __inline__ __device__ static bool hasLostConstruction(Object* constructorCell);
     __inline__ __device__ static void confirmOffspring(Object* constructorCell);
+    __inline__ __device__ static void updateFullyGrown(Creature* creature);
 };
 
 /************************************************************************/
@@ -58,6 +59,15 @@ __inline__ __device__ bool ConstructorHelper::isFinished(Object* constructorCell
 __inline__ __device__ bool ConstructorHelper::createsNewCreature(Constructor const& constructor)
 {
     return constructor.separation || constructor.geneIndex == 0;
+}
+
+// The flag stays set if the creature loses cells later
+__inline__ __device__ void ConstructorHelper::updateFullyGrown(Creature* creature)
+{
+    auto const& genome = *creature->genome;
+    if (!creature->fullyGrown && (genome.numGenes == 0 || creature->numCells >= genome.genes[0].bodyNumCells)) {
+        creature->fullyGrown = true;
+    }
 }
 
 __inline__ __device__ uint64_t ConstructorHelper::calcNumCellsToSupply(ConstructorGenome const& constructor, Gene const& reachedGene)
