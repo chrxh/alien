@@ -215,20 +215,9 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
     }
 }
 
-// A creature stays fully grown once it has built all cells of its body, even if it loses cells later
 __inline__ __device__ bool AttackerProcessor::isGrownEnoughToAttack(Cell* cell, int color)
 {
-    if (!cudaSimulationParameters.attackerOnlyFullyGrownCreatures.value[color]) {
-        return true;
-    }
-    auto creature = cell->creature;
-    if (!creature->fullyGrown) {
-        auto const& genome = *creature->genome;
-        if (genome.numGenes == 0 || creature->numCells >= genome.genes[0].bodyNumCells) {
-            creature->fullyGrown = true;
-        }
-    }
-    return creature->fullyGrown;
+    return !cudaSimulationParameters.attackerOnlyFullyGrownCreatures.value[color] || cell->creature->fullyGrown;
 }
 
 // Halves with every tolerance distance in cells outside the size range of the target color

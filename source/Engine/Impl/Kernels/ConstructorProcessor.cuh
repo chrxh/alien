@@ -286,6 +286,7 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
         object->typeData.cell.neuralActivity.signals[Channels::ConstructorSuccess] = 1;  // Successful
 
         alienAtomicAdd32(&constructionData.creature->numCells, static_cast<uint32_t>(1));
+        constructionData.creature->updateFullyGrown();
         if (ConstructorHelper::createsNewCreature(constructor)) {
             constructionData.creature->creatureState = CreatureState_HostConfirmed;
         }

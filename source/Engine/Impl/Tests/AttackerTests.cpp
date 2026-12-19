@@ -39,7 +39,7 @@ protected:
         float attackerRawEnergy = 0.0f,
         int attackerColor = 0,
         int sensorRestrictToColors = 0x3FF,
-        GenomeDesc const& genome = GenomeDesc())
+        bool fullyGrown = false)
     {
         auto data = ContentDesc().addCreature(
             {
@@ -54,19 +54,19 @@ protected:
                 .color(attackerColor)
                 .type(createSensorCell(SensorDesc().mode(DetectCreatureDesc().restrictToColors(sensorRestrictToColors)))),
             },
-            CreatureDesc().id(1),
-            genome);
+            CreatureDesc().id(1).fullyGrown(fullyGrown),
+            GenomeDesc());
         data.addConnection(1, 2);
         return data;
     }
 
-    // Energy that the attacker built from two cells drains from a target of color 1 when only fully grown creatures can attack
-    float calcDrainedEnergyWithOnlyFullyGrownAttackers(GenomeDesc const& attackerGenome)
+    // Energy that the attacker drains from a target of color 1 when only fully grown creatures can attack
+    float calcDrainedEnergyWithOnlyFullyGrownAttackers(bool attackerFullyGrown)
     {
         _parameters.attackerOnlyFullyGrownCreatures.value[0] = true;
         _simulationFacade->setSimulationParameters(_parameters);
 
-        auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0, 0x3FF, attackerGenome);
+        auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0, 0x3FF, attackerFullyGrown);
         data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
 
         _simulationFacade->setSimulationData(data);
@@ -345,38 +345,14 @@ TEST_F(AttackerTests, sizeTolerance_outsideRange_reducedEnergy)
     EXPECT_LT(drainedOutsideRange, drainedInsideRange - NEAR_ZERO);
 }
 
-TEST_F(AttackerTests, onlyFullyGrown_bodyComplete)
+TEST_F(AttackerTests, onlyFullyGrown_fullyGrown)
 {
-    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc()})});
-
-    EXPECT_GT(calcDrainedEnergyWithOnlyFullyGrownAttackers(genome), NEAR_ZERO);
+    EXPECT_GT(calcDrainedEnergyWithOnlyFullyGrownAttackers(true), NEAR_ZERO);
 }
 
-TEST_F(AttackerTests, onlyFullyGrown_bodyIncomplete)
+TEST_F(AttackerTests, onlyFullyGrown_notFullyGrown)
 {
-    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc(), NodeDesc()})});
-
-    EXPECT_TRUE(approxCompare(0.0f, calcDrainedEnergyWithOnlyFullyGrownAttackers(genome)));
-}
-
-TEST_F(AttackerTests, onlyFullyGrown_nonSeparatedGeneMissing)
-{
-    auto genome = GenomeDesc().genes({
-        GeneDesc().nodes({NodeDesc(), NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(false))}),
-        GeneDesc().nodes({NodeDesc()}),
-    });
-
-    EXPECT_TRUE(approxCompare(0.0f, calcDrainedEnergyWithOnlyFullyGrownAttackers(genome)));
-}
-
-TEST_F(AttackerTests, onlyFullyGrown_separatedGeneNotPartOfBody)
-{
-    auto genome = GenomeDesc().genes({
-        GeneDesc().nodes({NodeDesc(), NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(true))}),
-        GeneDesc().nodes({NodeDesc(), NodeDesc(), NodeDesc()}),
-    });
-
-    EXPECT_GT(calcDrainedEnergyWithOnlyFullyGrownAttackers(genome), NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(0.0f, calcDrainedEnergyWithOnlyFullyGrownAttackers(false)));
 }
 
 TEST_F(AttackerTests, outputSignal_noTarget)

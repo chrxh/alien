@@ -348,7 +348,6 @@ __inline__ __device__ Creature* EntityFactory::createCreatureFromTO(TOs const& t
     creature->id = creatureTO.id;
     changeCreatureFromTO(creatureTO, creature);
     creature->creatureState = CreatureState_HostConfirmed;
-    creature->fullyGrown = false;
     creature->initDetectedBy();
 
     auto const& genomeTO = to.genomes[creatureTO.genomeArrayIndex];
@@ -644,6 +643,7 @@ __inline__ __device__ void EntityFactory::changeCreatureFromTO(CreatureTO const&
     creature->lineageId = creatureTO.lineageId;
     creature->accumulatedMutations = creatureTO.accumulatedMutations;
     creature->accumulatedMutationsInLineage = creatureTO.accumulatedMutationsInLineage;
+    creature->fullyGrown = creatureTO.fullyGrown;
     creature->headUpdateId = creatureTO.headUpdateId;
     creature->nextConstructionId = creatureTO.nextConstructionId;
     creature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
@@ -727,6 +727,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     creature->numCells = 1;
     creature->genome = genome;
     creature->updateGenomeColorBitset();
+    creature->updateFullyGrown();
     creature->mutationState = MutationState_Mutated;
     creature->lineageId = lineageId;
     creature->accumulatedMutations = 0;

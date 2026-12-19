@@ -465,7 +465,7 @@ struct Creature
     uint32_t nextConstructionId;
     CreatureState creatureState;
     uint64_t externalEnergyInflowCellId;  // May be invalid, only used for externalEnergyInflowOnlyForFirstOffspring
-    bool fullyGrown;                      // Set once all cells of the body have been built, only used for attackerOnlyFullyGrownCreatures
+    bool fullyGrown;                      // Stays set once all cells of the body have been built, even if cells are lost later
 
     // Temporary data
     uint64_t creatureIndex;  // May be invalid
@@ -490,6 +490,13 @@ struct Creature
             }
         }
         genomeColorBitset = colorBitset;
+    }
+
+    __device__ __inline__ void updateFullyGrown()
+    {
+        if (!fullyGrown && (genome->numGenes == 0 || numCells >= genome->genes[0].bodyNumCells)) {
+            fullyGrown = true;
+        }
     }
 
     __device__ __inline__ void initDetectedBy()

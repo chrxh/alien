@@ -230,6 +230,7 @@ std::pair<CreatureDesc, GenomeDesc> DescTestDataFactory::createNonDefaultCreatur
                         .lineageId(502)
                         .accumulatedMutations(0.05f)
                         .accumulatedMutationsInLineage(0.06f)
+                        .fullyGrown(true)
                         .genomeId(genome._id);
 
     return {creature, genome};

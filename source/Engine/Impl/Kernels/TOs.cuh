@@ -501,6 +501,7 @@ struct CreatureTO
     float accumulatedMutationsInLineage;
 
     // Process data
+    bool fullyGrown;
     uint32_t headUpdateId;
     uint32_t nextConstructionId;
 
