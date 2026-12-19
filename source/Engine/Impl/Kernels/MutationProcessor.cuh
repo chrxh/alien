@@ -27,6 +27,9 @@ private:
     static auto constexpr MaxGenes = 1000;
     static auto constexpr MaxMutatedConcatenations = 100;
 
+    // Branches and concatenations multiply the body, so they change only in a small fraction of the constructor mutations.
+    static auto constexpr RepetitionMutationFactor = 0.05f;
+
     // Probability that the cells after a new node get a random connection weight for it, so that its signals reach them.
     static auto constexpr WeightsForNewNodeProbability = 0.5f;
 
@@ -1174,6 +1177,7 @@ __inline__ __device__ void MutationProcessor::initNewGene(Gene& gene)
     gene.numNodes = 0;
     gene.nodes = nullptr;
     gene.transitiveNumCells = 0;
+    gene.bodyNumCells = 0;
 }
 
 __inline__ __device__ int MutationProcessor::parseMutationGeneNumber(Char64 const& name)
@@ -2193,11 +2197,12 @@ __inline__ __device__ void MutationProcessor::applyMutations_constructor(Simulat
                     mutateEnumField(constructor.geneIndex, genome->numGenes);
                     mutateNumber(constructor.constructionAngle, Const::ConstructorConstructionAngle_Min, Const::ConstructorConstructionAngle_Max);
                     mutateEnumField(constructor.provideEnergy, ProvideEnergyGenome_Count);
-                    mutateNumber(constructor.numBranches, 1, 6);
-                    // Disabled: mutation of the number of concatenations
-                    // if (!ConstructorHelper::hasInfiniteConcatenations(constructor)) {
-                    //     mutateNumber(constructor.numConcatenations, 1, MaxMutatedConcatenations);
-                    // }
+                    if (data.primaryNumberGen.random() < RepetitionMutationFactor) {
+                        mutateNumber(constructor.numBranches, 1, 6);
+                    }
+                    if (!ConstructorHelper::hasInfiniteConcatenations(constructor) && data.primaryNumberGen.random() < RepetitionMutationFactor) {
+                        mutateNumber(constructor.numConcatenations, 1, MaxMutatedConcatenations);
+                    }
                     mutateBoolField(constructor.separation);
                 }
 

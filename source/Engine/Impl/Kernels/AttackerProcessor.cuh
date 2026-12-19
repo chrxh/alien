@@ -16,6 +16,8 @@ public:
 private:
     __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object);
 
+    __inline__ __device__ static bool isGrownEnoughToAttack(Cell* cell, int color);
+    __inline__ __device__ static float calcSizeFactor(int attackerSize, int targetColor);
     __inline__ __device__ static float calcAttackableEnergy(Cell* cell);
     __inline__ __device__ static float absorbAttackableEnergy(Cell* cell, float energy);
     __inline__ __device__ static float absorbEnergy(float* energy, float maxEnergy);
@@ -43,6 +45,10 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
     }
     auto const& cell = &object->typeData.cell;
     if (NeuronProcessor::isManuallyTriggered(data, object) && cell->rawEnergy < SimulationParameters::attackerMaxRawEnergyThreshold) {
+        if (!isGrownEnoughToAttack(cell, object->color)) {
+            cell->neuralActivity.signals[Channels::AttackerSuccess] = 0;
+            return;
+        }
 
         auto attackerEnergyCost = ParameterCalculator::calcParameter(cudaSimulationParameters.attackerEnergyCost, data, object->pos, object->color);
         auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
@@ -72,6 +78,10 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                     return;
                 }
                 if (otherObject->isStatic()) {
+                    return;
+                }
+                auto sizeFactor = calcSizeFactor(toInt(cell->creature->numCells), calcMod(otherObject->color, MAX_COLORS));
+                if (sizeFactor < NEAR_ZERO) {
                     return;
                 }
 
@@ -106,6 +116,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                     auto otherColor = calcMod(otherObject->color, MAX_COLORS);
                     energyToTransfer *=
                         ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
+                    energyToTransfer *= sizeFactor;
 
                     if (energyToTransfer > NEAR_ZERO) {
                         otherFreeCell->event = CellEvent_Attacked;
@@ -159,6 +170,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                     // Evaluate food chain color matrix
                     energyToTransfer *=
                         ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
+                    energyToTransfer *= sizeFactor;
 
                     // Evaluate lineage
                     if (cell->creature->isSameLineage(otherCell->creature)) {
@@ -201,6 +213,38 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         // Output (signal is already present since attacker can only be manually triggered)
         cell->neuralActivity.signals[Channels::AttackerSuccess] = min(1.0f, max(0.0f, sumEnergyToTransfer / 10));
     }
+}
+
+// A creature stays fully grown once it has built all cells of its body, even if it loses cells later
+__inline__ __device__ bool AttackerProcessor::isGrownEnoughToAttack(Cell* cell, int color)
+{
+    if (!cudaSimulationParameters.attackerOnlyFullyGrownCreatures.value[color]) {
+        return true;
+    }
+    auto creature = cell->creature;
+    if (!creature->fullyGrown) {
+        auto const& genome = *creature->genome;
+        if (genome.numGenes == 0 || creature->numCells >= genome.genes[0].bodyNumCells) {
+            creature->fullyGrown = true;
+        }
+    }
+    return creature->fullyGrown;
+}
+
+// Halves with every tolerance distance in cells outside the size range of the target color
+__inline__ __device__ float AttackerProcessor::calcSizeFactor(int attackerSize, int targetColor)
+{
+    auto belowRange = cudaSimulationParameters.attackerMinCreatureSize.value[targetColor] - attackerSize;
+    auto aboveRange = attackerSize - cudaSimulationParameters.attackerMaxCreatureSize.value[targetColor];
+    auto distance = max(0, max(belowRange, aboveRange));
+    if (distance == 0) {
+        return 1.0f;
+    }
+    auto tolerance = cudaSimulationParameters.attackerSizeTolerance.value[targetColor];
+    if (tolerance <= 0.0f) {
+        return 0.0f;
+    }
+    return exp2f(-toFloat(distance) / tolerance);
 }
 
 __inline__ __device__ float AttackerProcessor::calcAttackableEnergy(Cell* cell)

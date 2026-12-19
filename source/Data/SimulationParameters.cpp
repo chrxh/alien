@@ -805,6 +805,24 @@ ParametersSpec const& SimulationParameters::getSpec()
                             "If the attacked creature consists of more cells than the attacking creature, the obtained energy is reduced by this fraction. "
                             "This compensates for the systematic advantage smaller creatures would otherwise have."),
                     ParameterSpec()
+                        .name("Minimum attacker size")
+                        .reference(IntSpec().member(&SimulationParameters::attackerMinCreatureSize).min(0).max(1000).logarithmic(true))
+                        .description("A creature can only attack cells of a color if it consists of at least the number of cells specified for that color."),
+                    ParameterSpec()
+                        .name("Maximum attacker size")
+                        .reference(IntSpec().member(&SimulationParameters::attackerMaxCreatureSize).min(1).max(1000).logarithmic(true).infinity(true))
+                        .description("A creature can only attack cells of a color if it consists of at most the number of cells specified for that color."),
+                    ParameterSpec()
+                        .name("Attacker size tolerance")
+                        .reference(FloatSpec().member(&SimulationParameters::attackerSizeTolerance).min(0.0f).max(100.0f).logarithmic(true).format("%.1f"))
+                        .description("Outside the range of the minimum and maximum attacker size, the obtained energy halves with every this many cells of "
+                                     "distance to the range. With 0, a creature outside the range cannot attack cells of that color."),
+                    ParameterSpec()
+                        .name("Only fully grown attackers")
+                        .reference(BoolSpec().member(&SimulationParameters::attackerOnlyFullyGrownCreatures))
+                        .description("Attacker cells of this color only attack once their creature has built its whole body. Separated offspring "
+                                     "does not count as part of the body."),
+                    ParameterSpec()
                         .name("Attack radius")
                         .reference(FloatSpec().member(&SimulationParameters::attackerRadius).min(0.0f).max(4.0f))
                         .description("The maximum distance over which an attacker cell can attack another cell."),

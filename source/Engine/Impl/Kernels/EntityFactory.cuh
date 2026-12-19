@@ -348,6 +348,7 @@ __inline__ __device__ Creature* EntityFactory::createCreatureFromTO(TOs const& t
     creature->id = creatureTO.id;
     changeCreatureFromTO(creatureTO, creature);
     creature->creatureState = CreatureState_HostConfirmed;
+    creature->fullyGrown = false;
     creature->initDetectedBy();
 
     auto const& genomeTO = to.genomes[creatureTO.genomeArrayIndex];
@@ -881,6 +882,7 @@ __inline__ __device__ Creature* EntityFactory::cloneCreature(Creature* creature)
     newCreature->mutationState = MutationState_NotMutated;
     newCreature->creatureState = CreatureState_HostConfirmed;
     newCreature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
+    newCreature->fullyGrown = false;
     newCreature->initDetectedBy();
     return newCreature;
 }
@@ -1213,6 +1215,7 @@ __inline__ __device__ Creature* EntityFactory::createEmptyCreature()
 {
     auto creature = _data->entities.heap.getTypedSubArray<Creature>(1);
     creature->id = _data->primaryNumberGen.createEntityId();
+    creature->fullyGrown = false;
     creature->initDetectedBy();
     return creature;
 }

@@ -472,6 +472,7 @@ __inline__ __device__ void GeneGraphProcessor::updateTransitiveNumCells(Simulati
     for (int geneIndex = 0; geneIndex < numGenes; ++geneIndex) {
         state[geneIndex] = 0;
         genome->genes[geneIndex].transitiveNumCells = 0;
+        genome->genes[geneIndex].bodyNumCells = 0;
     }
 
     auto getReachedGeneIndex = [&](Node const& node) {
@@ -488,18 +489,26 @@ __inline__ __device__ void GeneGraphProcessor::updateTransitiveNumCells(Simulati
 
     auto sumUpGene = [&](Gene& gene) {
         uint64_t numCells = 0;
+        uint64_t bodyNumCells = 0;
         for (int nodeIndex = 0; nodeIndex < gene.numNodes; ++nodeIndex) {
             auto const& node = gene.nodes[nodeIndex];
             ++numCells;
+            ++bodyNumCells;
 
             auto reachedGeneIndex = getReachedGeneIndex(node);
             if (reachedGeneIndex < 0) {
                 continue;
             }
 
-            numCells += ConstructorHelper::calcNumCellsToSupply(node.constructor, genome->genes[reachedGeneIndex]);
+            auto const& reachedGene = genome->genes[reachedGeneIndex];
+            numCells += ConstructorHelper::calcNumCellsToSupply(node.constructor, reachedGene);
+            if (!node.constructor.separation) {
+                auto numCopies = static_cast<uint64_t>(node.constructor.numBranches) * ConstructorHelper::calcNumConcatenationsToSupply(node.constructor);
+                bodyNumCells += reachedGene.bodyNumCells * numCopies;
+            }
         }
         gene.transitiveNumCells = static_cast<uint32_t>(min(numCells, ConstructorHelper::MaxNumCellsToSupply));
+        gene.bodyNumCells = static_cast<uint32_t>(min(bodyNumCells, ConstructorHelper::MaxNumCellsToSupply));
     };
 
     state[0] = 1;

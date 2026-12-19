@@ -34,7 +34,12 @@ public:
 
 protected:
     // Helper to create an attacker creature with neural net bias for activation and a sensor cell which scans in every cycle
-    ContentDesc createAttacker(const RealVector2D& attackerPos, float attackerRawEnergy = 0.0f, int attackerColor = 0, int sensorRestrictToColors = 0x3FF)
+    ContentDesc createAttacker(
+        const RealVector2D& attackerPos,
+        float attackerRawEnergy = 0.0f,
+        int attackerColor = 0,
+        int sensorRestrictToColors = 0x3FF,
+        GenomeDesc const& genome = GenomeDesc())
     {
         auto data = ContentDesc().addCreature(
             {
@@ -49,9 +54,26 @@ protected:
                 .color(attackerColor)
                 .type(createSensorCell(SensorDesc().mode(DetectCreatureDesc().restrictToColors(sensorRestrictToColors)))),
             },
-            CreatureDesc().id(1));
+            CreatureDesc().id(1),
+            genome);
         data.addConnection(1, 2);
         return data;
+    }
+
+    // Energy that the attacker built from two cells drains from a target of color 1 when only fully grown creatures can attack
+    float calcDrainedEnergyWithOnlyFullyGrownAttackers(GenomeDesc const& attackerGenome)
+    {
+        _parameters.attackerOnlyFullyGrownCreatures.value[0] = true;
+        _simulationFacade->setSimulationParameters(_parameters);
+
+        auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0, 0x3FF, attackerGenome);
+        data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+        auto actualData = _simulationFacade->getSimulationData();
+        return 100.0f - actualData.getObjectRef(100).getCellRef()._usableEnergy;
     }
 
     // Attacker cell which is triggered by a neural net bias and ignores the signals of connected cells
@@ -223,6 +245,138 @@ TEST_F(AttackerTests, foodChainColorMatrix_zeroStrength)
 
     // No attack should happen because color matrix is zero
     EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, minCreatureSize_reached)
+{
+    _parameters.attackerMinCreatureSize.value[1] = 2;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualTarget = actualData.getObjectRef(100);
+
+    EXPECT_TRUE(actualTarget.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
+}
+
+TEST_F(AttackerTests, minCreatureSize_notReached)
+{
+    _parameters.attackerMinCreatureSize.value[1] = 3;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+    auto origTarget = data.getObjectRef(100);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualTarget = actualData.getObjectRef(100);
+
+    // The attacker consists of two cells only
+    EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, maxCreatureSize_reached)
+{
+    _parameters.attackerMaxCreatureSize.value[1] = 2;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualTarget = actualData.getObjectRef(100);
+
+    EXPECT_TRUE(actualTarget.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
+}
+
+TEST_F(AttackerTests, maxCreatureSize_exceeded)
+{
+    _parameters.attackerMaxCreatureSize.value[1] = 1;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+    auto origTarget = data.getObjectRef(100);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualTarget = actualData.getObjectRef(100);
+
+    // The attacker consists of two cells
+    EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, sizeTolerance_outsideRange_reducedEnergy)
+{
+    auto calcDrainedEnergy = [&] {
+        auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+        data.add(createTargetCreature({100.0f, 103.0f}, 2, 1), false);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+        auto actualData = _simulationFacade->getSimulationData();
+        return 100.0f - actualData.getObjectRef(100).getCellRef()._usableEnergy;
+    };
+    auto drainedInsideRange = calcDrainedEnergy();
+
+    _parameters.attackerMaxCreatureSize.value[1] = 1;
+    _parameters.attackerSizeTolerance.value[1] = 1.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+    auto drainedOutsideRange = calcDrainedEnergy();
+
+    // The attacker consists of two cells and is one cell outside the range
+    EXPECT_GT(drainedOutsideRange, NEAR_ZERO);
+    EXPECT_LT(drainedOutsideRange, drainedInsideRange - NEAR_ZERO);
+}
+
+TEST_F(AttackerTests, onlyFullyGrown_bodyComplete)
+{
+    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc()})});
+
+    EXPECT_GT(calcDrainedEnergyWithOnlyFullyGrownAttackers(genome), NEAR_ZERO);
+}
+
+TEST_F(AttackerTests, onlyFullyGrown_bodyIncomplete)
+{
+    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc(), NodeDesc(), NodeDesc()})});
+
+    EXPECT_TRUE(approxCompare(0.0f, calcDrainedEnergyWithOnlyFullyGrownAttackers(genome)));
+}
+
+TEST_F(AttackerTests, onlyFullyGrown_nonSeparatedGeneMissing)
+{
+    auto genome = GenomeDesc().genes({
+        GeneDesc().nodes({NodeDesc(), NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(false))}),
+        GeneDesc().nodes({NodeDesc()}),
+    });
+
+    EXPECT_TRUE(approxCompare(0.0f, calcDrainedEnergyWithOnlyFullyGrownAttackers(genome)));
+}
+
+TEST_F(AttackerTests, onlyFullyGrown_separatedGeneNotPartOfBody)
+{
+    auto genome = GenomeDesc().genes({
+        GeneDesc().nodes({NodeDesc(), NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(true))}),
+        GeneDesc().nodes({NodeDesc(), NodeDesc(), NodeDesc()}),
+    });
+
+    EXPECT_GT(calcDrainedEnergyWithOnlyFullyGrownAttackers(genome), NEAR_ZERO);
 }
 
 TEST_F(AttackerTests, outputSignal_noTarget)

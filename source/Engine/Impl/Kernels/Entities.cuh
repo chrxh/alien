@@ -465,6 +465,7 @@ struct Creature
     uint32_t nextConstructionId;
     CreatureState creatureState;
     uint64_t externalEnergyInflowCellId;  // May be invalid, only used for externalEnergyInflowOnlyForFirstOffspring
+    bool fullyGrown;                      // Set once all cells of the body have been built, only used for attackerOnlyFullyGrownCreatures
 
     // Temporary data
     uint64_t creatureIndex;  // May be invalid

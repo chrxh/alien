@@ -335,6 +335,7 @@ struct Gene
 
     // Temporary data
     uint32_t transitiveNumCells;
+    uint32_t bodyNumCells;  // Cells of this gene and of all non-separated genes it constructs
 };
 
 struct NeuronMutation
