@@ -3,9 +3,9 @@
 #include <Data/CellTypeConstants.h>
 #include <Data/SimulationParameters.h>
 
-#include "FoodHelper.cuh"
 #include "NeuronProcessor.cuh"
 #include "ObjectConnectionProcessor.cuh"
+#include "RawEnergyHelper.cuh"
 #include "SimulationStatistics.cuh"
 
 class AttackerProcessor
@@ -42,7 +42,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         return;
     }
     auto const& cell = &object->typeData.cell;
-    if (NeuronProcessor::isManuallyTriggered(data, object) && cell->rawEnergy < SimulationParameters::attackerMaxRawEnergyThreshold) {
+    if (NeuronProcessor::isManuallyTriggered(data, object) && cell->getRawEnergy() < SimulationParameters::attackerMaxRawEnergyThreshold) {
 
         auto attackerEnergyCost = ParameterCalculator::calcParameter(cudaSimulationParameters.attackerEnergyCost, data, object->pos, object->color);
         auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
@@ -55,16 +55,9 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         auto creatureIdPart = static_cast<uint16_t>(cell->creature->id & 0xffff);
 
         auto sumEnergyToTransfer = 0.0f;
-
-        // The prey that yields the most energy colors the food of the attacker
-        auto foodColor = NoFoodColor;
-        auto maxEnergyOfPrey = 0.0f;
-        auto addFood = [&](float energy, uint8_t color) {
+        auto gainRawEnergy = [&](float energy, uint8_t preyColor) {
+            RawEnergyHelper::add(*cell, preyColor, energy);
             sumEnergyToTransfer += energy;
-            if (energy > maxEnergyOfPrey) {
-                maxEnergyOfPrey = energy;
-                foodColor = color;
-            }
         };
         data.objectGrid.executeForEach(
             object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](auto const& otherObject) {
@@ -115,7 +108,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                         // Absorb energy from attacked cell
                         auto origEnergy = atomicAdd(&otherFreeCell->energy, -energyToTransfer);
                         if (origEnergy > energyToTransfer) {
-                            addFood(energyToTransfer, otherObject->color);
+                            gainRawEnergy(energyToTransfer, otherObject->color);
                         }
 
                         // Revert
@@ -178,15 +171,13 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                         otherCell->eventPos = object->pos;
 
                         // Absorb energy from attacked cell
-                        addFood(absorbAttackableEnergy(otherCell, energyToTransfer), otherObject->color);
+                        gainRawEnergy(absorbAttackableEnergy(otherCell, energyToTransfer), otherObject->color);
                     }
                 }
             });
 
         // Energy gain
         if (sumEnergyToTransfer > NEAR_ZERO) {
-            auto origRawEnergy = atomicAdd(&cell->rawEnergy, sumEnergyToTransfer);
-            FoodHelper::mixFood(*cell, origRawEnergy, sumEnergyToTransfer, 1.0f, foodColor);
             statistics.addAttackedEnergy(cell->creature->lineageId, cell->creature->genomeColorBitset, sumEnergyToTransfer);
 
             cell->event = CellEvent_Attacking;

@@ -22,9 +22,11 @@ namespace
     // The rendered digestion of a cell follows its attack event with this time constant, so that it does not set in abruptly
     __device__ float constexpr DigestionResponseTimesteps = 20.0f;
 
-    // The stomach of a digestor shows the raw energy from prey relative to the raw energy at which the digestor stops taking in more. Prey that
-    // a digestor converts at once still passes through its stomach, which is then filled to this level while an attacker feeds the digestor.
+    // The stomach of a digestor shows its raw energy relative to the raw energy at which the digestor stops taking in more. Prey that a digestor
+    // converts at once still passes through its stomach, which is then filled to this level while an attacker feeds the digestor.
     __device__ float constexpr FeedingStomachFilling = 0.4f;
+
+    __device__ float constexpr FoodColorHysteresis = 1.5f;
 
     // The stomach fills with the first time constant and empties with the second one
     __device__ float constexpr StomachFillingTimesteps = 20.0f;
@@ -194,22 +196,63 @@ namespace
     __device__ __inline__ uint8_t getStomachTarget(Object* object)
     {
         auto const& cell = object->typeData.cell;
-        if (cell.cellType != CellType_Digestor || cell.foodColor == NoFoodColor) {
+        if (cell.cellType != CellType_Digestor) {
             return 0;
         }
-        auto filling = cell.rawEnergy * toFloat(cell.foodShare) / 255.0f / SimulationParameters::maxRawEnergyThresholdForConduction;
+        auto filling = cell.getRawEnergy() / SimulationParameters::maxRawEnergyThresholdForConduction;
         for (int i = 0; i < object->numConnections; ++i) {
             auto const& connectedObject = object->connections[i].object;
             if (connectedObject->type != ObjectType_Cell) {
                 continue;
             }
             auto const& connectedCell = connectedObject->typeData.cell;
-            if (connectedCell.cellType == CellType_Attacker && connectedCell.event == CellEvent_Attacking && connectedCell.eventCounter > 0
-                && connectedCell.foodColor != NoFoodColor) {
+            if (connectedCell.cellType == CellType_Attacker && connectedCell.event == CellEvent_Attacking && connectedCell.eventCounter > 0) {
                 filling = max(filling, FeedingStomachFilling);
             }
         }
         return static_cast<uint8_t>(min(max(filling, 0.0f), 1.0f) * 255.0f + 0.5f);
+    }
+
+    __device__ __inline__ void adoptDominatingFoodColor(uint8_t& foodColor, float const (&rawEnergies)[MAX_COLORS])
+    {
+        auto dominatingColor = toInt(foodColor);
+        auto energyToExceed = rawEnergies[foodColor] * FoodColorHysteresis;
+        for (int color = 0; color < MAX_COLORS; ++color) {
+            if (rawEnergies[color] > energyToExceed) {
+                dominatingColor = color;
+                energyToExceed = rawEnergies[color];
+            }
+        }
+        foodColor = static_cast<uint8_t>(dominatingColor);
+    }
+
+    __device__ __inline__ void adoptFoodColorOfConnectedCells(Object* object)
+    {
+        float connectedRawEnergies[MAX_COLORS] = {};
+        for (int i = 0; i < object->numConnections; ++i) {
+            auto const& connectedObject = object->connections[i].object;
+            if (connectedObject->type != ObjectType_Cell) {
+                continue;
+            }
+            for (int color = 0; color < MAX_COLORS; ++color) {
+                connectedRawEnergies[color] += connectedObject->typeData.cell.rawEnergies[color];
+            }
+        }
+        adoptDominatingFoodColor(object->typeData.cell.renderedFoodColor, connectedRawEnergies);
+    }
+
+    __device__ __inline__ void updateRenderedFoodColor(Object* object)
+    {
+        auto& cell = object->typeData.cell;
+        if (cell.cellType != CellType_Attacker && cell.cellType != CellType_Digestor) {
+            return;
+        }
+        auto alreadyPassedOnOrDigested = cell.getRawEnergy() < NEAR_ZERO;
+        if (alreadyPassedOnOrDigested) {
+            adoptFoodColorOfConnectedCells(object);
+        } else {
+            adoptDominatingFoodColor(cell.renderedFoodColor, cell.rawEnergies);
+        }
     }
 
     // Only visible cells are updated, hence the elapsed simulation time is measured per cell. Paused simulations keep their rendered values.
@@ -227,9 +270,10 @@ namespace
         auto stomachTarget = getStomachTarget(object);
         auto stomachResponseTimesteps = stomachTarget > cell.renderedStomach ? StomachFillingTimesteps : StomachEmptyingTimesteps;
         cell.renderedStomach = approach(cell.renderedStomach, stomachTarget, elapsedTimesteps, stomachResponseTimesteps);
+        updateRenderedFoodColor(object);
     }
 
-    // Colors of the food in the layout of the vertex data, the customization colors of the prey
+    // Colors of the food in the layout of the vertex data, the customization colors of the raw energy
     __device__ __inline__ uint32_t getFoodColor(uint8_t colorCode)
     {
         auto coloring = cudaSimulationParameters.objectColoring.value[calcMod(colorCode, MAX_COLORS)];
@@ -240,9 +284,6 @@ namespace
     // An attacker holds food while it feeds, a digestor while its stomach is filled, see getStomachTarget
     __device__ __inline__ uint32_t getFood(Cell const& cell)
     {
-        if (cell.foodColor == NoFoodColor) {
-            return 0;
-        }
         auto amount = 0.0f;
         if (cell.cellType == CellType_Attacker && cell.event == CellEvent_Attacking) {
             amount = toFloat(cell.eventCounter) / toFloat(AttackingEventDuration);
@@ -250,7 +291,7 @@ namespace
             amount = toFloat(cell.renderedStomach) / 255.0f;
         }
         auto amountBits = static_cast<uint32_t>(min(max(amount, 0.0f), 1.0f) * 255.0f + 0.5f);
-        return amountBits > 0 ? (amountBits << 24) | getFoodColor(cell.foodColor) : 0;
+        return amountBits > 0 ? (amountBits << 24) | getFoodColor(cell.renderedFoodColor) : 0;
     }
 
     // Random number in [0, 1] that stays with an object

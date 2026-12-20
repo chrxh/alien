@@ -73,7 +73,7 @@ double IntegrationTestFramework::getEnergy(ContentDesc const& data) const
         if (object.getObjectType() == ObjectType_Cell) {
             auto const& cell = object.getCellRef();
             auto reservedEnergy = cell._constructor.has_value() ? cell._constructor->_reservedEnergy : 0.0f;
-            result += cell._usableEnergy + cell._rawEnergy + reservedEnergy + getDepotEnergy(object);
+            result += cell._usableEnergy + cell.getRawEnergy() + reservedEnergy + getDepotEnergy(object);
         } else if (object.getObjectType() == ObjectType_FreeCell) {
             result += object.getFreeCellRef()._energy;
         } else if (object.getObjectType() == ObjectType_Solid) {

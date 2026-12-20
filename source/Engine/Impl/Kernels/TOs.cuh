@@ -417,7 +417,7 @@ struct CellTO
 {
     // General
     float usableEnergy;
-    float rawEnergy;
+    float rawEnergies[MAX_COLORS];
     float frontAngle;  // May be invalid
     uint32_t age;
     CellState cellState;

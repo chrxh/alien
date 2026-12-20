@@ -10,6 +10,7 @@
 
 #include "ConstructorHelper.cuh"
 #include "ObjectConnectionProcessor.cuh"
+#include "RawEnergyHelper.cuh"
 
 namespace cg = cooperative_groups;
 
@@ -661,7 +662,7 @@ __inline__ __device__ void ObjectProcessor::radiation(SimulationData& data)
             // Fill radiation values based on object type
             if (object->type == ObjectType_Cell) {
                 usableEnergy = object->typeData.cell.usableEnergy;
-                rawEnergy = object->typeData.cell.rawEnergy;
+                rawEnergy = object->typeData.cell.getRawEnergy();
                 age = object->typeData.cell.age;
             } else if (object->type == ObjectType_FreeCell) {
                 rawEnergy = object->typeData.freeCell.energy;
@@ -697,7 +698,7 @@ __inline__ __device__ void ObjectProcessor::radiation(SimulationData& data)
                 // Update energy based on object type
                 if (object->type == ObjectType_Cell) {
                     object->typeData.cell.usableEnergy -= radiation1;
-                    object->typeData.cell.rawEnergy -= radiation2;
+                    RawEnergyHelper::removeFromAllColors(object->typeData.cell, radiation2);
                 } else if (object->type == ObjectType_FreeCell) {
                     object->typeData.freeCell.energy -= radiation2;
                 }

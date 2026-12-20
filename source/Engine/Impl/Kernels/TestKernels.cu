@@ -276,7 +276,9 @@ __global__ void cudaTestIsDataValid(SimulationData data, bool* result)
 
                 if (object->type == ObjectType_Cell) {
                     *result &= isEnergyValid(object->typeData.cell.usableEnergy);
-                    *result &= isEnergyValid(object->typeData.cell.rawEnergy);
+                    for (auto const& rawEnergy : object->typeData.cell.rawEnergies) {
+                        *result &= isEnergyValid(rawEnergy);
+                    }
                     if (object->typeData.cell.constructorAvailable) {
                         *result &= isEnergyValid(object->typeData.cell.constructor.reservedEnergy);
                     }

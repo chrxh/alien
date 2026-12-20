@@ -414,8 +414,8 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_nonDigestor_nonDigestor)
 
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(approxCompare(100.0f, actualData.getObjectRef(1).getCellRef()._rawEnergy));
-    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(2).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(100.0f, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
 
@@ -432,8 +432,8 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_nonDigestor_digestor)
 
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(1).getCellRef()._rawEnergy));
-    EXPECT_TRUE(approxCompare(10.0f, actualData.getObjectRef(2).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(10.0f, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
 
@@ -450,8 +450,8 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_digestor_nonDigestor)
 
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(approxCompare(10.0f, actualData.getObjectRef(1).getCellRef()._rawEnergy));
-    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(2).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(10.0f, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
 
@@ -468,8 +468,50 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_digestor_digestor)
 
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(approxCompare(3.0f, actualData.getObjectRef(1).getCellRef()._rawEnergy));
-    EXPECT_TRUE(approxCompare(7.0f, actualData.getObjectRef(2).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(3.0f, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(7.0f, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_keepsColors)
+{
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().rawEnergy(6.0f, 1).rawEnergy(3.0f, 2)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc())),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& rawEnergies = actualData.getObjectRef(2).getCellRef()._rawEnergies;
+    EXPECT_TRUE(approxCompare(0.0f, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(6.0f, rawEnergies.at(1)));
+    EXPECT_TRUE(approxCompare(3.0f, rawEnergies.at(2)));
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_digestorsBalanceEachColor)
+{
+    auto digestor = DigestorDesc().rawEnergyConductivity(0.5f);
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(digestor).rawEnergy(10.0f, 1)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(digestor).rawEnergy(10.0f, 2)),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    for (auto id : {1, 2}) {
+        auto const& rawEnergies = actualData.getObjectRef(id).getCellRef()._rawEnergies;
+        EXPECT_TRUE(approxCompare(5.0f, rawEnergies.at(1)));
+        EXPECT_TRUE(approxCompare(5.0f, rawEnergies.at(2)));
+    }
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
 
@@ -492,7 +534,7 @@ TEST_F(EnergyFlowTests, rawEnergyFlows_highConductivity)
             cells.emplace_back(object);
         }
         // Put all raw energy in the first cell
-        cells.at(0).getCellRef()._rawEnergy = 100.0f;
+        cells.at(0).getCellRef().rawEnergy(100.0f);
 
         data.addCreature(cells);
         for (int i = 1; i < 10; ++i) {
@@ -514,7 +556,7 @@ TEST_F(EnergyFlowTests, rawEnergyFlows_highConductivity)
     auto lastObjectLow = actualDataLow.getObjectRef(10);
     auto lastObjectHigh = actualDataHigh.getObjectRef(10);
 
-    EXPECT_TRUE(lastObjectHigh.getCellRef()._rawEnergy > lastObjectLow.getCellRef()._rawEnergy + NEAR_ZERO);
+    EXPECT_TRUE(lastObjectHigh.getCellRef().getRawEnergy() > lastObjectLow.getCellRef().getRawEnergy() + NEAR_ZERO);
 
     // Energy conservation
     EXPECT_TRUE(approxCompare(getEnergy(dataLowConductivity), getEnergy(actualDataLow)));
@@ -542,7 +584,7 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_exceedRawEnergyThreshold)
 
     auto actualData = _simulationFacade->getSimulationData();
 
-    EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction * 2, actualData.getObjectRef(1).getCellRef()._rawEnergy));
-    EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction + NEAR_ZERO, actualData.getObjectRef(2).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction * 2, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction + NEAR_ZERO, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }

@@ -330,7 +330,10 @@ void DescValidationService::validateAndCorrect(ExtendedObjectDesc& extendedObjec
     if (object.getObjectType() == ObjectType_Cell) {
         auto& cell = object.getCellRef();
         cell._usableEnergy = std::max(0.0f, cell._usableEnergy);
-        cell._rawEnergy = std::max(0.0f, cell._rawEnergy);
+        cell._rawEnergies.resize(MAX_COLORS, 0.0f);
+        for (auto& rawEnergy : cell._rawEnergies) {
+            rawEnergy = std::max(0.0f, rawEnergy);
+        }
         cell._age = std::max(0, cell._age);
 
         // Validate neural network

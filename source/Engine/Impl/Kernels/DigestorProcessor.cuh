@@ -3,6 +3,7 @@
 #include <Data/CellTypeConstants.h>
 
 #include "ConstantMemory.cuh"
+#include "RawEnergyHelper.cuh"
 #include "SimulationData.cuh"
 #include "SimulationStatistics.cuh"
 
@@ -30,11 +31,11 @@ __device__ __inline__ void DigestorProcessor::process(SimulationData& data, Simu
 
 __device__ __inline__ void DigestorProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object)
 {
-    auto convertedEnergy = object->typeData.cell.rawEnergy;
-    auto threshold = (1.0f - object->typeData.cell.cellTypeData.digestor.rawEnergyConductivity)
-        * cudaSimulationParameters.maxRawEnergyConversion.value[object->color] * TIMESTEPS_PER_CELL_FUNCTION;
-    convertedEnergy = min(convertedEnergy, threshold);
+    auto& cell = object->typeData.cell;
+    auto maxConvertedEnergy = (1.0f - cell.cellTypeData.digestor.rawEnergyConductivity) * cudaSimulationParameters.maxRawEnergyConversion.value[object->color]
+        * TIMESTEPS_PER_CELL_FUNCTION;
+    auto convertedEnergy = min(cell.getRawEnergy(), maxConvertedEnergy);
 
-    object->typeData.cell.rawEnergy -= convertedEnergy;
-    object->typeData.cell.usableEnergy += convertedEnergy;
+    RawEnergyHelper::removeFromAllColors(cell, convertedEnergy);
+    cell.usableEnergy += convertedEnergy;
 }

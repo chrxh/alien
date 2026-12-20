@@ -3334,7 +3334,7 @@ TEST_P(ConstructorTests_ProvideEnergy_Separation, provideEnergy_sufficientEnergy
 
     auto actualConstructedCell = actualData.getOtherObjectRef({0, 1});
     EXPECT_TRUE(approxCompare(normalCellEnergy, actualConstructedCell.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(0.0f, actualConstructedCell.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0.0f, actualConstructedCell.getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(reservedEnergyToProvide, getReservedEnergy(actualConstructedCell.getCellRef())));
 
     if (provideEnergy == ProvideEnergy_Free) {
@@ -3448,9 +3448,9 @@ TEST_P(ConstructorTests_ProvideEnergy_Separation, provideEnergy_infiniteConcaten
 
     auto actualConstructedCell = actualData.getOtherObjectRef({0, 1});
     EXPECT_TRUE(approxCompare(normalCellEnergy, actualConstructedCell.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(0, actualConstructedCell.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0, actualConstructedCell.getCellRef().getRawEnergy()));
 
-    EXPECT_TRUE(approxCompare(0, actualData.getObjectRef(0).getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0, actualData.getObjectRef(0).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(0, getReservedEnergy(actualData.getObjectRef(0).getCellRef())));
 
     EXPECT_TRUE(approxCompare(reservedEnergyToProvide, getReservedEnergy(actualConstructedCell.getCellRef())));
@@ -3812,11 +3812,11 @@ TEST_F(ConstructorTests, constructWithReservedEnergy)
     auto hostObject = actualData.getObjectsForCreature(hostCreature._id).front();
     auto newObject = actualData.getObjectsForCreature(newCreature._id).front();
     EXPECT_TRUE(approxCompare(normalCellEnergy, hostObject.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(0, hostObject.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0, hostObject.getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(0, getReservedEnergy(hostObject.getCellRef())));
 
     EXPECT_TRUE(approxCompare(normalCellEnergy, newObject.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(0, newObject.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0, newObject.getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(0, getReservedEnergy(newObject.getCellRef())));
 }
 

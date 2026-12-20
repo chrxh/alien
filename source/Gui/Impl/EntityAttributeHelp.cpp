@@ -54,7 +54,10 @@ namespace
         {EntityAttribute::CellUsableEnergy,
          "Energy that keeps the cell alive and can be used for constructing new cells. Below the minimum cell energy the cell starts dying."},
         {EntityAttribute::CellRawEnergy,
-         "Unprocessed energy. Cells gain raw energy by absorbing energy particles and by attacks. Digestor cells convert it into usable energy."},
+         "Unprocessed energy of all colors. Cells gain raw energy by absorbing energy particles and by attacks. Digestor cells convert it into usable "
+         "energy."},
+        {EntityAttribute::CellRawEnergyOfColor,
+         "Unprocessed energy of this color. It comes from energy particles, free cells and cells of this color."},
         {EntityAttribute::CellFrontAngle,
          "Angle between the first connection and the front direction of the creature. It orients muscle, sensor and communicator cells."},
         {EntityAttribute::CellAge, "Age of the cell in time steps."},

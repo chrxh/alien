@@ -9,6 +9,7 @@
 #include <Base/GlobalSettings.h>
 #include <Base/Math.h>
 
+#include <Data/Colors.h>
 #include <Data/Descs.h>
 
 #include <Engine/Interface/GeometryBuffers.h>
@@ -588,11 +589,12 @@ TEST_F(GeometryTests, copyBuffers_digestionFollowsAttackEvent)
     EXPECT_FLOAT_EQ(0.0f, getVertexNextTo(cellData, {300.0f, 100.0f}).digestion);
 }
 
-TEST_F(GeometryTests, copyBuffers_cellsWithoutPreyHoldNoFood)
+TEST_F(GeometryTests, copyBuffers_cellsWithoutRawEnergyHoldNoFood)
 {
     auto data = ContentDesc().addCreature({
-        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc()).rawEnergy(50.0f)),
-        ObjectDesc().id(2).pos({200.0f, 100.0f}).type(CellDesc().cellType(AttackerDesc()).event(CellEvent_Attacking).eventCounter(5)),
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc())),
+        ObjectDesc().id(2).pos({200.0f, 100.0f}).type(CellDesc().cellType(AttackerDesc())),
+        ObjectDesc().id(3).pos({300.0f, 100.0f}).type(CellDesc().rawEnergy(50.0f)),
     });
     _simulationFacade->setSimulationData(data);
     auto geometryBuffers = _HostGeometryBuffers::create();
@@ -601,10 +603,33 @@ TEST_F(GeometryTests, copyBuffers_cellsWithoutPreyHoldNoFood)
     _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
 
     auto cellData = geometryBuffers->getCellData();
-    ASSERT_EQ(2u, cellData.size());
+    ASSERT_EQ(3u, cellData.size());
     for (auto const& cell : cellData) {
         EXPECT_EQ(0u, cell.food);
     }
+}
+
+TEST_F(GeometryTests, copyBuffers_digestorHoldsFoodInDominatingColorOfRawEnergy)
+{
+    auto dominatingColor = 4;
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc()).rawEnergy(20.0f, 1).rawEnergy(60.0f, dominatingColor)),
+    });
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+    auto geometryBuffers = _HostGeometryBuffers::create();
+    RealRect visibleWorldRect{{0, 0}, {1000, 1000}};
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
+
+    auto cellData = geometryBuffers->getCellData();
+    ASSERT_EQ(1u, cellData.size());
+    auto food = cellData.at(0).food;
+    auto color = Const::DefaultCustomizationColors[dominatingColor];
+    EXPECT_GT(food >> 24, 0u);
+    EXPECT_EQ((color >> 16) & 0xff, food & 0xff);
+    EXPECT_EQ((color >> 8) & 0xff, (food >> 8) & 0xff);
+    EXPECT_EQ(color & 0xff, (food >> 16) & 0xff);
 }
 
 TEST_F(GeometryTests, copyBuffers_creature)

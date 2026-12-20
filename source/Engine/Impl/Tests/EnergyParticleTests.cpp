@@ -128,7 +128,28 @@ TEST_F(EnergyParticleTests, particleAbsorptionForCells)
 
     auto const& object = actualData._objects.at(0);
     EXPECT_TRUE(approxCompare(cellEnergy, object.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(particleEnergy, object.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(particleEnergy, object.getCellRef().getRawEnergy()));
+}
+
+TEST_F(EnergyParticleTests, particleAbsorptionKeepsColor)
+{
+    auto particleEnergy = 10.0f;
+    auto particleColor = 5;
+
+    auto data = ContentDesc()
+                    .addCreature({ObjectDesc().pos({100.4f, 100.4f}).color(0).type(CellDesc())})
+                    .energies({EnergyDesc().pos({100.4f, 100.4f}).energy(particleEnergy).color(particleColor)});
+
+    _simulationFacade->setSimulationData(data);
+
+    _simulationFacade->calcTimesteps(1);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    ASSERT_EQ(1, actualData._objects.size());
+
+    auto const& cell = actualData._objects.at(0).getCellRef();
+    EXPECT_TRUE(approxCompare(particleEnergy, cell._rawEnergies.at(particleColor)));
+    EXPECT_TRUE(approxCompare(particleEnergy, cell.getRawEnergy()));
 }
 
 TEST_F(EnergyParticleTests, noParticleAbsorptionForCellsUnderConstruction)
@@ -151,7 +172,7 @@ TEST_F(EnergyParticleTests, noParticleAbsorptionForCellsUnderConstruction)
     EXPECT_EQ(1, actualData._objects.size());
 
     auto const& object = actualData._objects.at(0);
-    EXPECT_TRUE(approxCompare(0.0f, object.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0.0f, object.getCellRef().getRawEnergy()));
 }
 
 TEST_F(EnergyParticleTests, particleAbsorptionForFreeCells)
@@ -199,7 +220,7 @@ TEST_F(EnergyParticleTests, particleAbsorptionForStaticDigestorCells)
 
     auto const& object = actualData._objects.at(0);
     EXPECT_TRUE(approxCompare(cellEnergy, object.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(particleEnergy, object.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(particleEnergy, object.getCellRef().getRawEnergy()));
 }
 
 TEST_F(EnergyParticleTests, noParticleAbsorptionForStaticNonDigestorCells)
@@ -222,7 +243,7 @@ TEST_F(EnergyParticleTests, noParticleAbsorptionForStaticNonDigestorCells)
     EXPECT_EQ(1, actualData._objects.size());
 
     auto const& object = actualData._objects.at(0);
-    EXPECT_TRUE(approxCompare(0.0f, object.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(0.0f, object.getCellRef().getRawEnergy()));
 }
 
 TEST_F(EnergyParticleTests, noParticleAbsorptionForStaticFreeCells)

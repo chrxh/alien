@@ -43,6 +43,7 @@ private:
     void processCellNode(ObjectDesc& object, std::optional<GenomeDesc> const& genome);
     void processCreatureNode(ExtendedObjectDesc& extendedObject);
     void processCreatureProperties(ExtendedObjectDesc& extendedObject);
+    void processRawEnergyNode(CellDesc& cell);
     void processNeuralActivityNode(CellDesc& cell);
     void processNeuralNetNode(ObjectDesc& object);
     void processCellTypeNode(CellDesc& cell, std::optional<GenomeDesc> const& genome);

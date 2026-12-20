@@ -8,6 +8,7 @@
 #include <Base/Resources.h>
 #include <Engine/Interface/TestData/DescTestDataFactory.h>
 
+#include <Persister/Interface/SerializationScope.h>
 #include <Persister/Interface/SerializerService.h>
 
 class SerializerServiceTests : public ::testing::Test
@@ -368,6 +369,27 @@ TEST_F(SerializerServiceTests, truncatedSimulationIsRejected)
         SimulationDesc after;
         EXPECT_FALSE(_serializerService->deserializeSimulationFromString(after, serialized.substr(0, length)));
     }
+}
+
+TEST_F(SerializerServiceTests, scalarIsLoadedIntoFirstElementOfFixedSizeMember)
+{
+    auto constexpr Key = SerializationKey(0, "value");
+    std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
+    {
+        cereal::PortableBinaryOutputArchive archive(stream);
+        auto value = 5.0f;
+        auto scope = cereal::getSerializationScope(SerializationTask::Save, archive);
+        scope.addMember(Key, value, 0.0f);
+    }
+
+    std::vector<float> values;
+    {
+        cereal::PortableBinaryInputArchive archive(stream);
+        auto scope = cereal::getSerializationScope(SerializationTask::Load, archive);
+        scope.addFixedSizeMember(Key, values, {0.0f, 0.0f, 0.0f});
+    }
+
+    EXPECT_EQ((std::vector{5.0f, 0.0f, 0.0f}), values);
 }
 
 TEST_F(SerializerServiceTests, singleEnergyParticle)

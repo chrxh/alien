@@ -6,6 +6,7 @@
 #include "CellProcessor.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "MutationProcessor.cuh"
+#include "RawEnergyHelper.cuh"
 #include "SpawningPointProcessor.cuh"
 
 class ConstructorProcessor
@@ -972,7 +973,7 @@ __inline__ __device__ void ConstructorProcessor::returnEnergyToExternalPoolAndDi
         atomicAdd(data.externalEnergy, toDouble(cell.getEnergy()));
     }
     cell.usableEnergy = 0;
-    cell.rawEnergy = 0;
+    RawEnergyHelper::clear(cell);
     cell.constructor.reservedEnergy = 0;
     object->setStatic(false);
     cell.cellState = CellState_InstantDying;

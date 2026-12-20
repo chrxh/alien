@@ -392,7 +392,9 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
         // ObjectType_Cell - access typeData.cell
         CellDesc cellDesc;
         cellDesc._usableEnergy = objectTO.typeData.cell.usableEnergy;
-        cellDesc._rawEnergy = objectTO.typeData.cell.rawEnergy;
+        for (int i = 0; i < MAX_COLORS; ++i) {
+            cellDesc._rawEnergies.at(i) = objectTO.typeData.cell.rawEnergies[i];
+        }
         cellDesc._cellState = objectTO.typeData.cell.cellState;
         cellDesc._age = objectTO.typeData.cell.age;
         cellDesc._frontAngle = objectTO.typeData.cell.frontAngle != VALUE_NOT_SET_FLOAT ? std::make_optional(objectTO.typeData.cell.frontAngle) : std::nullopt;
@@ -1419,7 +1421,9 @@ void DescConverterService::convertObjectToTO(
         objectTO.typeData.cell.creatureIndex = creatureTOIndexById.at(cellDesc._creatureId);
         objectTO.typeData.cell.usableEnergy = cellDesc._usableEnergy;
         checkAndCorrectInvalidEnergy(objectTO.typeData.cell.usableEnergy);
-        objectTO.typeData.cell.rawEnergy = cellDesc._rawEnergy;
+        for (int i = 0; i < MAX_COLORS; ++i) {
+            objectTO.typeData.cell.rawEnergies[i] = cellDesc._rawEnergies.at(i);
+        }
         objectTO.typeData.cell.cellState = cellDesc._cellState;
         objectTO.typeData.cell.cellType = cellDesc.getCellType();
         objectTO.typeData.cell.nodeIndex = cellDesc._nodeIndex;

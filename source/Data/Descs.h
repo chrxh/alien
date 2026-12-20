@@ -490,7 +490,9 @@ struct CellDesc
     auto operator<=>(CellDesc const&) const = default;
 
     MEMBER(CellDesc, float, usableEnergy, 100.0f);
-    MEMBER(CellDesc, float, rawEnergy, 0.0f);
+    MEMBER(CellDesc, std::vector<float>, rawEnergies, std::vector<float>(MAX_COLORS, 0.0f));
+    CellDesc& rawEnergy(float value, int color = 0);
+    float getRawEnergy() const;
     MEMBER(
         CellDesc,
         std::optional<float>,
