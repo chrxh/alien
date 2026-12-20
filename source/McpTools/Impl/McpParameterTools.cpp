@@ -990,6 +990,7 @@ McpToolResult McpParameterTools::loadParameters(boost::json::object const& argum
     if (!SerializerService::get().deserializeSimulationParametersFromFile(parameters, McpArguments::getFilePath(arguments, "file_path"))) {
         throw std::invalid_argument(std::format("The file '{}' could not be loaded.", filePath));
     }
+    ParametersValidationService::get().validateAndCorrect({_SimulationFacade::get()->getWorldSize()}, parameters);
     _SimulationFacade::get()->setSimulationParameters(parameters);
     _SimulationFacade::get()->setOriginalSimulationParameters(parameters);
     return {

@@ -667,6 +667,24 @@ TEST_F(SpawningPointTests, withoutSeparation_boundConstructorWithoutSpawningPoin
     EXPECT_NEAR(1200.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
 }
 
+TEST_F(SpawningPointTests, withoutSeparation_dyingBoundConstructorReleasesByproductOnce)
+{
+    auto constexpr ByproductEnergy = 20.0f;
+    setExternalEnergy(1000.0f);
+    auto boundConstructor = createBoundConstructor(1, 200.0f);
+    boundConstructor.getCellRef().cellType(DigestorDesc().byproductEnergy(ByproductEnergy));
+    auto data = ContentDesc().addCreature({boundConstructor}, CreatureDesc().lineageId(1), createGenome("Genome", 3));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+    auto actualData = _simulationFacade->getSimulationData();
+
+    EXPECT_TRUE(actualData._objects.empty());
+    ASSERT_EQ(1u, actualData._energies.size());
+    EXPECT_NEAR(ByproductEnergy, actualData._energies.front()._energy, 0.01f);
+    EXPECT_NEAR(1200.0f, _simulationFacade->getSimulationParameters().externalEnergy.value, 0.01f);
+}
+
 TEST_F(SpawningPointTests, withoutSeparation_secondBoundConstructorDies)
 {
     setExternalEnergy(1000.0f);

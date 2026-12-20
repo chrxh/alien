@@ -589,7 +589,7 @@ TEST_F(GeometryTests, copyBuffers_digestionFollowsAttackEvent)
     EXPECT_FLOAT_EQ(0.0f, getVertexNextTo(cellData, {300.0f, 100.0f}).digestion);
 }
 
-TEST_F(GeometryTests, copyBuffers_cellsWithoutRawEnergyHoldNoFood)
+TEST_F(GeometryTests, copyBuffers_emptyDigestorsAndOtherCellTypesHoldNoFood)
 {
     auto data = ContentDesc().addCreature({
         ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc())),

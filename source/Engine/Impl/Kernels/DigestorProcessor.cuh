@@ -92,7 +92,7 @@ __inline__ __device__ void DigestorProcessor::digestByRule(SimulationData& data,
     auto byproductEnergy = convertedEnergy * (1.0f - rule.efficiency);
     cell.usableEnergy += convertedEnergy - byproductEnergy;
     if (byproductEnergy > 0) {
-        addByproduct(data, cell.cellTypeData.digestor, rule.byproductColor, byproductEnergy);
+        addByproduct(data, cell.cellTypeData.digestor, calcMod(rule.byproductColor, MAX_COLORS), byproductEnergy);
     }
 }
 
@@ -100,10 +100,10 @@ __inline__ __device__ float DigestorProcessor::getConvertibleEnergy(Cell const& 
 {
     auto result = Infinity<float>::value;
     if (rule.getInputShare1() > 0) {
-        result = min(result, cell.rawEnergies[rule.inputColor1] / rule.getInputShare1());
+        result = min(result, cell.rawEnergies[calcMod(rule.inputColor1, MAX_COLORS)] / rule.getInputShare1());
     }
     if (rule.getInputShare2() > 0) {
-        result = min(result, cell.rawEnergies[rule.inputColor2.value] / rule.getInputShare2());
+        result = min(result, cell.rawEnergies[calcMod(rule.inputColor2.value, MAX_COLORS)] / rule.getInputShare2());
     }
     return result;
 }

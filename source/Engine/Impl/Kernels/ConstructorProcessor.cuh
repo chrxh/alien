@@ -970,7 +970,7 @@ __inline__ __device__ void ConstructorProcessor::returnEnergyToExternalPoolAndDi
 {
     auto& cell = object->typeData.cell;
     if (*data.externalEnergy != Infinity<float>::value) {
-        atomicAdd(data.externalEnergy, toDouble(cell.getEnergy()));
+        atomicAdd(data.externalEnergy, toDouble(cell.usableEnergy + cell.getRawEnergy() + cell.constructor.reservedEnergy));
     }
     cell.usableEnergy = 0;
     RawEnergyHelper::clear(cell);
