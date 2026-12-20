@@ -25,6 +25,7 @@ public:
         for (int i = 0; i < MAX_COLORS; ++i) {
             _parameters.radiationType1_strength.baseValue[i] = 0;
             _parameters.attackerEnergyCost.baseValue[i] = 0;
+            _parameters.cellDeathProbability.baseValue[i] = 0;
             _parameters.attackerRadius.value[i] = 3.5f;
         }
         _simulationFacade->setSimulationParameters(_parameters);
