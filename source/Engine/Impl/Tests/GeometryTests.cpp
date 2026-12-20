@@ -609,6 +609,26 @@ TEST_F(GeometryTests, copyBuffers_emptyDigestorsAndOtherCellTypesHoldNoFood)
     }
 }
 
+TEST_F(GeometryTests, copyBuffers_feedingCellsWithoutRawEnergyHoldNoFood)
+{
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc())),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(AttackerDesc()).event(CellEvent_Attacking).eventCounter(5)),
+    });
+    data.addConnection(1, 2);
+    _simulationFacade->setSimulationData(data);
+    auto geometryBuffers = _HostGeometryBuffers::create();
+    RealRect visibleWorldRect{{0, 0}, {1000, 1000}};
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
+
+    auto cellData = geometryBuffers->getCellData();
+    ASSERT_EQ(2u, cellData.size());
+    for (auto const& cell : cellData) {
+        EXPECT_EQ(0u, cell.food);
+    }
+}
+
 TEST_F(GeometryTests, copyBuffers_digestorHoldsFoodInDominatingColorOfRawEnergy)
 {
     auto dominatingColor = 4;

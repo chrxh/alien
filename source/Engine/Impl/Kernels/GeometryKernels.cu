@@ -216,7 +216,7 @@ namespace
     __device__ __inline__ void adoptDominatingFoodColor(uint8_t& foodColor, float const (&rawEnergies)[MAX_COLORS])
     {
         auto dominatingColor = toInt(foodColor);
-        auto energyToExceed = rawEnergies[foodColor] * FoodColorHysteresis;
+        auto energyToExceed = foodColor == NoRenderedFoodColor ? 0.0f : rawEnergies[foodColor] * FoodColorHysteresis;
         for (int color = 0; color < MAX_COLORS; ++color) {
             if (rawEnergies[color] > energyToExceed) {
                 dominatingColor = color;
@@ -284,6 +284,9 @@ namespace
     // An attacker holds food while it feeds, a digestor while its stomach is filled, see getStomachTarget
     __device__ __inline__ uint32_t getFood(Cell const& cell)
     {
+        if (cell.renderedFoodColor == NoRenderedFoodColor) {
+            return 0;
+        }
         auto amount = 0.0f;
         if (cell.cellType == CellType_Attacker && cell.event == CellEvent_Attacking) {
             amount = toFloat(cell.eventCounter) / toFloat(AttackingEventDuration);

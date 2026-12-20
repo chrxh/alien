@@ -549,6 +549,8 @@ struct Fluid
 auto constexpr AttackedEventDuration = 10;
 auto constexpr AttackingEventDuration = 6;
 
+auto constexpr NoRenderedFoodColor = static_cast<uint8_t>(MAX_COLORS);
+
 struct FreeCell
 {
     float energy;
@@ -653,7 +655,7 @@ struct Cell
         renderedDigestion = getRenderedDigestionTarget();
         renderedStomach = 0;
         renderedTimestep = 0;
-        renderedFoodColor = 0;
+        renderedFoodColor = NoRenderedFoodColor;
     }
 };
 
