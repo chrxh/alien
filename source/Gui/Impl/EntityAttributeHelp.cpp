@@ -343,7 +343,7 @@ namespace
          "conversion'. Complementary to 'Energy conductivity'."},
         {EntityAttribute::DigestorByproductEnergy,
          "Energy that digestion rules with an efficiency below 1 leave over. The cell releases it as a free cell once it reaches the simulation "
-         "parameter 'Minimum byproduct energy'."},
+         "parameters 'Minimum byproduct energy' and 'Minimum energy' of the byproduct color."},
         {EntityAttribute::DigestorByproductColor, "Color of the free cell in which the byproduct energy is released."},
 
         // Memory

@@ -348,9 +348,9 @@ A digestor whose color has at least one rule only digests by these rules. In eve
 
 ### Byproducts
 
-A digestor collects the byproduct energy of its rules. Once it holds at least the **Minimum byproduct energy**, it releases all of it as one free cell of the byproduct color. This happens with the **Byproduct release probability** per time step. The free cell leaves the digestor through the largest gap between its connections. If a connection of another cell blocks this way, as inside a dense body, the digestor keeps the energy until the way is free. A digestor that dies releases its byproduct energy together with its other energy.
+A digestor collects the byproduct energy of its rules. Once it holds at least the **Minimum byproduct energy** and at least the **Minimum energy** that the *Cell life cycle* group sets for the byproduct color, it releases all of it as one free cell of the byproduct color. This happens with the **Byproduct release probability** per time step. The free cell leaves the digestor through the largest gap between its connections. If a connection of another cell blocks this way, as inside a dense body, the digestor keeps the energy until the way is free. A digestor that dies releases its byproduct energy together with its other energy.
 
-Free cells with less than the **Minimum energy** of the *Cell life cycle* group disintegrate after a while, see [Energy particles](energy.md#energy-particles). Byproducts that are meant to last as food need a **Minimum byproduct energy** of at least this value.
+Free cells with less than the **Minimum energy** disintegrate after a while, see [Energy particles](energy.md#energy-particles). Byproducts therefore never start below this value. They can fall below it later when attackers feed on them.
 
 ### Properties
 

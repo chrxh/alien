@@ -219,7 +219,7 @@ Meta-mutations change the mutation rates stored in genomes whose **Apply meta-mu
 | Max raw energy conductivity | 3 | Scales the limit for the raw energy that a digestor takes in from a connected cell per time step. The limit is three times this value multiplied by the **Energy conductivity** property of the digestor. If the sending cell is also a digestor, the limits of both digestors add up. Per color. |
 | Max raw energy conversion | 0.1 | Upper limit for the raw energy a digestor converts into usable energy per time step. Per color. |
 | Digestion rules | none | Up to 10 rules that set which colors of raw energy the digestors of a color convert, with which efficiency and into which byproduct. Digestors whose color has no rule convert all colors. See [Digestion rules](cell-types.md#digestion-rules). |
-| Minimum byproduct energy | 30 | Byproduct energy that a digestor collects before it can release it as a free cell. Per color. |
+| Minimum byproduct energy | 30 | Byproduct energy that a digestor collects before it can release it as a free cell. The release also requires the **Minimum energy** of the byproduct color. Per color. |
 | Byproduct release probability | 0.01 | Probability per time step that a digestor with enough byproduct energy releases it as a free cell. Per color. |
 
 ## Cell type: Defender

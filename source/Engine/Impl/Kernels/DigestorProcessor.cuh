@@ -5,6 +5,7 @@
 #include "ConstantMemory.cuh"
 #include "EntityFactory.cuh"
 #include "ObjectConnectionProcessor.cuh"
+#include "ParameterCalculator.cuh"
 #include "RawEnergyHelper.cuh"
 #include "SimulationData.cuh"
 #include "SimulationStatistics.cuh"
@@ -121,8 +122,12 @@ __inline__ __device__ void DigestorProcessor::addByproduct(SimulationData& data,
 
 __inline__ __device__ void DigestorProcessor::releaseByproduct(SimulationData& data, Object* object)
 {
-    auto byproductEnergy = object->typeData.cell.cellTypeData.digestor.byproductEnergy;
-    if (byproductEnergy < NEAR_ZERO || byproductEnergy < cudaSimulationParameters.minByproductEnergy.value[object->color]) {
+    auto& digestor = object->typeData.cell.cellTypeData.digestor;
+    if (digestor.byproductEnergy < NEAR_ZERO || digestor.byproductEnergy < cudaSimulationParameters.minByproductEnergy.value[object->color]) {
+        return;
+    }
+    auto minFreeCellEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, digestor.byproductColor);
+    if (digestor.byproductEnergy < minFreeCellEnergy) {
         return;
     }
     auto retentionProbabilityPerTimestep = 1.0f - cudaSimulationParameters.byproductReleaseProbability.value[object->color];

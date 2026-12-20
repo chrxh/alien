@@ -351,6 +351,50 @@ TEST_F(DigestionRuleTests, byproductKeptBelowMinimumEnergy)
     EXPECT_TRUE(approxCompare(byproductEnergy, getDigestor(actualData, 0)._byproductEnergy));
 }
 
+TEST_F(DigestionRuleTests, byproductKeptBelowMinimumEnergyOfFreeCell)
+{
+    auto byproductColor = 2;
+    auto digestorColor = 1;
+    _parameters.minCellEnergy.baseValue[byproductColor] = ReleasableByproductEnergy + 20.0f;
+    _parameters.minCellEnergy.baseValue[digestorColor] = 10.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(0).pos({100.0f, 100.0f}).color(digestorColor).type(createDigestorWithByproduct(ReleasableByproductEnergy, byproductColor)),
+    });
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * 2);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    EXPECT_TRUE(getFreeCells(actualData).empty());
+    EXPECT_TRUE(approxCompare(ReleasableByproductEnergy, getDigestor(actualData, 0)._byproductEnergy));
+}
+
+TEST_F(DigestionRuleTests, byproductReleasedAtMinimumEnergyOfFreeCell)
+{
+    auto byproductColor = 2;
+    auto digestorColor = 1;
+    _parameters.minCellEnergy.baseValue[byproductColor] = ReleasableByproductEnergy - 20.0f;
+    _parameters.minCellEnergy.baseValue[digestorColor] = ReleasableByproductEnergy + 20.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = ContentDesc().addCreature({
+        ObjectDesc()
+            .id(0)
+            .pos({100.0f, 100.0f})
+            .color(digestorColor)
+            .type(createDigestorWithByproduct(ReleasableByproductEnergy, byproductColor).usableEnergy(200.0f)),
+    });
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    EXPECT_EQ(1, getFreeCells(actualData).size());
+    EXPECT_TRUE(approxCompare(0.0f, getDigestor(actualData, 0)._byproductEnergy));
+}
+
 TEST_F(DigestionRuleTests, byproductKeptIfWayIsBlocked)
 {
     auto data = ContentDesc().addCreature({

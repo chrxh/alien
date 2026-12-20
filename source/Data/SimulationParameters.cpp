@@ -836,8 +836,8 @@ ParametersSpec const& SimulationParameters::getSpec()
                     ParameterSpec()
                         .name("Minimum byproduct energy")
                         .reference(FloatSpec().member(&SimulationParameters::minByproductEnergy).min(1.0f).max(500.0f).format("%.1f"))
-                        .description("Byproduct energy that a digestor cell collects before it can release it as a free cell. Free cells below the "
-                                     "minimum energy of cells decay over time."),
+                        .description("Byproduct energy that a digestor cell collects before it can release it as a free cell. The release also "
+                                     "requires the 'Minimum energy' of the byproduct color, below which free cells decay."),
                     ParameterSpec()
                         .name("Byproduct release probability")
                         .reference(FloatSpec().member(&SimulationParameters::byproductReleaseProbability).min(0.0f).max(1.0f).format("%.5f").logarithmic(true))
