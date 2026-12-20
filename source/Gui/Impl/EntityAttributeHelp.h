@@ -168,6 +168,8 @@ enum class EntityAttribute
     // Digestor
     DigestorEnergyConductivity,
     DigestorEnergyConversion,
+    DigestorByproductEnergy,
+    DigestorByproductColor,
 
     // Memory
     MemoryMode,

@@ -84,6 +84,12 @@ private:
         SimulationParameters& origParameters,
         int orderNumber,
         ParametersFilter const& filter) const;
+    void createWidgetsForDigestionRulesSpec(
+        ParameterSpec const& parameterSpec,
+        SimulationParameters& parameters,
+        SimulationParameters& origParameters,
+        int orderNumber,
+        ParametersFilter const& filter) const;
 
 private:
     mutable Cache<ParametersFilter, ParametersSpec, 10000> _specCache;

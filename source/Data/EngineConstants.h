@@ -22,6 +22,7 @@ auto constexpr TIMESTEPS_PER_CELL_FUNCTION = 6;
 
 auto constexpr MAX_LAYERS = 20;
 auto constexpr MAX_SOURCES = 40;
+auto constexpr MAX_DIGESTION_RULES = 10;
 
 auto constexpr MAX_HISTOGRAM_SLOTS = 20;
 

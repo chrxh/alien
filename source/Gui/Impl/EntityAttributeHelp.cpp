@@ -341,6 +341,10 @@ namespace
         {EntityAttribute::DigestorEnergyConversion,
          "Determines how much raw energy the cell converts into usable energy per time step. It is scaled by the simulation parameter 'Max raw energy "
          "conversion'. Complementary to 'Energy conductivity'."},
+        {EntityAttribute::DigestorByproductEnergy,
+         "Energy that digestion rules with an efficiency below 1 leave over. The cell releases it as a free cell once it reaches the simulation "
+         "parameter 'Minimum byproduct energy'."},
+        {EntityAttribute::DigestorByproductColor, "Color of the free cell in which the byproduct energy is released."},
 
         // Memory
         {EntityAttribute::MemoryMode,

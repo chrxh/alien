@@ -822,6 +822,28 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::maxRawEnergyConversion).min(0.0f).max(1.0f).format("%.3f"))
                         .description("Upper limit for the raw energy that a digestor cell can convert into usable energy per time step. It scales the "
                                      "digestor property 'Energy conversion'."),
+                    ParameterSpec()
+                        .name("Digestion rules")
+                        .reference(DigestionRulesSpec().member(&SimulationParameters::digestionRules))
+                        .description(
+                            "Rules that restrict what digestor cells can digest. Digestor cells without a rule for their color convert raw energy of all "
+                            "colors into usable energy. The other ones apply a random rule for their color whose inputs are "
+                            "available.\n\n" ICON_FA_CHEVRON_RIGHT " Digestor: Color of the digestor cells that can apply the rule.\n" ICON_FA_CHEVRON_RIGHT
+                            " Input 1, Input 2: Colors of the raw energy that is converted. The second input is optional.\n" ICON_FA_CHEVRON_RIGHT
+                            " Shares: Percentages of both inputs in the converted raw energy.\n" ICON_FA_CHEVRON_RIGHT
+                            " Efficiency: Fraction of the converted raw energy that becomes usable energy. The rest becomes byproduct "
+                            "energy.\n" ICON_FA_CHEVRON_RIGHT " Byproduct: Color of the free cells in which the byproduct energy is released."),
+                    ParameterSpec()
+                        .name("Minimum byproduct energy")
+                        .reference(FloatSpec().member(&SimulationParameters::minByproductEnergy).min(1.0f).max(500.0f).format("%.1f"))
+                        .description("Byproduct energy that a digestor cell collects before it can release it as a free cell. Free cells below the "
+                                     "minimum energy of cells decay over time."),
+                    ParameterSpec()
+                        .name("Byproduct release probability")
+                        .reference(FloatSpec().member(&SimulationParameters::byproductReleaseProbability).min(0.0f).max(1.0f).format("%.5f").logarithmic(true))
+                        .description("Probability per time step that a digestor cell with enough byproduct energy releases it as a free cell. The free "
+                                     "cell leaves the cell through the largest gap between its connections, provided that no other connection blocks "
+                                     "the way."),
                 }),
             ParameterGroupSpec()
                 .name("Cell type: Defender")

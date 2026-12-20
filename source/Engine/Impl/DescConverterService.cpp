@@ -594,6 +594,8 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
         case CellType_Digestor: {
             DigestorDesc digestor;
             digestor._rawEnergyConductivity = objectTO.typeData.cell.cellTypeData.digestor.rawEnergyConductivity;
+            digestor._byproductEnergy = objectTO.typeData.cell.cellTypeData.digestor.byproductEnergy;
+            digestor._byproductColor = objectTO.typeData.cell.cellTypeData.digestor.byproductColor;
             cellDesc._cellType = digestor;
         } break;
         case CellType_Memory: {
@@ -1602,6 +1604,8 @@ void DescConverterService::convertObjectToTO(
             auto const& digestorDesc = std::get<DigestorDesc>(cellDesc._cellType);
             DigestorTO& digestorTO = objectTO.typeData.cell.cellTypeData.digestor;
             digestorTO.rawEnergyConductivity = digestorDesc._rawEnergyConductivity;
+            digestorTO.byproductEnergy = digestorDesc._byproductEnergy;
+            digestorTO.byproductColor = digestorDesc._byproductColor;
         } break;
         case CellType_Memory: {
             auto const& memoryDesc = std::get<MemoryDesc>(cellDesc._cellType);

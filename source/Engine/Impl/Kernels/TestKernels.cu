@@ -285,6 +285,9 @@ __global__ void cudaTestIsDataValid(SimulationData data, bool* result)
                     if (object->typeData.cell.cellType == CellType_Depot) {
                         *result &= isEnergyValid(object->typeData.cell.cellTypeData.depot.storedUsableEnergy);
                     }
+                    if (object->typeData.cell.cellType == CellType_Digestor) {
+                        *result &= isEnergyValid(object->typeData.cell.cellTypeData.digestor.byproductEnergy);
+                    }
                     if (object->typeData.cell.cellType == CellType_Memory) {
                         if (object->typeData.cell.cellTypeData.memory.numSignalEntries > 0) {
                             auto signalEntries = object->typeData.cell.cellTypeData.memory.signalEntries;

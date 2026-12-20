@@ -1428,6 +1428,20 @@ void _InspectionWindow::processCellTypeNode(CellDesc& cell, std::optional<Genome
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorEnergyConversion)),
                 &conversion);
             digestor.setRawEnergyConversionRate(conversion);
+            AlienGui::InputFloat(
+                AlienGui::InputFloatParameters()
+                    .name("Byproduct energy")
+                    .format("%.2f")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorByproductEnergy)),
+                digestor._byproductEnergy);
+            AlienGui::ComboColor(
+                AlienGui::ComboColorParameters()
+                    .name("Byproduct color")
+                    .textWidth(TextWidth)
+                    .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorByproductColor)),
+                digestor._byproductColor);
         } else if (cellType == CellType_Memory) {
             auto& memory = std::get<MemoryDesc>(cell._cellType);
             auto mode = memory.getMode();

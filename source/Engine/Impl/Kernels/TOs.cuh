@@ -298,6 +298,8 @@ struct DetonatorTO
 struct DigestorTO
 {
     float rawEnergyConductivity;  // Between 0 and 1
+    float byproductEnergy;
+    int byproductColor;
 };
 
 struct SignalDelayTO

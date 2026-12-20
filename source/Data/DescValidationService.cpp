@@ -470,6 +470,11 @@ void DescValidationService::validateAndCorrect(ExtendedObjectDesc& extendedObjec
             auto& detonator = std::get<DetonatorDesc>(cell._cellType);
             detonator._countdown = std::max(detonator._countdown, 1);
 
+        } else if (cellType == CellType_Digestor) {
+            auto& digestor = std::get<DigestorDesc>(cell._cellType);
+            digestor._byproductEnergy = std::max(digestor._byproductEnergy, 0.0f);
+            digestor._byproductColor = std::clamp(digestor._byproductColor, 0, MAX_COLORS - 1);
+
         } else if (cellType == CellType_Memory) {
             auto& memory = std::get<MemoryDesc>(cell._cellType);
             auto memoryMode = memory.getMode();

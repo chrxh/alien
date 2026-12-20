@@ -575,6 +575,8 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
         } break;
         case CellType_Digestor: {
             cell->cellTypeData.digestor.rawEnergyConductivity = cellTO.cellTypeData.digestor.rawEnergyConductivity;
+            cell->cellTypeData.digestor.byproductEnergy = cellTO.cellTypeData.digestor.byproductEnergy;
+            cell->cellTypeData.digestor.byproductColor = cellTO.cellTypeData.digestor.byproductColor;
         } break;
         case CellType_Memory: {
             cell->cellTypeData.memory.mode = cellTO.cellTypeData.memory.mode;
@@ -1135,6 +1137,8 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         auto const& nodeDigestor = cellTypeNode->cellTypeData.digestor;
         auto& digestor = cell.cellTypeData.digestor;
         digestor.rawEnergyConductivity = nodeDigestor.rawEnergyConductivity;
+        digestor.byproductEnergy = 0.0f;
+        digestor.byproductColor = 0;
     } break;
     case CellType_Memory: {
         cell.cellType = CellType_Memory;

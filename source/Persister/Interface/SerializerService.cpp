@@ -1185,6 +1185,8 @@ namespace
     auto constexpr Id_Detonator_Countdown = SerializationKey(1, "countdown");
 
     auto constexpr Id_Digestor_RawEnergyConductivity = SerializationKey(0, "rawEnergyConductivity");
+    auto constexpr Id_Digestor_ByproductEnergy = SerializationKey(1, "byproductEnergy");
+    auto constexpr Id_Digestor_ByproductColor = SerializationKey(2, "byproductColor");
 
     auto constexpr Id_SignalEntry_Channels = SerializationKey(0, "channels");
 
@@ -1656,6 +1658,8 @@ namespace cereal
         DigestorDesc defaultObject;
         auto scope = getSerializationScope(task, ar);
         scope.addMember(Id_Digestor_RawEnergyConductivity, data._rawEnergyConductivity, defaultObject._rawEnergyConductivity);
+        scope.addMember(Id_Digestor_ByproductEnergy, data._byproductEnergy, defaultObject._byproductEnergy);
+        scope.addMember(Id_Digestor_ByproductColor, data._byproductColor, defaultObject._byproductColor);
     }
     REGISTER_SERIALIZED_TYPE(DigestorDesc, Id_CellType_Digestor)
     SPLIT_SERIALIZATION(DigestorDesc)

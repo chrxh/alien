@@ -175,6 +175,9 @@ struct SimulationParameters
     // Cell type: Digestor
     BaseParameter<ColorVector<float>> maxRawEnergyConductivity = {ColorVector<float>::uniform(3.0f)};
     BaseParameter<ColorVector<float>> maxRawEnergyConversion = {ColorVector<float>::uniform(0.1f)};
+    BaseParameter<DigestionRules> digestionRules;
+    BaseParameter<ColorVector<float>> minByproductEnergy = {ColorVector<float>::uniform(30.0f)};
+    BaseParameter<ColorVector<float>> byproductReleaseProbability = {ColorVector<float>::uniform(0.01f)};
     static float constexpr maxRawEnergyThresholdForConduction = 100.0f;
 
     // Cell type: Defender

@@ -8,6 +8,7 @@ PUBLIC
     GenomeDescEditServiceTests.cpp
     LocationEditServiceTests.cpp
     ParametersAccessServiceTests.cpp
+    ParametersValidationServiceTests.cpp
     PreviewDescConverterServiceTests.cpp
     SpecificationFilterServiceTests.cpp
     Testsuite.cpp)

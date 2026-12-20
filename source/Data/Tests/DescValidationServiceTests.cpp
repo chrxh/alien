@@ -79,3 +79,15 @@ TEST_F(DescValidationServiceTests, cell_keepsConstructorOnNonVoidCell)
 
     EXPECT_TRUE(extendedObject.object.getCellRef()._constructor.has_value());
 }
+
+TEST_F(DescValidationServiceTests, cell_correctsByproductOfDigestor)
+{
+    ExtendedObjectDesc extendedObject;
+    extendedObject.object = ObjectDesc().type(CellDesc().cellType(DigestorDesc().byproductEnergy(-5.0f).byproductColor(MAX_COLORS + 2)));
+
+    _descValidationService.validateAndCorrect(extendedObject);
+
+    auto const& digestor = std::get<DigestorDesc>(extendedObject.object.getCellRef()._cellType);
+    EXPECT_EQ(0.0f, digestor._byproductEnergy);
+    EXPECT_EQ(MAX_COLORS - 1, digestor._byproductColor);
+}

@@ -86,7 +86,9 @@ std::vector<McpTool> McpParameterTools::getTools()
                 "Changes simulation parameters. All changes are applied together; if one of them is invalid, nothing is changed. Values outside the valid "
                 "range are corrected and marked as adjusted.\n"
                 "Value formats by type: bool, integer, number, vector [x, y], text, option (name of the option), color \"#rrggbb\", "
-                "color_transition_rule {\"target_color\": 0-9, \"duration\": integer}. Parameters with infinity_allowed also accept \"infinity\".\n"
+                "color_transition_rule {\"target_color\": 0-9, \"duration\": integer}, digestion_rules [{\"digestor_color\": 0-9, \"input_color_1\": 0-9, "
+                "\"input_color_2\": 0-9, \"input_share_1\": 0-1, \"efficiency\": 0-1, \"byproduct_color\": 0-9}, ...] with all rules, at most 10, where "
+                "'input_color_2' and 'input_share_1' are only given for rules with two inputs. Parameters with infinity_allowed also accept \"infinity\".\n"
                 "Parameters with one value per color take a single value for all colors, an array with one value per color, or a single value together "
                 "with 'color'. Color matrices take a single value for all entries, an array of rows, a row together with 'color', or a single value "
                 "together with 'color' and 'target_color'.\n"
@@ -261,6 +263,27 @@ namespace
         return false;
     }
 
+    boost::json::object toJson(DigestionRule const& rule)
+    {
+        boost::json::object result{{"digestor_color", rule.digestorColor}, {"input_color_1", rule.inputColor1}};
+        if (rule.inputColor2.enabled) {
+            result["input_color_2"] = rule.inputColor2.value;
+            result["input_share_1"] = toJsonNumber(rule.inputShare1);
+        }
+        result["efficiency"] = toJsonNumber(rule.efficiency);
+        result["byproduct_color"] = rule.byproductColor;
+        return result;
+    }
+
+    boost::json::array toJson(DigestionRules const& digestionRules)
+    {
+        boost::json::array result;
+        for (auto const& rule : std::span(digestionRules.rules, digestionRules.numRules)) {
+            result.emplace_back(toJson(rule));
+        }
+        return result;
+    }
+
     boost::json::value toJson(ParameterScalar const& scalar, bool infinityAllowed)
     {
         if (auto value = std::get_if<bool>(&scalar)) {
@@ -275,6 +298,8 @@ namespace
             return boost::json::value(*value);
         } else if (auto value = std::get_if<FloatColorRGB>(&scalar)) {
             return boost::json::value(StringHelper::formatHexColor(*value));
+        } else if (auto value = std::get_if<DigestionRules>(&scalar)) {
+            return toJson(*value);
         } else {
             auto const& rule = std::get<ColorTransitionRule>(scalar);
             return boost::json::object{
@@ -323,6 +348,8 @@ namespace
             return "option";
         case ParameterType::Color:
             return "color";
+        case ParameterType::DigestionRules:
+            return "digestion_rules";
         default:
             return "color_transition_rule";
         }
@@ -510,6 +537,46 @@ namespace
         return {getComponent(0), getComponent(1), getComponent(2)};
     }
 
+    DigestionRule toDigestionRule(boost::json::object const& json)
+    {
+        DigestionRule result;
+        result.digestorColor = McpArguments::getInt(json, "digestor_color", 0, MAX_COLORS - 1);
+        result.inputColor1 = McpArguments::getInt(json, "input_color_1", 0, MAX_COLORS - 1);
+        result.inputColor2.value = (result.inputColor1 + 1) % MAX_COLORS;
+        if (auto inputColor2 = McpArguments::getOptionalInt(json, "input_color_2", 0, MAX_COLORS - 1)) {
+            if (inputColor2.value() == result.inputColor1) {
+                throw std::invalid_argument("'input_color_2' must differ from 'input_color_1'.");
+            }
+            result.inputColor2 = {.value = inputColor2.value(), .enabled = true};
+        }
+        if (auto inputShare1 = McpArguments::getOptionalFloat(json, "input_share_1", 0.0f, 1.0f)) {
+            if (!result.inputColor2.enabled) {
+                throw std::invalid_argument("'input_share_1' requires 'input_color_2'.");
+            }
+            result.inputShare1 = inputShare1.value();
+        }
+        result.efficiency = McpArguments::getOptionalFloat(json, "efficiency", 0.0f, 1.0f).value_or(result.efficiency);
+        result.byproductColor = McpArguments::getOptionalInt(json, "byproduct_color", 0, MAX_COLORS - 1).value_or(result.byproductColor);
+        return result;
+    }
+
+    DigestionRules toDigestionRules(boost::json::value const& json, ParameterEntry const& entry)
+    {
+        auto expected = std::format("an array with at most {} rules", MAX_DIGESTION_RULES);
+        if (!json.is_array() || json.as_array().size() > MAX_DIGESTION_RULES) {
+            throw createInvalidValueError(entry, expected);
+        }
+        DigestionRules result;
+        for (auto const& element : json.as_array()) {
+            if (!element.is_object()) {
+                throw createInvalidValueError(entry, expected);
+            }
+            result.rules[result.numRules] = toDigestionRule(element.as_object());
+            ++result.numRules;
+        }
+        return result;
+    }
+
     ParameterScalar toScalar(boost::json::value const& json, ParameterEntry const& entry, ParameterScalar const& currentScalar)
     {
         auto type = ParametersAccessService::get().getType(entry);
@@ -541,6 +608,8 @@ namespace
             return std::string(json.as_string());
         } else if (type == ParameterType::Color) {
             return toColor(json, entry);
+        } else if (type == ParameterType::DigestionRules) {
+            return toDigestionRules(json, entry);
         } else {
             if (!json.is_object()) {
                 throw createInvalidValueError(entry, "an object with 'target_color' and 'duration'");

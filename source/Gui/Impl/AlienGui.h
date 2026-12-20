@@ -305,6 +305,7 @@ public:
         MEMBER(ComboColorParameters, float, width, 0);
         MEMBER(ComboColorParameters, float, textWidth, 100);
         MEMBER(ComboColorParameters, ColorVector<FloatColorRGB>, customizationColors, getDefaultCustomizationColorVector());
+        MEMBER(ComboColorParameters, bool, readOnly, false);
         MEMBER(ComboColorParameters, std::optional<int>, defaultValue, std::nullopt);
         MEMBER(ComboColorParameters, std::optional<std::string>, tooltip, std::nullopt);
     };
@@ -327,6 +328,17 @@ public:
         MEMBER(InputColorTransitionParameters, std::optional<std::string>, tooltip, std::nullopt);
     };
     static void InputColorTransition(InputColorTransitionParameters const& parameters, int sourceColor, int& targetColor, int& transitionAge);
+
+    struct InputDigestionRulesParameters
+    {
+        MEMBER(InputDigestionRulesParameters, std::string, name, "");
+        MEMBER(InputDigestionRulesParameters, float, textWidth, 100);
+        MEMBER(InputDigestionRulesParameters, ColorVector<FloatColorRGB>, customizationColors, getDefaultCustomizationColorVector());
+        MEMBER(InputDigestionRulesParameters, std::optional<DigestionRules>, defaultValue, std::nullopt);
+        MEMBER(InputDigestionRulesParameters, std::optional<std::string>, highlightedSubString, std::nullopt);
+        MEMBER(InputDigestionRulesParameters, std::optional<std::string>, tooltip, std::nullopt);
+    };
+    static void InputDigestionRules(InputDigestionRulesParameters const& parameters, DigestionRules& value);
 
     struct CheckboxParameters
     {

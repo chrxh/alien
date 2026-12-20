@@ -820,7 +820,7 @@ CellTypeDesc DescTestDataFactory::createNonDefaultCellTypeDesc(ObjectParameter o
     case CellType_Detonator:
         return DetonatorDesc().countdown(23);
     case CellType_Digestor:
-        return DigestorDesc().rawEnergyConductivity(0.7f);
+        return DigestorDesc().rawEnergyConductivity(0.7f).byproductEnergy(12.5f).byproductColor(4);
     case CellType_Memory: {
         MemoryModeDesc memoryModeDesc;
         switch (memoryMode) {

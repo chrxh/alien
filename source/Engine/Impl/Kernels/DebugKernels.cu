@@ -64,6 +64,10 @@ __device__ void DEBUG_checkCells(SimulationData& data, float* sumEnergy, int loc
                     printf("stored cell energy invalid at %d", location);
                     DEVICE_THROW_NOT_IMPLEMENTED();
                 }
+                if (object->typeData.cell.cellType == CellType_Digestor && !isEnergyValid(object->typeData.cell.cellTypeData.digestor.byproductEnergy)) {
+                    printf("byproduct cell energy invalid at %d", location);
+                    DEVICE_THROW_NOT_IMPLEMENTED();
+                }
             }
             if (object->type == ObjectType_FreeCell) {
                 if (!isEnergyValid(object->typeData.freeCell.energy)) {

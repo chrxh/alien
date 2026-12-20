@@ -116,6 +116,23 @@ void ParametersValidationService::validateAndCorrectIntern(
                     ref.value[i].targetColor = std::clamp(ref.value[i].targetColor, 0, MAX_COLORS - 1);
                 }
             }
+        } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+            auto const& valueSpec = std::get<DigestionRulesSpec>(parameterSpec._reference);
+            auto ref = evaluationService.getRef(valueSpec._member, parameters, orderNumber);
+            if (ref.value) {
+                ref.value->numRules = std::clamp(ref.value->numRules, 0, MAX_DIGESTION_RULES);
+                for (auto& rule : ref.value->rules) {
+                    rule.digestorColor = std::clamp(rule.digestorColor, 0, MAX_COLORS - 1);
+                    rule.inputColor1 = std::clamp(rule.inputColor1, 0, MAX_COLORS - 1);
+                    rule.inputColor2.value = std::clamp(rule.inputColor2.value, 0, MAX_COLORS - 1);
+                    if (rule.inputColor2.value == rule.inputColor1) {
+                        rule.inputColor2.value = (rule.inputColor1 + 1) % MAX_COLORS;
+                    }
+                    rule.inputShare1 = std::clamp(rule.inputShare1, 0.0f, 1.0f);
+                    rule.efficiency = std::clamp(rule.efficiency, 0.0f, 1.0f);
+                    rule.byproductColor = std::clamp(rule.byproductColor, 0, MAX_COLORS - 1);
+                }
+            }
         }
     }
 }

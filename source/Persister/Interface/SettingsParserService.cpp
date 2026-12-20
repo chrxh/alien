@@ -132,6 +132,14 @@ namespace
                     std::get<ColorTransitionRulesSpec>(parameterSpec._reference),
                     parserTask,
                     nodeBase + "." + parameterSpec._name);
+            } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+                encodeDecodeParameter(
+                    tree,
+                    parameters,
+                    defaultParameters,
+                    std::get<DigestionRulesSpec>(parameterSpec._reference),
+                    parserTask,
+                    nodeBase + "." + parameterSpec._name);
             }
         }
     }

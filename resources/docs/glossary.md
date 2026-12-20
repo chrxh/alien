@@ -12,6 +12,8 @@
 
 **Branch.** One of several copies of a gene that a constructor builds around itself.
 
+**Byproduct.** Energy that a digestion rule with an efficiency below 1 leaves over. The digestor releases it as a free cell. See [Byproducts](cell-types.md#byproducts).
+
 **Cell.** An object that is alive. It has energy, a cell type and a neural network, and it belongs to a creature with a genome. See [How life works](how-life-works.md).
 
 **Cell type.** The special ability of a cell, for example sensor, muscle or attacker. See [Cell types](cell-types.md).
@@ -33,6 +35,8 @@
 **Customization color.** One of ten colors that an object can have. Many simulation parameters can be set per color.
 
 **Cycle.** The repeating period in which cells act. Every 6 time steps, each cell runs its neural network and its cell type.
+
+**Digestion rule.** A simulation parameter entry that sets which colors of raw energy the digestors of one color convert, with which efficiency and into which byproduct. See [Digestion rules](cell-types.md#digestion-rules).
 
 **Edit mode.** The mode in which the mouse selects, creates and changes objects. It is switched on and off with **Alt+E**.
 
@@ -96,7 +100,7 @@
 
 **Radiation source.** A place where energy particles appear. See [Energy](energy.md#radiation-sources).
 
-**Raw energy.** Unprocessed energy that a cell collects from absorbed particles or attacks. Digestors convert it into usable energy.
+**Raw energy.** Unprocessed energy that a cell collects from absorbed particles or attacks. A cell stores it separately for each customization color of its sources. Digestors convert it into usable energy.
 
 **Reference value.** The value to which a changed simulation parameter can be reverted with the revert button next to its control. Usually it is the value that the parameter had when the simulation was loaded or created. Some actions set new reference values, for example **Open parameters**, **Paste parameters** and resizing the world. **Save on exit** saves the changed parameters, so they become the reference values at the next start. See [Simulation parameters](simulation-parameters.md#the-parameter-window).
 

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <ranges>
+#include <span>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/range/adaptors.hpp>
@@ -1039,6 +1040,9 @@ bool AlienGui::Switcher(SwitcherParameters& parameters, int* value, bool* enable
 
 bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bool* enabled)
 {
+    if (parameters._readOnly) {
+        ImGui::BeginDisabled();
+    }
     if (enabled) {
         ImGui::Checkbox(("##checkbox" + parameters._name).c_str(), enabled);
         ImGui::BeginDisabled(!(*enabled));
@@ -1076,7 +1080,7 @@ bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bo
     ImGuiStyle& style = ImGui::GetStyle();
     float h, s, v;
     AlienGui::ConvertRGBtoHSV(parameters._customizationColors[value].toRgbColor(), h, s, v);
-    if (enabled && !(*enabled)) {
+    if (parameters._readOnly || (enabled && !(*enabled))) {
         s = 0;
         v = 0.2f;
     }
@@ -1086,6 +1090,9 @@ bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bo
         ImColor::HSV(h, s, v));
 
     if (enabled) {
+        ImGui::EndDisabled();
+    }
+    if (parameters._readOnly) {
         ImGui::EndDisabled();
     }
     AlienGui::Text(AlienGui::TextParameters().text(parameters._name));
@@ -1154,6 +1161,137 @@ void AlienGui::InputColorTransition(InputColorTransitionParameters const& parame
         AlienGui::HelpMarker(*parameters._tooltip);
     }
     ImGui::PopID();
+    ImGui::PopID();
+}
+
+namespace
+{
+    void inputDigestionRuleInputColor(AlienGui::ComboColorParameters const& parameters, int& color, int& otherInputColor, bool* enabled = nullptr)
+    {
+        auto origColor = color;
+        AlienGui::ComboColor(parameters, color, enabled);
+        if (color == otherInputColor) {
+            otherInputColor = origColor;
+        }
+    }
+
+    void sliderDigestionRuleShares(DigestionRule& rule)
+    {
+        auto percentage = toInt(std::round(rule.getInputShare1() * 100.0f));
+        auto text = std::to_string(percentage) + " : " + std::to_string(100 - percentage);
+        ImGui::BeginDisabled(!rule.inputColor2.enabled);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        if (ImGui::SliderInt("##shares", &percentage, 0, 100, text.c_str())) {
+            rule.inputShare1 = toFloat(percentage) / 100.0f;
+        }
+        ImGui::EndDisabled();
+    }
+
+    bool processDigestionRuleRow(ColorVector<FloatColorRGB> const& customizationColors, DigestionRule& rule)
+    {
+        auto comboParameters = AlienGui::ComboColorParameters().textWidth(0).customizationColors(customizationColors);
+
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::PushID("digestor");
+        AlienGui::ComboColor(comboParameters, rule.digestorColor);
+        ImGui::PopID();
+
+        ImGui::TableNextColumn();
+        ImGui::PushID("input1");
+        inputDigestionRuleInputColor(comboParameters, rule.inputColor1, rule.inputColor2.value);
+        ImGui::PopID();
+
+        ImGui::TableNextColumn();
+        ImGui::PushID("input2");
+        inputDigestionRuleInputColor(comboParameters, rule.inputColor2.value, rule.inputColor1, &rule.inputColor2.enabled);
+        ImGui::PopID();
+
+        ImGui::TableNextColumn();
+        sliderDigestionRuleShares(rule);
+
+        ImGui::TableNextColumn();
+        AlienGui::SliderFloat(AlienGui::SliderFloatParameters().id("efficiency").min(0.0f).max(1.0f).format("%.2f").textWidth(0), &rule.efficiency);
+
+        ImGui::TableNextColumn();
+        ImGui::PushID("byproduct");
+        AlienGui::ComboColor(comboParameters.readOnly(rule.efficiency >= 1.0f), rule.byproductColor);
+        ImGui::PopID();
+
+        ImGui::TableNextColumn();
+        return AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText(ICON_FA_TRASH).tooltip("Remove the rule"));
+    }
+
+    void removeDigestionRule(DigestionRules& digestionRules, int index)
+    {
+        std::shift_left(digestionRules.rules + index, digestionRules.rules + digestionRules.numRules, 1);
+        --digestionRules.numRules;
+        digestionRules.rules[digestionRules.numRules] = DigestionRule();
+    }
+
+    void processDigestionRulesTable(ColorVector<FloatColorRGB> const& customizationColors, DigestionRules& digestionRules)
+    {
+        auto constexpr ColorColumnWidth = 58.0f;
+        auto constexpr OptionalColorColumnWidth = 82.0f;
+
+        std::optional<int> removedIndex;
+        if (ImGui::BeginTable("##digestionRules", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame)) {
+            ImGui::TableSetupColumn("Digestor", ImGuiTableColumnFlags_WidthFixed, scale(ColorColumnWidth));
+            ImGui::TableSetupColumn("Input 1", ImGuiTableColumnFlags_WidthFixed, scale(ColorColumnWidth));
+            ImGui::TableSetupColumn("Input 2", ImGuiTableColumnFlags_WidthFixed, scale(OptionalColorColumnWidth));
+            ImGui::TableSetupColumn("Shares");
+            ImGui::TableSetupColumn("Efficiency");
+            ImGui::TableSetupColumn("Byproduct", ImGuiTableColumnFlags_WidthFixed, scale(ColorColumnWidth));
+            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableHeadersRow();
+            auto index = 0;
+            for (auto& rule : std::span(digestionRules.rules, digestionRules.numRules)) {
+                ImGui::PushID(index);
+                if (processDigestionRuleRow(customizationColors, rule)) {
+                    removedIndex = index;
+                }
+                ImGui::PopID();
+                ++index;
+            }
+            ImGui::EndTable();
+        }
+        if (removedIndex.has_value()) {
+            removeDigestionRule(digestionRules, removedIndex.value());
+        }
+    }
+}
+
+void AlienGui::InputDigestionRules(InputDigestionRulesParameters const& parameters, DigestionRules& value)
+{
+    ImGui::PushID(parameters._name.c_str());
+
+    ImGui::BeginDisabled(value.numRules >= MAX_DIGESTION_RULES);
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
+    if (ImGui::Button("Add rule", ImVec2(ImGui::GetContentRegionAvail().x - scale(parameters._textWidth), 0))) {
+        ++value.numRules;
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndDisabled();
+
+    if (parameters._defaultValue) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(value == *parameters._defaultValue);
+        if (RevertButton(parameters._name)) {
+            value = *parameters._defaultValue;
+        }
+        ImGui::EndDisabled();
+    }
+
+    ImGui::SameLine();
+    AlienGui::Text(TextParameters().text(parameters._name).highlightedSubString(parameters._highlightedSubString));
+    if (parameters._tooltip) {
+        AlienGui::HelpMarker(*parameters._tooltip);
+    }
+
+    if (value.numRules > 0) {
+        processDigestionRulesTable(parameters._customizationColors, value);
+    }
+
     ImGui::PopID();
 }
 

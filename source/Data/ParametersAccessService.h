@@ -20,10 +20,11 @@ enum class ParameterType
     Text,
     Alternative,
     Color,
-    ColorTransitionRule
+    ColorTransitionRule,
+    DigestionRules
 };
 
-using ParameterScalar = std::variant<bool, int, float, RealVector2D, std::string, FloatColorRGB, ColorTransitionRule>;
+using ParameterScalar = std::variant<bool, int, float, RealVector2D, std::string, FloatColorRGB, ColorTransitionRule, DigestionRules>;
 
 struct ParameterValue
 {

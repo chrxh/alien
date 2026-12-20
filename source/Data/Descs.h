@@ -339,6 +339,8 @@ struct DigestorDesc
     auto operator<=>(DigestorDesc const&) const = default;
 
     MEMBER(DigestorDesc, float, rawEnergyConductivity, Const::DigestorRawEnergyConductivity_Default);  // Between 0 and 1
+    MEMBER(DigestorDesc, float, byproductEnergy, 0.0f);
+    MEMBER(DigestorDesc, int, byproductColor, 0);
 
     float getRawEnergyConversionRate() const { return 1 - _rawEnergyConductivity; }
     DigestorDesc& setRawEnergyConversionRate(float value)

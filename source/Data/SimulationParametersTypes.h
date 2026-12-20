@@ -136,6 +136,29 @@ struct ColorTransitionRule
     bool operator==(ColorTransitionRule const&) const = default;
 };
 
+struct DigestionRule
+{
+    int digestorColor = 0;
+    int inputColor1 = 0;
+    EnableableValue<int> inputColor2 = {.value = 1, .enabled = false};
+    float inputShare1 = 0.5f;
+    float efficiency = 1.0f;
+    int byproductColor = 0;
+
+    HOST_DEVICE float getInputShare1() const { return inputColor2.enabled ? inputShare1 : 1.0f; }
+    HOST_DEVICE float getInputShare2() const { return 1.0f - getInputShare1(); }
+
+    bool operator==(DigestionRule const&) const = default;
+};
+
+struct DigestionRules
+{
+    int numRules = 0;
+    DigestionRule rules[MAX_DIGESTION_RULES];
+
+    bool operator==(DigestionRules const&) const = default;
+};
+
 enum class LocationType
 {
     Base,

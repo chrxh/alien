@@ -159,7 +159,7 @@ An attacker steals energy from free cells or from cells of other creatures. It i
 
 An attack hits all suitable targets within the **Attack radius**. A target is skipped if the straight line between the attacker and the target crosses a connection of the attacker's own creature or of an object that belongs to no creature, such as a rock wall. Connections of other creatures do not protect a target.
 
-The stolen energy is added to the **raw energy** of the attacker. Raw energy is not usable directly. It flows into directly connected **digestor** cells, which convert it. An attacker without a directly connected digestor therefore gains no usable energy. An attacker only attacks again when its raw energy has dropped below 2.
+The stolen energy is added to the **raw energy** of the attacker and keeps the customization color of the target. Raw energy is not usable directly. It flows into directly connected **digestor** cells, which convert it. An attacker without a directly connected digestor therefore gains no usable energy. An attacker only attacks again when its raw energy has dropped below 2.
 
 The amount of energy depends on several factors:
 
@@ -325,9 +325,32 @@ A digestor converts raw energy into usable energy. It is the stomach of a creatu
 
 ### How digestion works
 
-Cells gain raw energy by absorbing energy particles and through attacks. Raw energy flows from any cell into directly connected digestors, and digestors pass it on to other connected digestors. In every cycle, each digestor converts part of its raw energy into usable energy, which then spreads through the creature by energy sharing between connected cells.
+Cells gain raw energy by absorbing energy particles and through attacks. Every cell stores its raw energy separately for each customization color. The color tells where the energy comes from: it is the color of the absorbed particle or of the attacked cell or free cell. Raw energy flows from any cell into directly connected digestors, and digestors pass it on to other connected digestors. Every color flows on its own. In every cycle, each digestor converts part of its raw energy into usable energy, which then spreads through the creature by energy sharing between connected cells.
 
 The two properties of a digestor are one setting shown on two sliders. **Energy conversion** is always 1 minus **Energy conductivity**, so moving one slider also moves the other. A high conductivity means that the digestor passes on more raw energy to other digestors and converts less of it itself. A high conversion means the opposite.
+
+### Digestion rules
+
+By default, a digestor converts raw energy of all colors alike, and no energy is left over. The **Digestion rules** parameter changes this for the digestors of single customization colors. It holds up to 10 rules:
+
+| Setting | Meaning |
+| --- | --- |
+| Digestor | Color of the digestors that can apply the rule. |
+| Input 1 | Color of the raw energy that the rule converts. |
+| Input 2 | Optional second color, different from the first one. The rule then needs raw energy of both colors. |
+| Shares | Percentages of the two inputs in the converted raw energy. They add up to 100 %. |
+| Efficiency | Fraction of the converted raw energy that becomes usable energy, between 0 and 1. The rest becomes byproduct energy. |
+| Byproduct | Color of the free cells in which the byproduct energy is released. |
+
+A digestor whose color has at least one rule only digests by these rules. In every cycle it picks one rule at random among those whose inputs it holds. Raw energy of other colors is not converted. It stays in the creature and fills up its cells, and an attacker stops attacking as soon as its raw energy reaches 2. Digestors whose color has no rule keep the default behavior.
+
+**Example:** A rule with the digestor color #0, input 1 of color #0 with 60 %, input 2 of color #1 with 40 %, an efficiency of 0.9 and the byproduct color #2 lets digestors of color #0 convert 0.6 raw energy of color #0 together with 0.4 raw energy of color #1 into 0.9 usable energy. The remaining 0.1 becomes byproduct energy of color #2.
+
+### Byproducts
+
+A digestor collects the byproduct energy of its rules. Once it holds at least the **Minimum byproduct energy**, it releases all of it as one free cell of the byproduct color. This happens with the **Byproduct release probability** per time step. The free cell leaves the digestor through the largest gap between its connections. If a connection of another cell blocks this way, as inside a dense body, the digestor keeps the energy until the way is free. A digestor that dies releases its byproduct energy together with its other energy.
+
+Free cells with less than the **Minimum energy** of the *Cell life cycle* group disintegrate after a while, see [Energy particles](energy.md#energy-particles). Byproducts that are meant to last as food need a **Minimum byproduct energy** of at least this value.
 
 ### Properties
 
@@ -335,10 +358,12 @@ The two properties of a digestor are one setting shown on two sliders. **Energy 
 | --- | --- |
 | Energy conductivity | How much raw energy the cell takes in and passes on. Scaled by the **Max raw energy conductivity** parameter. |
 | Energy conversion | How much raw energy the cell converts per time step. Scaled by the **Max raw energy conversion** parameter. Always 1 minus **Energy conductivity**. |
+| Byproduct energy | Byproduct energy that the cell has collected and not released yet. |
+| Byproduct color | Color of the free cell that the cell releases next. |
 
-**Parameters:** the *Cell type: Digestor* group with **Max raw energy conductivity** and **Max raw energy conversion**.
+**Parameters:** the *Cell type: Digestor* group with **Max raw energy conductivity**, **Max raw energy conversion**, **Digestion rules**, **Minimum byproduct energy** (30 by default) and **Byproduct release probability** (0.01 by default).
 
-**Example:** Every attacker needs a digestor as a direct neighbor. Plant-like creatures that live on energy particles grow best when most of their cells are digestors.
+**Example:** Every attacker needs a digestor as a direct neighbor. Plant-like creatures that live on energy particles grow best when most of their cells are digestors. Digestion rules turn colors into diets: if the digestors of color #1 only convert raw energy of color #0 and leave byproducts of color #2, creatures of color #1 have to feed on color #0, and their byproducts can be the only food of another color.
 
 ## Memory
 

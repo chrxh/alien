@@ -328,6 +328,8 @@ struct Detonator
 struct Digestor
 {
     float rawEnergyConductivity;  // Between 0 and 1
+    float byproductEnergy;
+    int byproductColor;
 };
 
 struct SignalDelay
@@ -619,6 +621,9 @@ struct Cell
         }
         if (cellType == CellType_Depot) {
             result += cellTypeData.depot.storedUsableEnergy;
+        }
+        if (cellType == CellType_Digestor) {
+            result += cellTypeData.digestor.byproductEnergy;
         }
         return result;
     }

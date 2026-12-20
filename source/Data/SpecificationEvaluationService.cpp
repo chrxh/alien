@@ -270,6 +270,17 @@ SpecificationEvaluationService::getRef(ColorTransitionRulesMemberVariant const& 
     return {};
 }
 
+ValueRef<DigestionRules> SpecificationEvaluationService::getRef(DigestionRulesMemberVariant const& member, SimulationParameters& parameters, int orderNumber)
+    const
+{
+    auto locationType = LocationAccessService::get().getLocationType(orderNumber, parameters);
+
+    if (locationType == LocationType::Base && std::holds_alternative<DigestionRulesMember>(member)) {
+        return ValueRef{.value = &(parameters.**std::get<DigestionRulesMember>(member)).value};
+    }
+    return {};
+}
+
 bool* SpecificationEvaluationService::getExpertToggleRef(ExpertToggleMember const& member, SimulationParameters& parameters) const
 {
     return &(parameters.**member).value;
@@ -326,6 +337,11 @@ bool SpecificationEvaluationService::isVisible(ParameterSpec const& parameterSpe
         } else if (std::holds_alternative<ColorTransitionRulesSpec>(parameterSpec._reference)) {
             auto const& colorTransitionRulesSpec = std::get<ColorTransitionRulesSpec>(parameterSpec._reference);
             if (std::holds_alternative<ColorTransitionRulesBaseLayerMember>(colorTransitionRulesSpec._member)) {
+                return true;
+            }
+        } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+            auto const& digestionRulesSpec = std::get<DigestionRulesSpec>(parameterSpec._reference);
+            if (std::holds_alternative<DigestionRulesMember>(digestionRulesSpec._member)) {
                 return true;
             }
         }
