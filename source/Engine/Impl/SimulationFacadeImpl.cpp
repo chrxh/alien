@@ -200,8 +200,13 @@ int _SimulationFacadeImpl::injectGenomeToSelectedCreatures(GenomeDesc const& gen
 
 void _SimulationFacadeImpl::calcTimesteps(uint64_t timesteps)
 {
+    auto startTimepoint = std::chrono::steady_clock::now();
     _worker.calcTimesteps(timesteps);
     _selectionNeedsUpdate = true;
+
+    if (!_simRunTimePoint) {
+        _realTime += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
+    }
 }
 
 void _SimulationFacadeImpl::runSimulation()
@@ -259,9 +264,9 @@ void _SimulationFacadeImpl::setCurrentTimestep(uint64_t value)
 std::chrono::milliseconds _SimulationFacadeImpl::getRealTime() const
 {
     if (_simRunTimePoint) {
-        return _realTime + std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - *_simRunTimePoint);
+        return std::chrono::duration_cast<std::chrono::milliseconds>(_realTime + (std::chrono::system_clock::now() - *_simRunTimePoint));
     } else {
-        return _realTime;
+        return std::chrono::duration_cast<std::chrono::milliseconds>(_realTime);
     }
 }
 
