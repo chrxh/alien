@@ -24,6 +24,23 @@ public:
     }
 
     ~EnergyFlowTests() = default;
+
+protected:
+    void setDigestionRules(std::vector<DigestionRule> const& rules)
+    {
+        auto& digestionRules = _parameters.digestionRules.value;
+        digestionRules = DigestionRules();
+        for (auto const& rule : rules) {
+            digestionRules.rules[digestionRules.numRules] = rule;
+            ++digestionRules.numRules;
+        }
+        _simulationFacade->setSimulationParameters(_parameters);
+    }
+
+    float getMaxRawEnergyFlowPerTimestep(float rawEnergyConductivity) const
+    {
+        return rawEnergyConductivity * _parameters.maxRawEnergyConductivity.value[0] * 3.0f;
+    }
 };
 
 TEST_F(EnergyFlowTests, usableEnergyFlowsLeadsEqualDistribution)
@@ -586,5 +603,108 @@ TEST_F(EnergyFlowTests, rawEnergyFlow_exceedRawEnergyThreshold)
 
     EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction * 2, actualData.getObjectRef(1).getCellRef().getRawEnergy()));
     EXPECT_TRUE(approxCompare(SimulationParameters::maxRawEnergyThresholdForConduction + NEAR_ZERO, actualData.getObjectRef(2).getCellRef().getRawEnergy()));
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_digestionRules_limitPerColorByMaxInputShare)
+{
+    setDigestionRules({
+        DigestionRule{.digestorColor = 0, .inputColor1 = 1, .inputColor2 = {.value = 2, .enabled = true}, .inputShare1 = 0.6f},
+        DigestionRule{.digestorColor = 0, .inputColor1 = 1, .inputColor2 = {.value = 3, .enabled = true}, .inputShare1 = 0.35f},
+    });
+    auto conductivity = 0.5f;
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().rawEnergy(200.0f, 1).rawEnergy(200.0f, 2).rawEnergy(200.0f, 3)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc().rawEnergyConductivity(conductivity))),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& rawEnergies = actualData.getObjectRef(2).getCellRef()._rawEnergies;
+    auto maxFlow = getMaxRawEnergyFlowPerTimestep(conductivity);
+    auto threshold = SimulationParameters::maxRawEnergyThresholdForConduction;
+    EXPECT_TRUE(rawEnergies.at(1) >= threshold * 0.6f - NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(1) < threshold * 0.6f + maxFlow + NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(2) >= threshold * 0.4f - NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(2) < threshold * 0.4f + maxFlow + NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(3) >= threshold * 0.65f - NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(3) < threshold * 0.65f + maxFlow + NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_digestionRules_fullColorDoesNotBlockOtherColor)
+{
+    setDigestionRules({DigestionRule{.digestorColor = 0, .inputColor1 = 1, .inputColor2 = {.value = 2, .enabled = true}, .inputShare1 = 0.6f}});
+    auto conductivity = 0.5f;
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().rawEnergy(50.0f, 1).rawEnergy(200.0f, 2)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc().rawEnergyConductivity(conductivity)).rawEnergy(150.0f, 1)),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& sourceRawEnergies = actualData.getObjectRef(1).getCellRef()._rawEnergies;
+    auto const& rawEnergies = actualData.getObjectRef(2).getCellRef()._rawEnergies;
+    auto threshold = SimulationParameters::maxRawEnergyThresholdForConduction;
+    EXPECT_TRUE(approxCompare(50.0f, sourceRawEnergies.at(1)));
+    EXPECT_TRUE(approxCompare(150.0f, rawEnergies.at(1)));
+    EXPECT_TRUE(rawEnergies.at(2) >= threshold * 0.4f - NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(2) < threshold * 0.4f + getMaxRawEnergyFlowPerTimestep(conductivity) + NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_digestionRules_colorWithoutRuleIsNotTakenIn)
+{
+    setDigestionRules({DigestionRule{.digestorColor = 0, .inputColor1 = 1}});
+    auto conductivity = 0.5f;
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().rawEnergy(200.0f, 1).rawEnergy(30.0f, 2)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc().rawEnergyConductivity(conductivity))),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& sourceRawEnergies = actualData.getObjectRef(1).getCellRef()._rawEnergies;
+    auto const& rawEnergies = actualData.getObjectRef(2).getCellRef()._rawEnergies;
+    auto threshold = SimulationParameters::maxRawEnergyThresholdForConduction;
+    EXPECT_TRUE(approxCompare(30.0f, sourceRawEnergies.at(2)));
+    EXPECT_TRUE(approxCompare(0.0f, rawEnergies.at(2)));
+    EXPECT_TRUE(rawEnergies.at(1) >= threshold - NEAR_ZERO);
+    EXPECT_TRUE(rawEnergies.at(1) < threshold + getMaxRawEnergyFlowPerTimestep(conductivity) + NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
+}
+
+TEST_F(EnergyFlowTests, rawEnergyFlow_digestionRules_otherDigestorColorKeepsTotalLimit)
+{
+    setDigestionRules({DigestionRule{.digestorColor = 5, .inputColor1 = 1}});
+    auto conductivity = 0.5f;
+    auto data = ContentDesc().addCreature({
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(CellDesc().rawEnergy(200.0f, 1).rawEnergy(200.0f, 2)),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(CellDesc().cellType(DigestorDesc().rawEnergyConductivity(conductivity))),
+    });
+    data.addConnection(1, 2);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(100);
+
+    auto actualData = _simulationFacade->getSimulationData();
+
+    auto const& digestor = actualData.getObjectRef(2).getCellRef();
+    auto threshold = SimulationParameters::maxRawEnergyThresholdForConduction;
+    EXPECT_TRUE(digestor.getRawEnergy() >= threshold - NEAR_ZERO);
+    EXPECT_TRUE(digestor.getRawEnergy() < threshold + getMaxRawEnergyFlowPerTimestep(conductivity) + NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(digestor._rawEnergies.at(1), digestor._rawEnergies.at(2)));
     EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }

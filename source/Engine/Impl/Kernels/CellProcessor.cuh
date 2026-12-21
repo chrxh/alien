@@ -28,6 +28,7 @@ private:
     __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data, Object* object);
 
     __inline__ __device__ static void performRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject);
+    __inline__ __device__ static void calcAcceptedRawEnergyColors(Object* digestor, bool* acceptedColors);
     __inline__ __device__ static float getMaxRawEnergyFlow(Object* digestor);
     __inline__ __device__ static float getRetainedRawEnergyFraction(Digestor const& digestor, Digestor const& connectedDigestor);
 
@@ -369,9 +370,11 @@ __inline__ __device__ void CellProcessor::performRawEnergyFlowIntoDigestor(Objec
 {
     auto& cell = object->typeData.cell;
     auto& connectedCell = connectedObject->typeData.cell;
-    if (cell.getRawEnergy() <= 0 || connectedCell.getRawEnergy() >= SimulationParameters::maxRawEnergyThresholdForConduction) {
+    if (cell.getRawEnergy() <= 0) {
         return;
     }
+    bool acceptedColors[MAX_COLORS];
+    calcAcceptedRawEnergyColors(connectedObject, acceptedColors);
 
     auto maxFlow = getMaxRawEnergyFlow(connectedObject);
     auto retainedFraction = 0.0f;
@@ -383,6 +386,10 @@ __inline__ __device__ void CellProcessor::performRawEnergyFlowIntoDigestor(Objec
     float flows[MAX_COLORS];
     auto totalFlow = 0.0f;
     for (int color = 0; color < MAX_COLORS; ++color) {
+        flows[color] = 0.0f;
+        if (!acceptedColors[color]) {
+            continue;
+        }
         auto retainedEnergy = (cell.rawEnergies[color] + connectedCell.rawEnergies[color]) * retainedFraction;
         flows[color] = max(cell.rawEnergies[color] - retainedEnergy, 0.0f);
         totalFlow += flows[color];
@@ -398,6 +405,42 @@ __inline__ __device__ void CellProcessor::performRawEnergyFlowIntoDigestor(Objec
             atomicAdd(&cell.rawEnergies[color], -flow);
             atomicAdd(&connectedCell.rawEnergies[color], flow);
         }
+    }
+}
+
+__inline__ __device__ void CellProcessor::calcAcceptedRawEnergyColors(Object* digestor, bool* acceptedColors)
+{
+    auto const& cell = digestor->typeData.cell;
+    auto const& digestionRules = cudaSimulationParameters.digestionRules.value;
+
+    float maxInputShares[MAX_COLORS];
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        maxInputShares[color] = 0.0f;
+    }
+    auto existsRuleForDigestor = false;
+    for (int i = 0; i < digestionRules.numRules; ++i) {
+        auto const& rule = digestionRules.rules[i];
+        if (rule.digestorColor != digestor->color) {
+            continue;
+        }
+        existsRuleForDigestor = true;
+        auto inputColor1 = calcMod(rule.inputColor1, MAX_COLORS);
+        maxInputShares[inputColor1] = max(maxInputShares[inputColor1], rule.getInputShare1());
+        if (rule.getInputShare2() > 0) {
+            auto inputColor2 = calcMod(rule.inputColor2.value, MAX_COLORS);
+            maxInputShares[inputColor2] = max(maxInputShares[inputColor2], rule.getInputShare2());
+        }
+    }
+
+    if (!existsRuleForDigestor) {
+        auto accepted = cell.getRawEnergy() < SimulationParameters::maxRawEnergyThresholdForConduction;
+        for (int color = 0; color < MAX_COLORS; ++color) {
+            acceptedColors[color] = accepted;
+        }
+        return;
+    }
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        acceptedColors[color] = cell.rawEnergies[color] < maxInputShares[color] * SimulationParameters::maxRawEnergyThresholdForConduction;
     }
 }
 

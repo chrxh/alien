@@ -59,12 +59,13 @@ TEST_F(EnergyParticleTests, particleToFreeCell_transformationAllowed)
 
 TEST_F(EnergyParticleTests, particleToCell_transformationDisabled)
 {
-    // Disable particle transformation
-    _parameters.particleTransformationAllowed.value = false;
-    _simulationFacade->setSimulationParameters(_parameters);
-
     // Get the normal cell energy for color 0
     auto normalCellEnergy = _parameters.normalCellEnergy.value[0];
+
+    // Disable particle transformation
+    _parameters.particleTransformationAllowed.value = false;
+    _parameters.particleSplitEnergy.value[0] = normalCellEnergy * 2;
+    _simulationFacade->setSimulationParameters(_parameters);
 
     // Create a particle with energy above normalCellEnergy
     ContentDesc data;

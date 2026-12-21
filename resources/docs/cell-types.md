@@ -325,7 +325,7 @@ A digestor converts raw energy into usable energy. It is the stomach of a creatu
 
 ### How digestion works
 
-Cells gain raw energy by absorbing energy particles and through attacks. Every cell stores its raw energy separately for each customization color. The color tells where the energy comes from: it is the color of the absorbed particle or of the attacked cell or free cell. Raw energy flows from any cell into directly connected digestors, and digestors pass it on to other connected digestors. Every color flows on its own. In every cycle, each digestor converts part of its raw energy into usable energy, which then spreads through the creature by energy sharing between connected cells.
+Cells gain raw energy by absorbing energy particles and through attacks. Every cell stores its raw energy separately for each customization color. The color tells where the energy comes from: it is the color of the absorbed particle or of the attacked cell or free cell. Raw energy flows from any cell into directly connected digestors, and digestors pass it on to other connected digestors. Every color flows on its own. In every cycle, each digestor converts part of its raw energy into usable energy, which then spreads through the creature by energy sharing between connected cells. A digestor that holds 100 units of raw energy or more takes in no further raw energy until it has converted or passed on some of it.
 
 The two properties of a digestor are one setting shown on two sliders. **Energy conversion** is always 1 minus **Energy conductivity**, so moving one slider also moves the other. A high conductivity means that the digestor passes on more raw energy to other digestors and converts less of it itself. A high conversion means the opposite.
 
@@ -342,7 +342,9 @@ By default, a digestor converts raw energy of all colors alike, and no energy is
 | Efficiency | Fraction of the converted raw energy that becomes usable energy, between 0 and 1. The rest becomes byproduct energy. |
 | Byproduct | Color of the free cells in which the byproduct energy is released. |
 
-A digestor whose color has at least one rule only digests by these rules. In every cycle it picks one rule at random among those whose inputs it holds. Raw energy of other colors is not converted. It stays in the creature and fills up its cells, and an attacker stops attacking as soon as its raw energy reaches 2. Digestors whose color has no rule keep the default behavior.
+A digestor whose color has at least one rule only digests by these rules. In every cycle it picks one rule at random among those whose inputs it holds. Digestors whose color has no rule keep the default behavior.
+
+With rules, a digestor limits its raw energy for each color separately instead of in total. For every color, the largest share that one of its rules needs counts, and the digestor takes in raw energy of this color until it holds 100 units multiplied by this share. With one rule that needs 60 % of color #0 and another rule that needs 35 % of it, the digestor takes in color #0 up to 60 units. One color can therefore never fill a digestor so far that a second input of a rule no longer fits in. Raw energy of colors that none of its rules uses is not taken in at all. It stays in the cell that collected it, and an attacker stops attacking as soon as its raw energy reaches 2.
 
 **Example:** A rule with the digestor color #0, input 1 of color #0 with 60 %, input 2 of color #1 with 40 %, an efficiency of 0.9 and the byproduct color #2 lets digestors of color #0 convert 0.6 raw energy of color #0 together with 0.4 raw energy of color #1 into 0.9 usable energy. The remaining 0.1 becomes byproduct energy of color #2.
 
