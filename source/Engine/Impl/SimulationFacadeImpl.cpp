@@ -37,7 +37,6 @@ void _SimulationFacadeImpl::newSimulation(uint64_t timestep, IntVector2D const& 
 
     _selectionNeedsUpdate = true;
     _realTime = std::chrono::milliseconds(0);
-    _realTimeRemainder = std::chrono::microseconds(0);
     _simRunTimePoint.reset();
 
     ++_sessionId;
@@ -206,10 +205,7 @@ void _SimulationFacadeImpl::calcTimesteps(uint64_t timesteps)
     _selectionNeedsUpdate = true;
 
     if (!_simRunTimePoint) {
-        _realTimeRemainder += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(_realTimeRemainder);
-        _realTime += elapsed;
-        _realTimeRemainder -= elapsed;
+        _realTime += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
     }
 }
 
@@ -268,16 +264,15 @@ void _SimulationFacadeImpl::setCurrentTimestep(uint64_t value)
 std::chrono::milliseconds _SimulationFacadeImpl::getRealTime() const
 {
     if (_simRunTimePoint) {
-        return _realTime + std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - *_simRunTimePoint);
+        return std::chrono::duration_cast<std::chrono::milliseconds>(_realTime + (std::chrono::system_clock::now() - *_simRunTimePoint));
     } else {
-        return _realTime;
+        return std::chrono::duration_cast<std::chrono::milliseconds>(_realTime);
     }
 }
 
 void _SimulationFacadeImpl::setRealTime(std::chrono::milliseconds const& value)
 {
     _realTime = value;
-    _realTimeRemainder = std::chrono::microseconds(0);
     if (_simRunTimePoint) {
         _simRunTimePoint = std::chrono::system_clock::now();
     }

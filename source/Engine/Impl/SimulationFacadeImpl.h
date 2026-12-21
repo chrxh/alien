@@ -137,8 +137,7 @@ private:
 
     SettingsForSimulation _origSettings;
 
-    std::chrono::milliseconds _realTime;
-    std::chrono::microseconds _realTimeRemainder;
+    std::chrono::microseconds _realTime;
     std::optional<std::chrono::time_point<std::chrono::system_clock>> _simRunTimePoint;
 
     EngineWorker _worker;
