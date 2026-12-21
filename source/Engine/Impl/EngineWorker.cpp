@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
@@ -407,10 +408,12 @@ void EngineWorker::runThreadLoop()
         while (!_isShutdown.load()) {
 
             if (!_syncSimulationWithRendering && _accessState == 0) {
+                auto numTimesteps = 0;
                 if (_isSimulationRunning.load()) {
-                    _simulationCudaFacade->calcTimesteps(1, false);
+                    auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
+                    numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps);
                 }
-                measureTPS();
+                measureTPS(numTimesteps);
                 slowdownTPS();
             }
 

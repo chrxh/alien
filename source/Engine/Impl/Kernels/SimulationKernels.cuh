@@ -1,8 +1,9 @@
 #pragma once
 
 #include "SimulationData.cuh"
+#include "TimestepResult.cuh"
 
-__global__ void cudaNextTimestep_prepare(SimulationData data);
+__global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview);
 __global__ void cudaNextTimestep_physics_init(SimulationData data);
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data);
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data);
@@ -50,7 +51,7 @@ __global__ void cudaNextTimestep_structuralOperations_substep2(SimulationData da
 __global__ void cudaNextTimestep_structuralOperations_substep3(SimulationData data);
 __global__ void cudaNextTimestep_structuralOperations_substep4(SimulationData data);
 __global__ void cudaNextTimestep_structuralOperations_substep5(SimulationData data);
-__global__ void cudaNextTimestep_incTimestep(SimulationData data);
+__global__ void cudaNextTimestep_finish(SimulationData data, TimestepResult* result);
 
 __global__ void cudaInitClusterData(SimulationData data);
 __global__ void cudaFindClusterIteration(SimulationData data);

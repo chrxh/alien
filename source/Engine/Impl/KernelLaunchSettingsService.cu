@@ -14,6 +14,8 @@
 
 namespace
 {
+    auto constexpr MinBlocks = 1024;
+
     // Accounts for the register and shared memory budget of the actual kernel, including on future architectures
     int getBlocksPerMultiProcessor(int threadsPerBlock)
     {
@@ -43,10 +45,20 @@ KernelLaunchSettings KernelLaunchSettingsService::deriveFromDevice(int deviceNum
     return result;
 }
 
+// Each block costs a few microseconds per kernel even without entities, which dominates the timestep of small simulations
+int KernelLaunchSettingsService::calcNumBlocksForEntities(KernelLaunchSettings const& launchSettings, uint64_t numEntities) const
+{
+    auto constexpr EntitiesPerBlock = 16;
+    auto result = MinBlocks;
+    while (result < launchSettings.numBlocks && toUInt64(result) * EntitiesPerBlock < numEntities) {
+        result *= 2;
+    }
+    return std::min(result, launchSettings.numBlocks);
+}
+
 int KernelLaunchSettingsService::calcNumBlocks(int multiProcessorCount) const
 {
     auto constexpr BlocksPerMultiProcessor = 128;
-    auto constexpr MinBlocks = 1024;
     return std::max(MinBlocks, multiProcessorCount * BlocksPerMultiProcessor);
 }
 

@@ -1,5 +1,6 @@
 #include "SimulationCudaFacade.cuh"
 
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <iostream>
@@ -11,6 +12,7 @@
 #include <cuda_runtime.h>
 
 #include <Base/AlienExceptions.h>
+#include <Base/GlobalSettings.h>
 #include <Base/KernelProfiler.h>
 #include <Base/LoggingService.h>
 #include <Base/Macros.h>
@@ -61,6 +63,8 @@
 namespace
 {
     auto constexpr EvolutionStatisticsUpdateInterval = 10;
+    auto constexpr MaxBatchDurationInMs = 4.0;
+    auto constexpr TimestepsForDurationAverage = 30.0;
     ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000, 100};
     ArraySizesForTOs const PreviewCapacityTO{1000, 1000, 1000, 10000, 10000, 10000, 10000000};
 }
@@ -89,6 +93,7 @@ _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimul
 
     _simulationTimestep = timestep;
     _cudaSimulationData->init({_settings.worldSizeX, _settings.worldSizeY}, timestep);
+    setValueToDevice(_cudaSimulationData->externalEnergyParameter, _settings.simulationParameters.externalEnergy.value);
     _cudaPreviewData->init({_settingsForPreview.worldSizeX, _settingsForPreview.worldSizeY}, 0);
     _cudaSimulationStatistics->init();
     _cudaPreviewStatistics->init();
@@ -264,7 +269,6 @@ void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
     SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, true);
     syncAndCheck();
-    updateSpawningPointsPresent();
     updateStatistics();
 }
 
@@ -279,7 +283,6 @@ void _SimulationCudaFacade::setSimulationData(TOs const& to)
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
     syncAndCheck();
-    updateSpawningPointsPresent();
 
     updateStatistics();
 }
@@ -288,7 +291,6 @@ void _SimulationCudaFacade::removeSelectedObjects(bool includeClusters)
 {
     EditKernelsService::get().removeSelectedObjects(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), includeClusters);
     syncAndCheck();
-    updateSpawningPointsPresent();
 
     updateStatistics();
 }
@@ -338,7 +340,6 @@ void _SimulationCudaFacade::changeInspectedSimulationData(TOs const& changeTO)
 
     EditKernelsService::get().changeSimulationData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO);
     syncAndCheck();
-    updateSpawningPointsPresent();
 
     updateStatistics();
 
@@ -532,11 +533,13 @@ void _SimulationCudaFacade::clear()
 {
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     syncAndCheck();
-    updateSpawningPointsPresent();
 }
 
 void _SimulationCudaFacade::resizeArraysIfNecessary(ArraySizesForGpuEntities const& sizeDelta)
 {
+    // Data may have been added since the last timestep
+    _timestepResult.reset();
+
     if (_cudaSimulationData->shouldResize(sizeDelta)) {
         resizeArrays(sizeDelta);
     }
@@ -927,45 +930,109 @@ void _SimulationCudaFacade::testOnly_zeroTransferData()
 
 void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool forceUpdateStatistics, bool forceCellFunctionExecution)
 {
-    KernelProfiler::CategoryScope profilerScope(KernelCategory::Simulation);
-
-    static int counter = 0;
-
-    for (uint64_t i = 0; i < timesteps; ++i) {
-        checkAndProcessSimulationParameterChanges();
-
-        auto simulationData = getSimulationDataPtrCopy();
-        auto timestep = getCurrentTimestep();
-        reportProfilingContext();
-        SimulationKernelsService::get().calcTimestep(_settings, simulationData, *_cudaSimulationStatistics, timestep, forceCellFunctionExecution);
-        {
-            std::lock_guard lock(_mutexForSimulationData);
-            ++_simulationTimestep;  // SimulationData::timestep is already updated in the kernels
-        }
-        syncAndCheck();
-
-        // Make check after every 10th call
-        if (++counter % 10 == 0) {
-            counter = 0;
-            resizeArraysIfNecessary();
-        }
-
-        {
-            std::lock_guard lock(_mutexForSimulationParameters);
-            if (SimulationParametersUpdateService::get().updateSimulationParametersAfterTimestep(
-                    _settings, simulationData, getCurrentTimestep(), _spawningPointsPresent)) {
-                CHECK_FOR_DEVICE_ERRORS(
-                    cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
-            }
-        }
-        if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
-            updateStatistics();
-            takeUpGenomesBySpawningPointsIfDue();
-        }
+    auto remainingTimesteps = timesteps;
+    while (remainingTimesteps > 0) {
+        remainingTimesteps -= calcTimestepBatch(remainingTimesteps, forceCellFunctionExecution);
     }
     if (forceUpdateStatistics) {
         updateStatistics();
     }
+}
+
+int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution)
+{
+    KernelProfiler::CategoryScope profilerScope(KernelCategory::Simulation);
+
+    checkAndProcessSimulationParameterChanges();
+
+    auto simulationData = getSimulationDataPtrCopy();
+    auto timestep = getCurrentTimestep();
+    auto batchSize = calcBatchSize(maxTimesteps, timestep, forceCellFunctionExecution);
+    auto numBlocks = calcNumBlocksForTimesteps();
+    reportProfilingContext();
+
+    auto startTimepoint = std::chrono::steady_clock::now();
+    for (int i = 0; i < batchSize; ++i) {
+        SimulationKernelsService::get().launchTimestep(
+            _settings, numBlocks, simulationData, *_cudaSimulationStatistics, timestep + i, forceCellFunctionExecution);
+    }
+    auto result = SimulationKernelsService::get().finishTimesteps();
+    CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
+    {
+        std::lock_guard lock(_mutexForSimulationData);
+        _simulationTimestep += batchSize;  // SimulationData::timestep is already updated in the kernels
+    }
+    auto durationInMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTimepoint).count();
+
+    auto heapCleanupNecessary = result.heapSize > toUInt64(toDouble(result.heapCapacity) * Const::ArrayFillPercentage);
+    if (heapCleanupNecessary) {
+        GarbageCollectorKernelsService::get().cleanupHeap(_settings.kernelLaunchSettings, simulationData);
+        syncAndCheck();
+    }
+    if (heapCleanupNecessary || result.numObjects > toUInt64(toDouble(result.objectCapacity) * Const::ArrayFillPercentage)
+        || result.numEnergyParticles > toUInt64(toDouble(result.energyParticleCapacity) * Const::ArrayFillPercentage)) {
+        resizeArraysIfNecessary();
+    }
+
+    // The result overestimates the heap usage and underestimates the capacities after a cleanup or resize, which is safe
+    updateBatchEstimates(result, durationInMs, batchSize);
+
+    {
+        std::lock_guard lock(_mutexForSimulationParameters);
+        _settings.simulationParameters.externalEnergy.value = result.externalEnergy;
+        if (SimulationParametersUpdateService::get().updateSimulationParametersAfterTimestep(_settings)) {
+            CHECK_FOR_DEVICE_ERRORS(
+                cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
+        }
+    }
+    if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
+        updateStatistics();
+        takeUpGenomesBySpawningPointsIfDue();
+    }
+    return batchSize;
+}
+
+int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const
+{
+    if (GlobalSettings::get().isDebugMode() || forceCellFunctionExecution || !_timestepResult.has_value() || !_timestepDurationInMs.has_value()
+        || SimulationParametersUpdateService::get().isUpdateAfterEachTimestepNecessary(_settings.simulationParameters)) {
+        return 1;
+    }
+
+    // Statistics are taken at fixed timesteps
+    auto result = EvolutionStatisticsUpdateInterval - toInt(timestep % EvolutionStatisticsUpdateInterval);
+
+    // Other threads wait for the batch before they get access
+    result = std::min(result, toInt(MaxBatchDurationInMs / *_timestepDurationInMs));
+
+    // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep,
+    // so a second timestep with cell functions is only allowed if the heap stays below Const::ArrayFillPercentage
+    if (toDouble(_timestepResult->heapSize) > toDouble(_timestepResult->heapCapacity) * Const::ArrayFillPercentage / 2) {
+        auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
+        result = std::min(result, timestepsUntilCellFunctions + TIMESTEPS_PER_CELL_FUNCTION);
+    }
+
+    return std::max(1, toInt(std::min(toUInt64(result), maxTimesteps)));
+}
+
+int _SimulationCudaFacade::calcNumBlocksForTimesteps() const
+{
+    auto const& launchSettings = _settings.kernelLaunchSettings;
+    if (!_timestepResult.has_value()) {
+        return launchSettings.numBlocks;
+    }
+    auto numEntities = std::max(_timestepResult->numObjects, _timestepResult->numEnergyParticles);
+    return KernelLaunchSettingsService::get().calcNumBlocksForEntities(launchSettings, numEntities);
+}
+
+void _SimulationCudaFacade::updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps)
+{
+    _timestepResult = result;
+
+    // Timesteps with cell functions take longer, so the duration is averaged over several of them
+    auto durationPerTimestep = durationInMs / numTimesteps;
+    auto weight = std::min(1.0, toDouble(numTimesteps) / TimestepsForDurationAverage);
+    _timestepDurationInMs = _timestepDurationInMs.has_value() ? *_timestepDurationInMs * (1.0 - weight) + durationPerTimestep * weight : durationPerTimestep;
 }
 
 void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDelta)
@@ -1082,14 +1149,10 @@ void _SimulationCudaFacade::checkAndProcessSimulationParameterChanges()
         _newSimulationParameters.reset();
 
         if (_cudaSimulationData) {
+            setValueToDevice(_cudaSimulationData->externalEnergyParameter, _settings.simulationParameters.externalEnergy.value);
             SimulationKernelsService::get().prepareForSimulationParametersChanges(_settings, getSimulationDataPtrCopy());
         }
     }
-}
-
-void _SimulationCudaFacade::updateSpawningPointsPresent()
-{
-    _spawningPointsPresent = _cudaSimulationData->entities.spawningPoints.getNumEntries_host() > 0;
 }
 
 SimulationData _SimulationCudaFacade::getSimulationDataPtrCopy() const

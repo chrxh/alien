@@ -39,11 +39,24 @@ SimulationParameters SimulationParametersUpdateService::integrateChanges(
     return result;
 }
 
-bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(
-    SettingsForSimulation& settings,
-    SimulationData const& simulationData,
-    uint64_t timestep,
-    bool spawningPointsPresent)
+bool SimulationParametersUpdateService::isUpdateAfterEachTimestepNecessary(SimulationParameters const& parameters) const
+{
+    for (int i = 0; i < parameters.numSources; ++i) {
+        auto const& velocity = parameters.sourceVelocity.sourceValues[i];
+        if (abs(velocity.x) > NEAR_ZERO || abs(velocity.y) > NEAR_ZERO) {
+            return true;
+        }
+    }
+    for (int i = 0; i < parameters.numLayers; ++i) {
+        auto const& velocity = parameters.layerVelocity.layerValues[i];
+        if (abs(velocity.x) > NEAR_ZERO || abs(velocity.y) > NEAR_ZERO) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(SettingsForSimulation& settings)
 {
     auto result = false;
 
@@ -77,18 +90,5 @@ bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(
         }
         layerPosition = space.getCorrectedPosition(layerPosition);
     }
-
-    auto externalEnergyPresent = settings.simulationParameters.externalEnergy.value > 0;
-    for (int i = 0; i < MAX_COLORS; ++i) {
-        externalEnergyPresent |= settings.simulationParameters.externalEnergyBackflowFactor.value[i] > 0;
-    }
-    externalEnergyPresent |= spawningPointsPresent;
-    if (externalEnergyPresent) {
-        double temp;
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&temp, simulationData.externalEnergy, sizeof(double), cudaMemcpyDeviceToHost));
-        settings.simulationParameters.externalEnergy.value = toFloat(temp);
-        result = true;
-    }
-
     return result;
 }

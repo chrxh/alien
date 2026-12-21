@@ -31,6 +31,7 @@ struct SimulationData
 
     // Additional data for cell functions
     double* externalEnergy;
+    float* externalEnergyParameter;  // SimulationParameters::externalEnergy, kept on the device to avoid a readback after each timestep
     uint32_t* numConstructorsNeedingEnergyByColor;
     float* externalEnergyInflowPerConstructorByColor;
     uint32_t* numSpawnedSeedsNeedingEnergyByColor;

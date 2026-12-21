@@ -134,7 +134,7 @@ void EditKernelsService::cutConnections(
 {
     int counter = 10;
     do {
-        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data);
+        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data, false);
 
         setValueToDevice(_cudaUpdateResult, 0);
         launchKernelOnDefaultStream(
@@ -152,7 +152,7 @@ void EditKernelsService::disconnectOverstretchedConnections(KernelLaunchSettings
 {
     int counter = 10;
     do {
-        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data);
+        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data, false);
 
         setValueToDevice(_cudaUpdateResult, 0);
         launchKernelOnDefaultStream(KERNEL(cudaScheduleDisconnectSelectionFromRemainings), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaUpdateResult);
@@ -167,7 +167,7 @@ void EditKernelsService::connectSelection(KernelLaunchSettings const& launchSett
 {
     int counter = 10;
     do {
-        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data);
+        launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data, false);
 
         setValueToDevice(_cudaUpdateResult, 0);
         launchKernelOnDefaultStream(KERNEL(cudaPrepareMapForReconnection), LaunchConfig{launchSettings.numBlocks, 8}, data);
