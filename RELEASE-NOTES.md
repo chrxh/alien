@@ -1,5 +1,15 @@
 # Release notes
 
+## [5.0.0-beta.11] - 2026-12-21
+### Changed
+- engine: faster simulation of small worlds
+- engine: mutations no longer change the number of branches and concatenations of a constructor
+- gui/browser: simulators sharing one IP address are counted once per account
+
+### Fixed
+- engine: rare crash in long simulations with sensors
+- gui/temporal control: real time includes steps calculated while the simulation is paused
+
 ## [5.0.0-beta.10] - 2026-12-14
 ### Changed
 - engine: faster simulation of large worlds
