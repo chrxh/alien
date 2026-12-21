@@ -1005,11 +1005,15 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     // Other threads wait for the batch before they get access
     result = std::min(result, toInt(MaxBatchDurationInMs / *_timestepDurationInMs));
 
-    // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep,
-    // so a second timestep with cell functions is only allowed if the heap stays below Const::ArrayFillPercentage
-    if (toDouble(_timestepResult->heapSize) > toDouble(_timestepResult->heapCapacity) * Const::ArrayFillPercentage / 2) {
-        auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
-        result = std::min(result, timestepsUntilCellFunctions + TIMESTEPS_PER_CELL_FUNCTION);
+    // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep.
+    // A timestep with cell functions therefore ends the batch unless the heap is filled so little that it stays below
+    // Const::ArrayFillPercentage, and it starts a batch if the heap may already be filled up to Const::ArrayFillPercentage.
+    auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
+    auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
+    if (heapFill > Const::ArrayFillPercentage / 2) {
+        result = std::min(result, std::max(1, timestepsUntilCellFunctions));
+    } else if (heapFill > Const::ArrayFillPercentage / 4) {
+        result = std::min(result, timestepsUntilCellFunctions + 1);
     }
 
     return std::max(1, toInt(std::min(toUInt64(result), maxTimesteps)));
