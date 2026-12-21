@@ -140,13 +140,8 @@ __inline__ __device__ void DigestorProcessor::releaseByproduct(SimulationData& d
 
 __inline__ __device__ void DigestorProcessor::releaseByproductThroughLargestGap(SimulationData& data, Object* object)
 {
-    auto constexpr CrossingCheckRadius = 3.0f;
-
     auto angle = ObjectConnectionProcessor::calcLargestGapReferenceAndActualAngle(data, object, 0.0f).actualAngle;
     auto releasePos = object->pos + Math::unitVectorOfAngle(angle) * (cudaSimulationParameters.smoothingLength.value * Const::SeparatedCellDistance);
-    if (ObjectConnectionProcessor::existCrossingConnectionsWithoutLocking(data, object->pos, releasePos, CrossingCheckRadius, object->detached())) {
-        return;
-    }
     data.world.correctPosition(releasePos);
 
     auto& digestor = object->typeData.cell.cellTypeData.digestor;

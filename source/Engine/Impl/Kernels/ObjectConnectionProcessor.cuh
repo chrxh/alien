@@ -33,8 +33,6 @@ public:
 
     __inline__ __device__ static bool
     existCrossingConnections(SimulationData& data, float2 const& pos1, float2 const& pos2, float const& radius, bool detached);
-    __inline__ __device__ static bool
-    existCrossingConnectionsWithoutLocking(SimulationData& data, float2 const& pos1, float2 const& pos2, float const& radius, bool detached);
     __inline__ __device__ static bool checkConnectedObjectsForCrossingConnection(Object* object1, float2 otherObjectPos);
     __inline__ __device__ static bool isConnectedConnected(Object* object, Object* otherObject);
 
@@ -511,28 +509,6 @@ ObjectConnectionProcessor::existCrossingConnections(SimulationData& data, float2
             }
         }
         nearObject->releaseLock();
-    });
-    return result;
-}
-
-__inline__ __device__ bool ObjectConnectionProcessor::existCrossingConnectionsWithoutLocking(
-    SimulationData& data,
-    float2 const& pos1,
-    float2 const& pos2,
-    float const& radius,
-    bool detached)
-{
-    auto result = false;
-    data.objectGrid.executeForEach(pos2, radius, detached, [&](auto const& nearObject) {
-        if (result) {
-            return;
-        }
-        for (int j = 0; j < nearObject->numConnections; ++j) {
-            if (Math::crossing(pos1, pos2, nearObject->pos, nearObject->connections[j].object->pos)) {
-                result = true;
-                return;
-            }
-        }
     });
     return result;
 }

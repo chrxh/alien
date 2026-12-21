@@ -395,7 +395,7 @@ TEST_F(DigestionRuleTests, byproductReleasedAtMinimumEnergyOfFreeCell)
     EXPECT_TRUE(approxCompare(0.0f, getDigestor(actualData, 0)._byproductEnergy));
 }
 
-TEST_F(DigestionRuleTests, byproductKeptIfWayIsBlocked)
+TEST_F(DigestionRuleTests, byproductReleasedBetweenEnclosingCells)
 {
     auto data = ContentDesc().addCreature({
         ObjectDesc().id(0).pos({100.0f, 100.0f}).type(createDigestorWithByproduct(ReleasableByproductEnergy, 2)),
@@ -411,35 +411,13 @@ TEST_F(DigestionRuleTests, byproductKeptIfWayIsBlocked)
     data.addConnection(3, 1);
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * 2);
-
-    auto actualData = _simulationFacade->getSimulationData();
-    EXPECT_TRUE(getFreeCells(actualData).empty());
-    EXPECT_TRUE(approxCompare(ReleasableByproductEnergy, getDigestor(actualData, 0)._byproductEnergy));
-}
-
-TEST_F(DigestionRuleTests, byproductKeptIfWayIsBlockedByReleasingDigestors)
-{
-    auto data = ContentDesc().addCreature({
-        ObjectDesc().id(0).pos({100.0f, 100.0f}).type(createDigestorWithByproduct(ReleasableByproductEnergy, 2)),
-        ObjectDesc().id(1).pos({101.0f, 100.0f}).type(createDigestorWithByproduct(ReleasableByproductEnergy, 2)),
-        ObjectDesc().id(2).pos({99.5f, 100.866f}).type(createDigestorWithByproduct(ReleasableByproductEnergy, 2)),
-        ObjectDesc().id(3).pos({99.5f, 99.134f}).type(createDigestorWithByproduct(ReleasableByproductEnergy, 2)),
-    });
-    data.addConnection(0, 1);
-    data.addConnection(0, 2);
-    data.addConnection(0, 3);
-    data.addConnection(1, 2);
-    data.addConnection(2, 3);
-    data.addConnection(3, 1);
-
-    _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
 
     auto actualData = _simulationFacade->getSimulationData();
-    EXPECT_EQ(3, getFreeCells(actualData).size());
-    EXPECT_TRUE(approxCompare(ReleasableByproductEnergy, getDigestor(actualData, 0)._byproductEnergy));
-    for (auto enclosingDigestorId : {1, 2, 3}) {
-        EXPECT_TRUE(approxCompare(0.0f, getDigestor(actualData, enclosingDigestorId)._byproductEnergy));
-    }
+    auto freeCells = getFreeCells(actualData);
+    ASSERT_EQ(1, freeCells.size());
+    EXPECT_EQ(2, freeCells.front()._color);
+    EXPECT_TRUE(approxCompare(ReleasableByproductEnergy, freeCells.front().getFreeCellRef()._energy));
+    EXPECT_TRUE(approxCompare(0.0f, getDigestor(actualData, 0)._byproductEnergy));
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
