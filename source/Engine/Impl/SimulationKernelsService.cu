@@ -8,11 +8,10 @@
 #include <Data/SpaceCalculator.h>
 
 #include <Engine/Impl/Kernels/ForceFieldKernels.cuh>
+#include <Engine/Impl/Kernels/GarbageCollectorKernels.cuh>
 #include <Engine/Impl/Kernels/KernelLauncher.cuh>
 #include <Engine/Impl/Kernels/SimulationKernels.cuh>
 #include <Engine/Impl/Kernels/SimulationStatistics.cuh>
-
-#include "GarbageCollectorKernelsService.cuh"
 
 
 void SimulationKernelsService::init()
@@ -21,6 +20,7 @@ void SimulationKernelsService::init()
     _previewGraphCache.clear();
     _stream = nullptr;
     CHECK_FOR_DEVICE_ERRORS(cudaStreamCreate(&_stream));
+    CudaMemoryManager::getInstance().acquireMemory<TimestepResult>(1, _cudaTimestepResult);
 }
 
 void SimulationKernelsService::shutdown()
@@ -34,6 +34,7 @@ void SimulationKernelsService::shutdown()
     if (_stream) {
         CHECK_FOR_DEVICE_ERRORS(cudaStreamDestroy(_stream));
     }
+    CudaMemoryManager::getInstance().freeMemory(_cudaTimestepResult);
     _graphCache.clear();
     _previewGraphCache.clear();
     _stream = nullptr;
@@ -65,18 +66,15 @@ namespace
     }
 }
 
-CudaGraphConfig SimulationKernelsService::buildGraphConfig(
-    SettingsForSimulation const& settings,
-    SimulationData const& data,
-    uint64_t timestep,
-    bool forceCellFunctionExecution) const
+CudaGraphConfig
+SimulationKernelsService::buildGraphConfig(SettingsForSimulation const& settings, int numBlocks, uint64_t timestep, bool forceCellFunctionExecution) const
 {
     CudaGraphConfig config;
     config.timestepMod3 = toInt(timestep % 3);
     config.executeCellFunction = forceCellFunctionExecution ? true : timestep % TIMESTEPS_PER_CELL_FUNCTION == 0;
     config.hasLayers = settings.simulationParameters.numLayers > 0;
     config.rigidityEnabled = isRigidityUpdateEnabled(settings);
-    config.numBlocks = settings.kernelLaunchSettings.numBlocks;
+    config.numBlocks = numBlocks;
     return config;
 }
 
@@ -87,11 +85,12 @@ void SimulationKernelsService::launchTimestepKernels(
     SimulationStatistics const& statistics)
 {
     auto numBlocks = config.numBlocks;
+    auto maxNumBlocks = settings.kernelLaunchSettings.numBlocks;
     bool calcAngularForces = (config.timestepMod3 == 0);
     bool considerInnerFriction = (config.timestepMod3 == 0);
     bool considerRigidityUpdate = (config.timestepMod3 == 0);
 
-    launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data);
+    launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, false);
 
     launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
@@ -120,7 +119,7 @@ void SimulationKernelsService::launchTimestepKernels(
 
     // Signal processing and cell type-specific functions
     if (config.executeCellFunction) {
-        launchKernel(KERNEL(cudaNextTimestep_signal_calcSignal), LaunchConfig{numBlocks, WARP_SIZE}, _stream, data, statistics);
+        launchKernel(KERNEL(cudaNextTimestep_signal_calcSignal), LaunchConfig{maxNumBlocks, WARP_SIZE}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_signal_setSignal), LaunchConfig{numBlocks, 8}, _stream, data);
 
         // Cell type-specific functions
@@ -170,7 +169,8 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep4), LaunchConfig{numBlocks, 8}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep5), LaunchConfig{numBlocks, 8}, _stream, data);
 
-    launchKernel(KERNEL(cudaNextTimestep_incTimestep), LaunchConfig{1, 1}, _stream, data);
+    launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+    launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
 }
 
 cudaGraphExec_t SimulationKernelsService::captureTimestepGraph(
@@ -181,6 +181,8 @@ cudaGraphExec_t SimulationKernelsService::captureTimestepGraph(
 {
     cudaGraph_t graph;
 
+    // Timesteps launched before may still be running
+    CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     CHECK_FOR_DEVICE_ERRORS(cudaStreamBeginCapture(_stream, cudaStreamCaptureModeGlobal));
 
     launchTimestepKernels(config, settings, data, statistics);
@@ -195,21 +197,21 @@ cudaGraphExec_t SimulationKernelsService::captureTimestepGraph(
     return graphExec;
 }
 
-void SimulationKernelsService::calcTimestep(
+void SimulationKernelsService::launchTimestep(
     SettingsForSimulation const& settings,
+    int numBlocks,
     SimulationData const& data,
     SimulationStatistics const& statistics,
     uint64_t timestep,
     bool forceCellFunctionExecution)
 {
     // Build configuration key for graph caching
-    auto config = buildGraphConfig(settings, data, timestep, forceCellFunctionExecution);
+    auto config = buildGraphConfig(settings, numBlocks, timestep, forceCellFunctionExecution);
 
     // In debug mode, bypass CUDA Graphs to get precise kernel crash information
     if (GlobalSettings::get().isDebugMode()) {
         KernelTracer::get().setTimestep(timestep);
         launchTimestepKernels(config, settings, data, statistics);
-        CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     } else {
         // Check if we have a cached graph for this configuration
         cudaGraphExec_t graphExec;
@@ -223,13 +225,13 @@ void SimulationKernelsService::calcTimestep(
 
         // Execute the cached graph
         CHECK_FOR_DEVICE_ERRORS(cudaGraphLaunch(graphExec, _stream));
-
-        // Wait for the graph to complete before garbage collection
-        CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     }
+}
 
-    // Garbage collection cannot be part of the graph due to dynamic behavior
-    GarbageCollectorKernelsService::get().cleanupAfterTimestep(settings.kernelLaunchSettings, data);
+TimestepResult SimulationKernelsService::finishTimesteps()
+{
+    CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
+    return copyToHost(_cudaTimestepResult);
 }
 
 CudaGraphPreviewConfig SimulationKernelsService::buildPreviewGraphConfig(
@@ -258,7 +260,7 @@ void SimulationKernelsService::launchPreviewKernels(
     bool considerInnerFriction = (config.timestepMod3 == 0);
 
     if (!config.detailSimulation) {
-        launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
@@ -296,11 +298,10 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep3), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep4), LaunchConfig{numBlocks, 8}, _stream, data);
 
-        GarbageCollectorKernelsService::get().launchCleanupForPreviewInGraph(_stream, numBlocks, data);
-
-        launchKernel(KERNEL(cudaNextTimestep_incTimestep), LaunchConfig{1, 1}, _stream, data);
+        launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
     } else {
-        launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
@@ -348,9 +349,8 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep3), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep4), LaunchConfig{numBlocks, 8}, _stream, data);
 
-        GarbageCollectorKernelsService::get().launchCleanupForPreviewInGraph(_stream, numBlocks, data);
-
-        launchKernel(KERNEL(cudaNextTimestep_incTimestep), LaunchConfig{1, 1}, _stream, data);
+        launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
     }
 }
 
@@ -405,8 +405,6 @@ void SimulationKernelsService::calcTimestepForPreview(
 
         // Execute the cached graph
         CHECK_FOR_DEVICE_ERRORS(cudaGraphLaunch(graphExec, _stream));
-
-        // Wait for the graph to complete before garbage collection
         CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     }
 }

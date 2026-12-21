@@ -17,9 +17,6 @@ public:
         SimulationParameters const& changedParameters,
         SimulationParametersUpdateConfig const& updateConfig) const;
 
-    bool updateSimulationParametersAfterTimestep(
-        SettingsForSimulation& settings,
-        SimulationData const& simulationData,
-        uint64_t timestep,
-        bool spawningPointsPresent);  // Returns true if parameters have been changed
+    bool isUpdateAfterEachTimestepNecessary(SimulationParameters const& parameters) const;
+    bool updateSimulationParametersAfterTimestep(SettingsForSimulation& settings);  // Returns true if parameters have been changed
 };

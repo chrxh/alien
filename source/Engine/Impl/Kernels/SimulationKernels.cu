@@ -17,11 +17,14 @@
 #include "SpawningPointProcessor.cuh"
 #include "VoidProcessor.cuh"
 
-__global__ void cudaNextTimestep_prepare(SimulationData data)
+__global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
 {
     data.objectGrid.reset();
     data.energyParticleGrid.reset();
     data.processMemory.reset();
+    data.tempEntities.energies.reset();
+    data.tempEntities.objects.reset();
+    data.tempEntities.spawningPoints.reset();
 
     // Heuristics
     auto maxStructureOperations = 1000 + data.entities.objects.getNumEntries() / 2;
@@ -35,7 +38,7 @@ __global__ void cudaNextTimestep_prepare(SimulationData data)
     data.mutatedGenomes.setMemory(data.processMemory.getTypedSubArray<Genome*>(maxCellTypeOperations), maxCellTypeOperations);
     auto numEnergyParticles = data.entities.energies.getNumEntries();
     data.energyParticlesNearSolids.setMemory(data.processMemory.getTypedSubArray<int>(numEnergyParticles), numEnergyParticles);
-    *data.externalEnergy = cudaSimulationParameters.externalEnergy.value;
+    *data.externalEnergy = isPreview ? cudaSimulationParameters.externalEnergy.value : *data.externalEnergyParameter;
     for (int i = 0; i < MAX_COLORS; ++i) {
         data.numConstructorsNeedingEnergyByColor[i] = 0;
         data.externalEnergyInflowPerConstructorByColor[i] = 0.0f;
@@ -337,9 +340,40 @@ __global__ void cudaNextTimestep_structuralOperations_substep5(SimulationData da
     EnergyProcessor::transformIntoFreeCells(data);
 }
 
-__global__ void cudaNextTimestep_incTimestep(SimulationData data)
+namespace
 {
+    __device__ __inline__ bool isExternalEnergyPresent(SimulationData const& data)
+    {
+        if (*data.externalEnergyParameter > 0 || data.entities.spawningPoints.getNumEntries() > 0) {
+            return true;
+        }
+        for (int i = 0; i < MAX_COLORS; ++i) {
+            if (cudaSimulationParameters.externalEnergyBackflowFactor.value[i] > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+__global__ void cudaNextTimestep_finish(SimulationData data, TimestepResult* result)
+{
+    data.entities.energies.swapContent(data.tempEntities.energies);
+    data.entities.objects.swapContent(data.tempEntities.objects);
     ++(*data.timestep);
+
+    // Energy returned to an unused pool is lost
+    if (isExternalEnergyPresent(data)) {
+        *data.externalEnergyParameter = toFloat(*data.externalEnergy);
+    }
+
+    result->numObjects = data.entities.objects.getNumEntries();
+    result->objectCapacity = data.entities.objects.getCapacity();
+    result->numEnergyParticles = data.entities.energies.getNumEntries();
+    result->energyParticleCapacity = data.entities.energies.getCapacity();
+    result->heapSize = data.entities.heap.getNumEntries();
+    result->heapCapacity = data.entities.heap.getCapacity();
+    result->externalEnergy = *data.externalEnergyParameter;
 }
 
 __global__ void cudaInitClusterData(SimulationData data)

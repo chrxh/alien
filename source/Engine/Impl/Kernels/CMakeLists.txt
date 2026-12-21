@@ -83,6 +83,7 @@ add_library(EngineKernels
     StatisticsKernels.cuh
     TestKernels.cu
     TestKernels.cuh
+    TimestepResult.cuh
     TOs.cuh
     TOProvider.cu
     TOProvider.cuh

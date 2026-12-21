@@ -19,6 +19,7 @@ __global__ void cudaCleanupCellsStep1(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap);
 __global__ void cudaCleanupDependentCellData(Array<Object*> cells, Heap newHeap);
 __global__ void cudaCleanupGrids(SimulationData data);
+__global__ void cudaCleanupGridsAndPointerArrays(SimulationData data);
 __global__ void cudaSwapPointerArrays(SimulationData data);
 __global__ void cudaSwapSpawningPointArrays(SimulationData data);
 __global__ void cudaSetNewSpawningPointIndices(Array<SpawningPoint*> newSpawningPoints);
@@ -27,7 +28,7 @@ __global__ void cudaSwapHeaps(SimulationData data);
 __global__ void cudaCheckIfCleanupIsNecessary(SimulationData data, bool* result);
 
 template <typename Entity>
-__global__ void cudaCleanupPointerArray(Array<Entity> entityArray, Array<Entity> newEntityArray)
+__device__ __inline__ void cleanupPointerArray_block(Array<Entity> const& entityArray, Array<Entity>& newEntityArray)
 {
     auto partition = calcSystemThreadPartition(entityArray.getNumEntries());
 
@@ -61,4 +62,10 @@ __global__ void cudaCleanupPointerArray(Array<Entity> entityArray, Array<Entity>
         }
     }
     __syncthreads();
+}
+
+template <typename Entity>
+__global__ void cudaCleanupPointerArray(Array<Entity> entityArray, Array<Entity> newEntityArray)
+{
+    cleanupPointerArray_block(entityArray, newEntityArray);
 }

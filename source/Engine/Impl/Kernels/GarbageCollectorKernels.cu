@@ -99,11 +99,27 @@ __global__ void cudaCleanupDependentCellData(Array<Object*> cells, Heap newHeap)
     }
 }
 
+namespace
+{
+    __device__ __inline__ void cleanupGrids(SimulationData& data)
+    {
+        data.objectGrid.cleanup_system();
+        data.energyParticleGrid.cleanup_system();
+        data.solidGrid.cleanup_system();
+    }
+}
+
 __global__ void cudaCleanupGrids(SimulationData data)
 {
-    data.objectGrid.cleanup_system();
-    data.energyParticleGrid.cleanup_system();
-    data.solidGrid.cleanup_system();
+    cleanupGrids(data);
+}
+
+__global__ void cudaCleanupGridsAndPointerArrays(SimulationData data)
+{
+    cleanupGrids(data);
+
+    cleanupPointerArray_block(data.entities.energies, data.tempEntities.energies);
+    cleanupPointerArray_block(data.entities.objects, data.tempEntities.objects);
 }
 
 __global__ void cudaSwapPointerArrays(SimulationData data)

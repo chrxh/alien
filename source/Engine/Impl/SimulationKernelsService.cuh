@@ -8,6 +8,7 @@
 
 #include <Engine/Impl/Kernels/Definitions.cuh>
 #include <Engine/Impl/Kernels/Macros.cuh>
+#include <Engine/Impl/Kernels/TimestepResult.cuh>
 
 // Configuration key for CUDA Graph caching
 // Captures all runtime-varying parameters that affect kernel execution
@@ -17,7 +18,7 @@ struct CudaGraphConfig
     bool executeCellFunction;  // Cell type functions need to be executed
     bool hasLayers;            // settings.simulationParameters.numLayers > 0
     bool rigidityEnabled;      // isRigidityUpdateEnabled(settings)
-    int numBlocks;             // settings.kernelLaunchSettings.numBlocks
+    int numBlocks;             // Follows the number of entities, at most settings.kernelLaunchSettings.numBlocks
 
     bool operator==(CudaGraphConfig const& other) const = default;
     auto operator<=>(CudaGraphConfig const& other) const = default;
@@ -43,12 +44,15 @@ public:
     void init();
     void shutdown();
 
-    void calcTimestep(
+    // Returns without waiting for the timestep, several timesteps can be launched in a row
+    void launchTimestep(
         SettingsForSimulation const& settings,
+        int numBlocks,
         SimulationData const& simulationData,
         SimulationStatistics const& statistics,
         uint64_t timestep,
         bool forceCellFunctionExecution);
+    TimestepResult finishTimesteps();
     void calcTimestepForPreview(
         SettingsForSimulation const& settings,
         SimulationData const& simulationData,
@@ -64,8 +68,7 @@ private:
 
     bool isRigidityUpdateEnabled(SettingsForSimulation const& settings) const;
 
-    CudaGraphConfig buildGraphConfig(SettingsForSimulation const& settings, SimulationData const& data, uint64_t timestep, bool forceCellFunctionExecution)
-        const;
+    CudaGraphConfig buildGraphConfig(SettingsForSimulation const& settings, int numBlocks, uint64_t timestep, bool forceCellFunctionExecution) const;
 
     cudaGraphExec_t captureTimestepGraph(
         CudaGraphConfig const& config,
@@ -99,6 +102,7 @@ private:
         SimulationStatistics const& statistics);
 
     cudaStream_t _stream = nullptr;
+    TimestepResult* _cudaTimestepResult = nullptr;
     std::map<CudaGraphConfig, cudaGraphExec_t> _graphCache;
     std::map<CudaGraphPreviewConfig, cudaGraphExec_t> _previewGraphCache;
 };

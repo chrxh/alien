@@ -18,7 +18,7 @@ public:
     void shutdown();
 
     void cleanupAfterTimestep(KernelLaunchSettings const& launchSettings, SimulationData const& simulationData);
-    void launchCleanupForPreviewInGraph(cudaStream_t stream, int numBlocks, SimulationData const& data);
+    void cleanupHeap(KernelLaunchSettings const& launchSettings, SimulationData const& simulationData);
     void cleanupAfterDataManipulation(KernelLaunchSettings const& launchSettings, SimulationData const& simulationData);
     void copyArrays(KernelLaunchSettings const& launchSettings, SimulationData const& simulationData);
     void swapArrays(KernelLaunchSettings const& launchSettings, SimulationData const& simulationData);

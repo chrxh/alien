@@ -24,6 +24,7 @@
 #include <Engine/Interface/SimulationParametersUpdateConfig.h>
 
 #include <Engine/Impl/Kernels/Definitions.cuh>
+#include <Engine/Impl/Kernels/TimestepResult.cuh>
 #include <Engine/Impl/Kernels/TOs.cuh>
 
 #include <vector_types.h>
@@ -45,6 +46,7 @@ public:
     ~_SimulationCudaFacade() noexcept;
 
     void calcTimesteps(uint64_t timesteps, bool forceUpdateStatistics);
+    int calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution = false);  // Returns the number of calculated timesteps
     void applyCataclysm(int power);
 
     Ids getMaxIds() const;
@@ -133,9 +135,11 @@ private:
     void copyDataTOtoGpu(TOs const& cudaTO, TOs const& to);
     void copyDataTOtoHost(TOs const& to, TOs const& cudaTO);
     void calcTimestepsInternal(uint64_t timesteps, bool forceUpdateStatistics, bool forceCellFunctionExecution);
+    int calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const;
+    int calcNumBlocksForTimesteps() const;
+    void updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps);
     void resizeArrays(ArraySizesForGpuEntities const& sizeDelta = ArraySizesForGpuEntities());
     void checkAndProcessSimulationParameterChanges();
-    void updateSpawningPointsPresent();
 
     // Adds the launch configuration, the entity counts and the occupancy of the fluid kernel to the profiling
     // report; no-op outside debug mode
@@ -155,7 +159,10 @@ private:
     mutable std::mutex _mutexForSimulationData;
     uint64_t _simulationTimestep = 0;
     std::shared_ptr<SimulationData> _cudaSimulationData;  // std::shared_ptr to prevent include in header
-    bool _spawningPointsPresent = false;  // Kept on the host to avoid reading the device in every timestep
+
+    // State after the last batch of timesteps
+    std::optional<TimestepResult> _timestepResult;
+    std::optional<double> _timestepDurationInMs;
 
     uint64_t _previewTimestep = 0;
     std::shared_ptr<SimulationData> _cudaPreviewData;
