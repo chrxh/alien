@@ -331,7 +331,7 @@ The two properties of a digestor are one setting shown on two sliders. **Energy 
 
 ### Digestion rules
 
-By default, a digestor converts raw energy of all colors alike, and no energy is left over. The **Digestion rules** parameter changes this for the digestors of single customization colors. It holds up to 10 rules, which **Edit rules** opens in a dialog:
+By default, a digestor converts raw energy of all colors alike, and no energy is left over. The **Digestion rules** parameter changes this for the digestors of single customization colors. It holds up to 10 rules, which the **Edit** button opens in a dialog. The button also shows how many rules there are.
 
 | Setting | Meaning |
 | --- | --- |

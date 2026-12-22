@@ -1304,7 +1304,8 @@ void AlienGui::InputDigestionRules(InputDigestionRulesParameters const& paramete
     auto contentWidth = ImGui::GetContentRegionAvail().x - scale(parameters._textWidth);
     ImGui::BeginGroup();
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
-    if (ImGui::Button("Edit rules", ImVec2(contentWidth, 0))) {
+    auto buttonText = "Edit (" + std::to_string(value.numRules) + (value.numRules == 1 ? " rule)" : " rules)") + "###edit";
+    if (ImGui::Button(buttonText.c_str(), ImVec2(contentWidth, 0))) {
         dialog.open(parameters._name, parameters._customizationColors, value);
     }
     ImGui::PopStyleVar();
