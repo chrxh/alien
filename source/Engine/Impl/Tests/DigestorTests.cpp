@@ -136,7 +136,7 @@ protected:
 
     CellDesc createDigestorWithByproduct(float byproductEnergy, int byproductColor) const
     {
-        return CellDesc().cellType(DigestorDesc().byproductEnergy(byproductEnergy).byproductColor(byproductColor));
+        return CellDesc().headCell(true).cellType(DigestorDesc().byproductEnergy(byproductEnergy).byproductColor(byproductColor));
     }
 
     DigestorDesc getDigestor(ContentDesc const& data, uint64_t id) const { return std::get<DigestorDesc>(data.getObjectRef(id).getCellRef()._cellType); }
