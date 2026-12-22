@@ -827,10 +827,10 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(DigestionRulesSpec().member(&SimulationParameters::digestionRules))
                         .description(
                             "Rules that restrict what digestor cells can digest. Digestor cells without a rule for their color convert raw energy of all "
-                            "colors into usable energy. The other ones apply a random rule for their color whose inputs are "
+                            "colors into usable energy. The other ones apply a random rule for their color whose reactants are "
                             "available.\n\n" ICON_FA_CHEVRON_RIGHT " Digestor: Color of the digestor cells that can apply the rule.\n" ICON_FA_CHEVRON_RIGHT
-                            " Input 1, Input 2: Colors of the raw energy that is converted. The second input is optional.\n" ICON_FA_CHEVRON_RIGHT
-                            " Shares: Percentages of both inputs in the converted raw energy.\n" ICON_FA_CHEVRON_RIGHT
+                            " Reactant, Second reactant: Colors of the raw energy that is converted. The second reactant is optional.\n" ICON_FA_CHEVRON_RIGHT
+                            " Ratio: Proportions of both reactants in the converted raw energy.\n" ICON_FA_CHEVRON_RIGHT
                             " Efficiency: Fraction of the converted raw energy that becomes usable energy. The rest becomes byproduct "
                             "energy.\n" ICON_FA_CHEVRON_RIGHT " Byproduct: Color of the free cells in which the byproduct energy is released."),
                     ParameterSpec()

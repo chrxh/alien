@@ -8,6 +8,7 @@
 
 #include "ColorMatrixDialog.h"
 #include "Definitions.h"
+#include "DigestionRulesDialog.h"
 
 class SpecificationGuiService
 {
@@ -99,4 +100,5 @@ private:
     mutable std::unordered_map<unsigned int, ColorMatrixDialog<bool>> _boolColorMatrixDialogById;
     mutable std::unordered_map<unsigned int, ColorMatrixDialog<int>> _intColorMatrixDialogById;
     mutable std::unordered_map<unsigned int, ColorMatrixDialog<float>> _floatColorMatrixDialogById;
+    mutable std::unordered_map<unsigned int, DigestionRulesDialog> _digestionRulesDialogById;
 };

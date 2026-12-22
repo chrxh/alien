@@ -331,22 +331,22 @@ The two properties of a digestor are one setting shown on two sliders. **Energy 
 
 ### Digestion rules
 
-By default, a digestor converts raw energy of all colors alike, and no energy is left over. The **Digestion rules** parameter changes this for the digestors of single customization colors. It holds up to 10 rules:
+By default, a digestor converts raw energy of all colors alike, and no energy is left over. The **Digestion rules** parameter changes this for the digestors of single customization colors. It holds up to 10 rules, which **Edit rules** opens in a dialog:
 
 | Setting | Meaning |
 | --- | --- |
 | Digestor | Color of the digestors that can apply the rule. |
-| Input 1 | Color of the raw energy that the rule converts. |
-| Input 2 | Optional second color, different from the first one. The rule then needs raw energy of both colors. |
-| Shares | Percentages of the two inputs in the converted raw energy. They add up to 100 %. |
+| Reactant | Color of the raw energy that the rule converts. |
+| Second reactant | Optional second color, different from the first one. The rule then needs raw energy of both colors. |
+| Ratio | Proportions of the two reactants in the converted raw energy, for example 60 : 40. Only shown with a second reactant. |
 | Efficiency | Fraction of the converted raw energy that becomes usable energy, between 0 and 1. The rest becomes byproduct energy. |
 | Byproduct | Color of the free cells in which the byproduct energy is released. |
 
-A digestor whose color has at least one rule only digests by these rules. In every cycle it picks one rule at random among those whose inputs it holds. Digestors whose color has no rule keep the default behavior.
+A digestor whose color has at least one rule only digests by these rules. In every cycle it picks one rule at random among those whose reactants it holds. Digestors whose color has no rule keep the default behavior.
 
-With rules, a digestor limits its raw energy for each color separately instead of in total. For every color, the largest share that one of its rules needs counts, and the digestor takes in raw energy of this color until it holds 100 units multiplied by this share. With one rule that needs 60 % of color #0 and another rule that needs 35 % of it, the digestor takes in color #0 up to 60 units. One color can therefore never fill a digestor so far that a second input of a rule no longer fits in. Raw energy of colors that none of its rules uses is not taken in at all. It stays in the cell that collected it, and an attacker stops attacking as soon as its raw energy reaches 2.
+With rules, a digestor limits its raw energy for each color separately instead of in total. For every color, the largest share that one of its rules needs counts, and the digestor takes in raw energy of this color until it holds 100 units multiplied by this share. With one rule that needs 60 % of color #0 and another rule that needs 35 % of it, the digestor takes in color #0 up to 60 units. One color can therefore never fill a digestor so far that a second reactant of a rule no longer fits in. Raw energy of colors that none of its rules uses is not taken in at all. It stays in the cell that collected it, and an attacker stops attacking as soon as its raw energy reaches 2.
 
-**Example:** A rule with the digestor color #0, input 1 of color #0 with 60 %, input 2 of color #1 with 40 %, an efficiency of 0.9 and the byproduct color #2 lets digestors of color #0 convert 0.6 raw energy of color #0 together with 0.4 raw energy of color #1 into 0.9 usable energy. The remaining 0.1 becomes byproduct energy of color #2.
+**Example:** A rule with the digestor color #0, the reactant color #0, the second reactant color #1, a ratio of 60 : 40, an efficiency of 0.9 and the byproduct color #2 lets digestors of color #0 convert 0.6 raw energy of color #0 together with 0.4 raw energy of color #1 into 0.9 usable energy. The remaining 0.1 becomes byproduct energy of color #2.
 
 ### Byproducts
 

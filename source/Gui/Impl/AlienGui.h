@@ -338,7 +338,7 @@ public:
         MEMBER(InputDigestionRulesParameters, std::optional<std::string>, highlightedSubString, std::nullopt);
         MEMBER(InputDigestionRulesParameters, std::optional<std::string>, tooltip, std::nullopt);
     };
-    static void InputDigestionRules(InputDigestionRulesParameters const& parameters, DigestionRules& value);
+    static void InputDigestionRules(InputDigestionRulesParameters const& parameters, DigestionRules& value, DigestionRulesDialog& dialog);
 
     struct CheckboxParameters
     {

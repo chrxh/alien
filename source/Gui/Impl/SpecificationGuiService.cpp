@@ -569,5 +569,6 @@ void SpecificationGuiService::createWidgetsForDigestionRulesSpec(
             .defaultValue(*origRef.value)
             .highlightedSubString(filter.containedText)
             .tooltip(parameterSpec._description),
-        *ref.value);
+        *ref.value,
+        _digestionRulesDialogById[ImGui::GetID("digestionRules")]);
 }
