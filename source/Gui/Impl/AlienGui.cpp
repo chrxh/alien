@@ -1167,8 +1167,7 @@ void AlienGui::InputColorTransition(InputColorTransitionParameters const& parame
 
 namespace
 {
-    auto constexpr PreviewFontScale = 0.8f;
-    auto constexpr PreviewLineHeight = 20.0f;
+    auto constexpr PreviewLineHeight = 22.0f;
     auto constexpr PreviewIndent = 4.0f;
     auto constexpr PreviewSwatchWidth = 22.0f;
     auto constexpr PreviewSwatchHeight = 14.0f;
@@ -1180,17 +1179,17 @@ namespace
             : _pos(pos)
             , _customizationColors(customizationColors)
             , _width(width)
-            , _fontSize(ImGui::GetFontSize() * PreviewFontScale)
         {}
 
         void addText(std::string const& text, float spacing = 6.0f)
         {
-            auto textWidth = ImGui::GetFont()->CalcTextSizeA(_fontSize, FLT_MAX, 0.0f, text.c_str()).x;
+            auto textWidth = ImGui::CalcTextSize(text.c_str()).x;
             if (isVisible(textWidth)) {
                 ImGui::GetWindowDrawList()->AddText(
-                    ImGui::GetFont(), _fontSize, {_pos.x + _x, _pos.y + (scale(PreviewLineHeight) - _fontSize) / 2}, Const::TextDimColor, text.c_str());
+                    {_pos.x + _x, _pos.y + (scale(PreviewLineHeight) - ImGui::GetFontSize()) / 2}, ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
             }
-            _x += textWidth + scale(spacing);
+            _end = _x + textWidth;
+            _x = _end + scale(spacing);
         }
 
         void addSwatch(int color)
@@ -1202,12 +1201,14 @@ namespace
                 ImGui::GetWindowDrawList()->AddRectFilled(
                     {_pos.x + _x, top}, {_pos.x + _x + scale(PreviewSwatchWidth), top + scale(PreviewSwatchHeight)}, ImColor::HSV(h, s, v));
             }
-            _x += scale(PreviewSwatchWidth + 6.0f);
+            _end = _x + scale(PreviewSwatchWidth);
+            _x = _end + scale(6.0f);
         }
 
         void moveTo(float x) { _x = std::max(_x, x); }
 
         float getX() const { return _x; }
+        float getEnd() const { return _end; }
 
     private:
         bool isVisible(float elementWidth) const { return _x + elementWidth <= _width; }
@@ -1215,8 +1216,8 @@ namespace
         ImVec2 _pos;
         ColorVector<FloatColorRGB> const& _customizationColors;
         float _width = 0;
-        float _fontSize = 0;
         float _x = 0;
+        float _end = 0;
     };
 
     void addDigestorAndReactants(DigestionRulePreviewLine& line, DigestionRule const& rule)
@@ -1266,7 +1267,7 @@ namespace
         }
         DigestionRulePreviewLine byproductLine({}, customizationColors, 0.0f);
         addByproduct(byproductLine, DigestionRule());
-        auto isByproductVisible = efficiencyPos + efficiencyWidth + byproductLine.getX() <= lineWidth;
+        auto isByproductVisible = efficiencyPos + efficiencyWidth + byproductLine.getEnd() <= lineWidth;
 
         auto lineY = origin.y;
         for (auto const& rule : std::span(rules.rules, rules.numRules)) {
