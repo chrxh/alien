@@ -176,9 +176,8 @@ struct SimulationParameters
     BaseParameter<ColorVector<float>> maxRawEnergyConductivity = {ColorVector<float>::uniform(3.0f)};
     BaseParameter<ColorVector<float>> maxRawEnergyConversion = {ColorVector<float>::uniform(0.1f)};
     BaseParameter<DigestionRules> digestionRules;
-    BaseParameter<ColorVector<float>> minByproductEnergy = {ColorVector<float>::uniform(30.0f)};
-    BaseParameter<ColorVector<float>> byproductReleaseProbability = {ColorVector<float>::uniform(0.01f)};
     static float constexpr maxRawEnergyThresholdForConduction = 100.0f;
+    static float constexpr byproductReleaseProbability = 0.01f;
 
     // Cell type: Defender
     BaseParameter<ColorVector<float>> defenderAntiAttackerStrength = {ColorVector<float>::uniform(0.5f)};

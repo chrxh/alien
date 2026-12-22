@@ -350,7 +350,7 @@ With rules, a digestor limits its raw energy for each color separately instead o
 
 ### Byproducts
 
-A digestor collects the byproduct energy of its rules. Once it holds at least the **Minimum byproduct energy** and at least the **Minimum energy** that the *Cell life cycle* group sets for the byproduct color, it releases all of it as one free cell of the byproduct color. This happens with the **Byproduct release probability** per time step. The free cell leaves the digestor through the largest gap between its connections. A digestor that is enclosed by other cells releases the free cell all the same. It then sits inside the body and pushes the surrounding cells apart, which can tear the body open. A digestor that dies releases its byproduct energy together with its other energy.
+A digestor collects the byproduct energy of its rules. Once it holds at least the **Minimum energy** that the *Cell life cycle* group sets for the byproduct color, it releases all of it as one free cell of the byproduct color. This happens with a probability of 0.01 per time step. The free cell leaves the digestor through the largest gap between its connections. A digestor that is enclosed by other cells releases the free cell all the same. It then sits inside the body and pushes the surrounding cells apart, which can tear the body open. A digestor that dies releases its byproduct energy together with its other energy.
 
 Free cells with less than the **Minimum energy** disintegrate after a while, see [Energy particles](energy.md#energy-particles). Byproducts therefore never start below this value. They can fall below it later when attackers feed on them.
 
@@ -363,7 +363,7 @@ Free cells with less than the **Minimum energy** disintegrate after a while, see
 | Byproduct energy | Byproduct energy that the cell has collected and not released yet. |
 | Byproduct color | Color of the free cell that the cell releases next. |
 
-**Parameters:** the *Cell type: Digestor* group with **Max raw energy conductivity**, **Max raw energy conversion**, **Digestion rules**, **Minimum byproduct energy** (30 by default) and **Byproduct release probability** (0.01 by default).
+**Parameters:** the *Cell type: Digestor* group with **Max raw energy conductivity**, **Max raw energy conversion** and **Digestion rules**.
 
 **Example:** Every attacker needs a digestor as a direct neighbor. Plant-like creatures that live on energy particles grow best when most of their cells are digestors. Digestion rules turn colors into diets: if the digestors of color #1 only convert raw energy of color #0 and leave byproducts of color #2, creatures of color #1 have to feed on color #0, and their byproducts can be the only food of another color.
 

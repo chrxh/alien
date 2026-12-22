@@ -123,14 +123,14 @@ __inline__ __device__ void DigestorProcessor::addByproduct(SimulationData& data,
 __inline__ __device__ void DigestorProcessor::releaseByproduct(SimulationData& data, Object* object)
 {
     auto& digestor = object->typeData.cell.cellTypeData.digestor;
-    if (digestor.byproductEnergy < NEAR_ZERO || digestor.byproductEnergy < cudaSimulationParameters.minByproductEnergy.value[object->color]) {
+    if (digestor.byproductEnergy < NEAR_ZERO) {
         return;
     }
     auto minFreeCellEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, digestor.byproductColor);
     if (digestor.byproductEnergy < minFreeCellEnergy) {
         return;
     }
-    auto retentionProbabilityPerTimestep = 1.0f - cudaSimulationParameters.byproductReleaseProbability.value[object->color];
+    auto retentionProbabilityPerTimestep = 1.0f - SimulationParameters::byproductReleaseProbability;
     auto releaseProbability = 1.0f - powf(retentionProbabilityPerTimestep, toFloat(TIMESTEPS_PER_CELL_FUNCTION));
     if (data.primaryNumberGen.random() >= releaseProbability) {
         return;

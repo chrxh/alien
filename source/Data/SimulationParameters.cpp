@@ -833,17 +833,6 @@ ParametersSpec const& SimulationParameters::getSpec()
                             " Ratio: Proportions of both reactants in the converted raw energy.\n" ICON_FA_CHEVRON_RIGHT
                             " Efficiency: Fraction of the converted raw energy that becomes usable energy. The rest becomes byproduct "
                             "energy.\n" ICON_FA_CHEVRON_RIGHT " Byproduct: Color of the free cells in which the byproduct energy is released."),
-                    ParameterSpec()
-                        .name("Minimum byproduct energy")
-                        .reference(FloatSpec().member(&SimulationParameters::minByproductEnergy).min(1.0f).max(500.0f).format("%.1f"))
-                        .description("Byproduct energy that a digestor cell collects before it can release it as a free cell. The release also "
-                                     "requires the 'Minimum energy' of the byproduct color, below which free cells decay."),
-                    ParameterSpec()
-                        .name("Byproduct release probability")
-                        .reference(FloatSpec().member(&SimulationParameters::byproductReleaseProbability).min(0.0f).max(1.0f).format("%.5f").logarithmic(true))
-                        .description("Probability per time step that a digestor cell with enough byproduct energy releases it as a free cell. The free "
-                                     "cell leaves the cell through the largest gap between its connections, provided that no other connection blocks "
-                                     "the way."),
                 }),
             ParameterGroupSpec()
                 .name("Cell type: Defender")

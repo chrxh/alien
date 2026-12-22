@@ -98,7 +98,6 @@ public:
     DigestionRuleTests()
     {
         _parameters.maxRawEnergyConversion.value = ColorVector<float>::uniform(MaxRawEnergyConversion);
-        _parameters.byproductReleaseProbability.value = ColorVector<float>::uniform(1.0f);
         _simulationFacade->setSimulationParameters(_parameters);
     }
 
@@ -108,6 +107,19 @@ protected:
     static auto constexpr MaxRawEnergyConversion = 1.0f;
     static auto constexpr ConvertedEnergy = MaxRawEnergyConversion * TIMESTEPS_PER_CELL_FUNCTION;
     static auto constexpr ReleasableByproductEnergy = 60.0f;
+    static auto constexpr MaxCellFunctionExecutions = 200;
+
+    void calcUntilByproductReleased()
+    {
+        for (int i = 0; i < MaxCellFunctionExecutions; ++i) {
+            _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+            if (!getFreeCells(_simulationFacade->getSimulationData()).empty()) {
+                return;
+            }
+        }
+    }
+
+    void calcWithoutByproductRelease() { _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * MaxCellFunctionExecutions); }
 
     void setDigestionRules(std::vector<DigestionRule> const& rules)
     {
@@ -300,7 +312,7 @@ TEST_F(DigestionRuleTests, byproductReleasedAsFreeCell)
     });
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+    calcUntilByproductReleased();
 
     auto actualData = _simulationFacade->getSimulationData();
     auto freeCells = getFreeCells(actualData);
@@ -326,7 +338,7 @@ TEST_F(DigestionRuleTests, byproductReleasedThroughLargestGap)
     data.addConnection(0, 2);
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * 2);
+    calcUntilByproductReleased();
 
     auto actualData = _simulationFacade->getSimulationData();
     auto freeCells = getFreeCells(actualData);
@@ -334,21 +346,6 @@ TEST_F(DigestionRuleTests, byproductReleasedThroughLargestGap)
     auto deltaToDigestor = freeCells.front()._pos - actualData.getObjectRef(0)._pos;
     EXPECT_LT(0.5f, deltaToDigestor.x);
     EXPECT_LT(0.5f, deltaToDigestor.y);
-}
-
-TEST_F(DigestionRuleTests, byproductKeptBelowMinimumEnergy)
-{
-    auto byproductEnergy = _parameters.minByproductEnergy.value[0] - 10.0f;
-    auto data = ContentDesc().addCreature({
-        ObjectDesc().id(0).pos({100.0f, 100.0f}).type(createDigestorWithByproduct(byproductEnergy, 2)),
-    });
-
-    _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * 2);
-
-    auto actualData = _simulationFacade->getSimulationData();
-    EXPECT_TRUE(getFreeCells(actualData).empty());
-    EXPECT_TRUE(approxCompare(byproductEnergy, getDigestor(actualData, 0)._byproductEnergy));
 }
 
 TEST_F(DigestionRuleTests, byproductKeptBelowMinimumEnergyOfFreeCell)
@@ -364,7 +361,7 @@ TEST_F(DigestionRuleTests, byproductKeptBelowMinimumEnergyOfFreeCell)
     });
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION * 2);
+    calcWithoutByproductRelease();
 
     auto actualData = _simulationFacade->getSimulationData();
     EXPECT_TRUE(getFreeCells(actualData).empty());
@@ -388,7 +385,7 @@ TEST_F(DigestionRuleTests, byproductReleasedAtMinimumEnergyOfFreeCell)
     });
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+    calcUntilByproductReleased();
 
     auto actualData = _simulationFacade->getSimulationData();
     EXPECT_EQ(1, getFreeCells(actualData).size());
@@ -411,7 +408,7 @@ TEST_F(DigestionRuleTests, byproductReleasedBetweenEnclosingCells)
     data.addConnection(3, 1);
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+    calcUntilByproductReleased();
 
     auto actualData = _simulationFacade->getSimulationData();
     auto freeCells = getFreeCells(actualData);
