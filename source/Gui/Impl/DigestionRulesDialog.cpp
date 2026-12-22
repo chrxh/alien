@@ -17,7 +17,6 @@ namespace
     auto const DialogSize = RealVector2D(640.0f, 380.0f);
     auto constexpr ButtonAreaHeight = 50.0f;
     auto constexpr ColorColumnWidth = 64.0f;
-    auto constexpr AddRuleButtonText = ICON_FA_PLUS "  Add rule";
 
     void setupColorColumn(char const* name)
     {
@@ -94,8 +93,6 @@ void DigestionRulesDialog::processContent(DigestionRules& value)
     if (AlienGui::Button("Cancel")) {
         _modalWindow.close();
     }
-
-    processAddRuleButton();
 }
 
 void DigestionRulesDialog::processRulesTable()
@@ -121,6 +118,7 @@ void DigestionRulesDialog::processRulesTable()
         }
         ImGui::EndTable();
     }
+    processAddRuleButton();
     if (removedIndex.has_value()) {
         removeRule(_rules, removedIndex.value());
     }
@@ -219,13 +217,10 @@ void DigestionRulesDialog::processSecondReactantColor(DigestionRule& rule)
 
 void DigestionRulesDialog::processAddRuleButton()
 {
-    ImGui::SameLine();
-    auto buttonWidth = ImGui::CalcTextSize(AddRuleButtonText).x + 2 * ImGui::GetStyle().FramePadding.x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - buttonWidth));
-
-    ImGui::BeginDisabled(_rules.numRules >= MAX_DIGESTION_RULES);
-    if (AlienGui::Button(AddRuleButtonText)) {
+    if (_rules.numRules >= MAX_DIGESTION_RULES) {
+        return;
+    }
+    if (AlienGui::ActionButton(AlienGui::ActionButtonParameters().buttonText("Add rule").smallIcon(ICON_FA_PLUS))) {
         ++_rules.numRules;
     }
-    ImGui::EndDisabled();
 }
