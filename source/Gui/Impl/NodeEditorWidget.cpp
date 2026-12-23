@@ -878,15 +878,16 @@ void _NodeEditorWidget::processNodeAttributes()
                         .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorEnergyConductivity)),
                     &digestor._rawEnergyConductivity);
                 auto rawEnergyConversionRate = digestor.getRawEnergyConversionRate();
-                AlienGui::SliderFloat(
-                    AlienGui::SliderFloatParameters()
-                        .name("Energy conversion")
-                        .max(1.0f)
-                        .format("%.2f")
-                        .textWidth(rightColumnWidth)
-                        .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorEnergyConversion)),
-                    &rawEnergyConversionRate);
-                digestor.setRawEnergyConversionRate(rawEnergyConversionRate);
+                if (AlienGui::SliderFloat(
+                        AlienGui::SliderFloatParameters()
+                            .name("Energy conversion")
+                            .max(1.0f)
+                            .format("%.2f")
+                            .textWidth(rightColumnWidth)
+                            .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorEnergyConversion)),
+                        &rawEnergyConversionRate)) {
+                    digestor.setRawEnergyConversionRate(rawEnergyConversionRate);
+                }
             } else if (nodeType == CellType_Memory) {
 
                 // Mode selection
