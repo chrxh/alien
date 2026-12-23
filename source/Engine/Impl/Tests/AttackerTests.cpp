@@ -85,6 +85,20 @@ protected:
         return data;
     }
 
+    ContentDesc createLargeTargetCreature(RealVector2D const& pos, int color)
+    {
+        auto data = ContentDesc().addCreature(
+            {
+                ObjectDesc().id(100).pos(pos).color(color).type(CellDesc().usableEnergy(100.0f)),
+                ObjectDesc().id(101).pos({pos.x, pos.y + 1.0f}).color(color).type(CellDesc().usableEnergy(100.0f)),
+                ObjectDesc().id(102).pos({pos.x, pos.y + 2.0f}).color(color).type(CellDesc().usableEnergy(100.0f)),
+            },
+            CreatureDesc().id(2));
+        data.addConnection(100, 101);
+        data.addConnection(101, 102);
+        return data;
+    }
+
     ObjectVertexData getRenderingDataNextTo(RealVector2D const& pos)
     {
         auto geometryBuffers = _HostGeometryBuffers::create();
@@ -224,6 +238,36 @@ TEST_F(AttackerTests, foodChainColorMatrix_zeroStrength)
 
     // No attack should happen because color matrix is zero
     EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, sizeProtection_colorOfLargerTarget)
+{
+    _parameters.attackerSizeProtection.baseValue[1] = 1.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createLargeTargetCreature({100.0f, 103.0f}, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualTarget = _simulationFacade->getSimulationData().getObjectRef(100);
+    EXPECT_TRUE(approxCompare(100.0f, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, sizeProtection_otherColorThanLargerTarget)
+{
+    _parameters.attackerSizeProtection.baseValue[0] = 1.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createLargeTargetCreature({100.0f, 103.0f}, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualTarget = _simulationFacade->getSimulationData().getObjectRef(100);
+    EXPECT_TRUE(actualTarget.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
 }
 
 TEST_F(AttackerTests, outputSignal_noTarget)

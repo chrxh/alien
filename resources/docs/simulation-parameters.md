@@ -209,7 +209,7 @@ Meta-mutations change the mutation rates stored in genomes whose **Apply meta-mu
 | Food chain color matrix | 1 | How much energy a cell of one color (row) can gain from a cell of another color (column). 0 means that cells of the row color cannot digest cells of the column color at all. Can be overridden by layers. |
 | Attack strength | 0.05 | Fraction of the energy of a target that is stolen per time step. |
 | Same lineage protection | 0 | Reduction of the stolen energy if the target belongs to the same lineage. Per color. |
-| Size protection | 0 | Reduction of the stolen energy if the target creature has more cells than the attacking creature. Can be overridden by layers. |
+| Size protection | 0 | Reduction of the stolen energy if the target creature has more cells than the attacking creature. Per color of the attacked cell, can be overridden by layers. |
 | Attack radius | 2 | Maximum distance of an attack. Per color. |
 
 ## Cell type: Digestor

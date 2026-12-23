@@ -241,6 +241,25 @@ TEST_F(SerializerServiceTests, simulationParametersFile)
     EXPECT_EQ(before.timestepSize.value, after.timestepSize.value);
 }
 
+TEST_F(SerializerServiceTests, simulationParametersFile_singleValueForColorDependentParameter)
+{
+    auto filename = _testDirectory / "parameters.settings.json";
+    {
+        std::ofstream stream(filename);
+        stream << R"({"Simulation parameters": {"Number of layers": "1", "Cell type: Attacker": {"Size protection": {)"
+               << R"("Base": {"Value": "0.6"}, "Layer 0": {"Value": "0.3", "Enabled": "true"}}}}})";
+    }
+
+    SimulationParameters parameters;
+    ASSERT_TRUE(_serializerService->deserializeSimulationParametersFromFile(parameters, filename));
+
+    for (int i = 0; i < MAX_COLORS; ++i) {
+        EXPECT_FLOAT_EQ(0.6f, parameters.attackerSizeProtection.baseValue[i]);
+        EXPECT_FLOAT_EQ(0.3f, parameters.attackerSizeProtection.layerValues[0].value[i]);
+    }
+    EXPECT_TRUE(parameters.attackerSizeProtection.layerValues[0].enabled);
+}
+
 TEST_F(SerializerServiceTests, simulationParametersFile_digestionRules)
 {
     auto filename = _testDirectory / "parameters.settings.json";

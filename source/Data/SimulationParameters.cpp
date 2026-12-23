@@ -803,7 +803,7 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::attackerSizeProtection).min(0.0f).max(1.0f).format("%.2f"))
                         .description(
                             "If the attacked creature consists of more cells than the attacking creature, the obtained energy is reduced by this fraction. "
-                            "This compensates for the systematic advantage smaller creatures would otherwise have."),
+                            "This compensates for the systematic advantage smaller creatures would otherwise have. The color refers to the attacked cell."),
                     ParameterSpec()
                         .name("Attack radius")
                         .reference(FloatSpec().member(&SimulationParameters::attackerRadius).min(0.0f).max(4.0f))
