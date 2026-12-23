@@ -58,6 +58,8 @@ add_library(GuiImpl
     DelayedExecutionController.h
     DeleteUserDialog.cpp
     DeleteUserDialog.h
+    DigestionRulesDialog.cpp
+    DigestionRulesDialog.h
     DisplaySettingsDialog.cpp
     DisplaySettingsDialog.h
     DocumentationWindow.cpp

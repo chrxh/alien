@@ -98,6 +98,8 @@ class MutationRatesDialog;
 template <typename T>
 class ColorMatrixDialog;
 
+class DigestionRulesDialog;
+
 class FileTransferController;
 
 class _LocationWidget;

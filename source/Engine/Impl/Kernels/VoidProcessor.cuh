@@ -3,6 +3,7 @@
 #include <Data/CellTypeConstants.h>
 
 #include "ConstantMemory.cuh"
+#include "RawEnergyHelper.cuh"
 #include "SimulationData.cuh"
 
 class VoidProcessor
@@ -47,7 +48,7 @@ __device__ __inline__ void VoidProcessor::processCell(SimulationData& data, Simu
             }
         }
         object->typeData.cell.usableEnergy = 0;
-        object->typeData.cell.rawEnergy = 0;
+        RawEnergyHelper::clear(object->typeData.cell);
         if (object->typeData.cell.constructorAvailable) {
             object->typeData.cell.constructor.reservedEnergy = 0;
         }

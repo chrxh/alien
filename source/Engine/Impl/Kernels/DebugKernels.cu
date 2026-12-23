@@ -50,9 +50,11 @@ __device__ void DEBUG_checkCells(SimulationData& data, float* sumEnergy, int loc
                     printf("usable cell energy invalid at %d", location);
                     DEVICE_THROW_NOT_IMPLEMENTED();
                 }
-                if (!isEnergyValid(object->typeData.cell.rawEnergy)) {
-                    printf("raw cell energy invalid at %d", location);
-                    DEVICE_THROW_NOT_IMPLEMENTED();
+                for (auto const& rawEnergy : object->typeData.cell.rawEnergies) {
+                    if (!isEnergyValid(rawEnergy)) {
+                        printf("raw cell energy invalid at %d", location);
+                        DEVICE_THROW_NOT_IMPLEMENTED();
+                    }
                 }
                 if (object->typeData.cell.constructorAvailable && !isEnergyValid(object->typeData.cell.constructor.reservedEnergy)) {
                     printf("reserved cell energy invalid at %d", location);
@@ -60,6 +62,10 @@ __device__ void DEBUG_checkCells(SimulationData& data, float* sumEnergy, int loc
                 }
                 if (object->typeData.cell.cellType == CellType_Depot && !isEnergyValid(object->typeData.cell.cellTypeData.depot.storedUsableEnergy)) {
                     printf("stored cell energy invalid at %d", location);
+                    DEVICE_THROW_NOT_IMPLEMENTED();
+                }
+                if (object->typeData.cell.cellType == CellType_Digestor && !isEnergyValid(object->typeData.cell.cellTypeData.digestor.byproductEnergy)) {
+                    printf("byproduct cell energy invalid at %d", location);
                     DEVICE_THROW_NOT_IMPLEMENTED();
                 }
             }

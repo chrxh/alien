@@ -384,7 +384,9 @@ namespace
 
             cellTO.creatureIndex = cell.creature->creatureIndex;
             cellTO.usableEnergy = cell.usableEnergy;
-            cellTO.rawEnergy = cell.rawEnergy;
+            for (int i = 0; i < MAX_COLORS; ++i) {
+                cellTO.rawEnergies[i] = cell.rawEnergies[i];
+            }
             cellTO.cellState = cell.cellState;
             cellTO.frontAngle = cell.frontAngle;
             cellTO.age = cell.age;
@@ -544,6 +546,8 @@ namespace
             } break;
             case CellType_Digestor: {
                 cellTO.cellTypeData.digestor.rawEnergyConductivity = cell.cellTypeData.digestor.rawEnergyConductivity;
+                cellTO.cellTypeData.digestor.byproductEnergy = cell.cellTypeData.digestor.byproductEnergy;
+                cellTO.cellTypeData.digestor.byproductColor = cell.cellTypeData.digestor.byproductColor;
             } break;
             case CellType_Memory: {
                 cellTO.cellTypeData.memory.mode = cell.cellTypeData.memory.mode;

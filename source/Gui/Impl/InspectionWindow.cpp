@@ -795,13 +795,15 @@ void _InspectionWindow::processCellNode(ObjectDesc& object, std::optional<Genome
                     .textWidth(TextWidth)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::CellUsableEnergy)),
                 cell._usableEnergy);
+            auto rawEnergy = cell.getRawEnergy();
             AlienGui::InputFloat(
                 AlienGui::InputFloatParameters()
                     .name("Raw energy")
                     .format("%.2f")
                     .textWidth(TextWidth)
+                    .readOnly(true)
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::CellRawEnergy)),
-                cell._rawEnergy);
+                rawEnergy);
             AlienGui::InputOptionalFloat(
                 AlienGui::InputFloatParameters()
                     .name("Front angle")
@@ -873,6 +875,8 @@ void _InspectionWindow::processCellNode(ObjectDesc& object, std::optional<Genome
             }
         });
 
+        processRawEnergyNode(cell);
+
         processCellTypeNode(cell, genome);
 
         if (cell.getCellType() != CellType_Void && cell._constructor.has_value()) {
@@ -882,6 +886,28 @@ void _InspectionWindow::processCellNode(ObjectDesc& object, std::optional<Genome
         processNeuralActivityNode(cell);
         if (cell.getCellType() != CellType_Void) {
             processNeuralNetNode(object);
+        }
+    }
+    AlienGui::EndTreeNode();
+}
+
+void _InspectionWindow::processRawEnergyNode(CellDesc& cell)
+{
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Raw energy by color").rank(AlienGui::TreeNodeRank::Default).defaultOpen(false))) {
+        auto const& customizationColors = _SimulationFacade::get()->getSimulationParameters().customizationColors.value;
+        for (auto const& [index, rawEnergy] : cell._rawEnergies | boost::adaptors::indexed(0)) {
+            auto color = toInt(index);
+            ImGui::PushID(color);
+            AlienGui::ColorField(customizationColors[color].toRgbColor());
+            ImGui::SameLine();
+            AlienGui::InputFloat(
+                AlienGui::InputFloatParameters()
+                    .name("Color #" + std::to_string(color))
+                    .format("%.2f")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::CellRawEnergyOfColor)),
+                rawEnergy);
+            ImGui::PopID();
         }
     }
     AlienGui::EndTreeNode();
@@ -1402,6 +1428,20 @@ void _InspectionWindow::processCellTypeNode(CellDesc& cell, std::optional<Genome
                     .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorEnergyConversion)),
                 &conversion);
             digestor.setRawEnergyConversionRate(conversion);
+            AlienGui::InputFloat(
+                AlienGui::InputFloatParameters()
+                    .name("Byproduct energy")
+                    .format("%.2f")
+                    .textWidth(TextWidth)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorByproductEnergy)),
+                digestor._byproductEnergy);
+            AlienGui::ComboColor(
+                AlienGui::ComboColorParameters()
+                    .name("Byproduct color")
+                    .textWidth(TextWidth)
+                    .customizationColors(_SimulationFacade::get()->getSimulationParameters().customizationColors.value)
+                    .tooltip(EntityAttributeHelp::get(EntityAttribute::DigestorByproductColor)),
+                digestor._byproductColor);
         } else if (cellType == CellType_Memory) {
             auto& memory = std::get<MemoryDesc>(cell._cellType);
             auto mode = memory.getMode();

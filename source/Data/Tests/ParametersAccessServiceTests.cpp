@@ -112,6 +112,23 @@ TEST_F(ParametersAccessServiceTests, setValue_colorMatrix)
     EXPECT_EQ(1.0f, parameters.attackerFoodChainColorMatrix.baseValue[5][2]);
 }
 
+TEST_F(ParametersAccessServiceTests, setValue_digestionRules)
+{
+    auto& service = ParametersAccessService::get();
+    SimulationParameters parameters;
+    auto entry = findParameter("Cell type: Digestor.Digestion rules");
+
+    DigestionRules digestionRules;
+    digestionRules.numRules = 2;
+    digestionRules.rules[0] = {.digestorColor = 1, .inputColor1 = 0, .efficiency = 0.7f, .byproductColor = 2};
+    digestionRules.rules[1] = {.digestorColor = 3, .inputColor1 = 2, .inputColor2 = {.value = 4, .enabled = true}, .inputShare1 = 0.6f};
+    service.setValue(entry, parameters, 0, createValue({digestionRules}));
+
+    EXPECT_EQ(ParameterType::DigestionRules, service.getType(entry));
+    EXPECT_EQ(digestionRules, parameters.digestionRules.value);
+    EXPECT_EQ(createValue({digestionRules}), service.getValue(entry, parameters, 0));
+}
+
 TEST_F(ParametersAccessServiceTests, setValue_wrongNumberOfValues)
 {
     SimulationParameters parameters;

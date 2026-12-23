@@ -8,6 +8,7 @@
 #include <Base/Resources.h>
 #include <Engine/Interface/TestData/DescTestDataFactory.h>
 
+#include <Persister/Interface/SerializationScope.h>
 #include <Persister/Interface/SerializerService.h>
 
 class SerializerServiceTests : public ::testing::Test
@@ -240,6 +241,58 @@ TEST_F(SerializerServiceTests, simulationParametersFile)
     EXPECT_EQ(before.timestepSize.value, after.timestepSize.value);
 }
 
+TEST_F(SerializerServiceTests, simulationParametersFile_singleValueForColorDependentParameter)
+{
+    auto filename = _testDirectory / "parameters.settings.json";
+    {
+        std::ofstream stream(filename);
+        stream << R"({"Simulation parameters": {"Number of layers": "1", "Cell type: Attacker": {"Size protection": {)"
+               << R"("Base": {"Value": "0.6"}, "Layer 0": {"Value": "0.3", "Enabled": "true"}}}}})";
+    }
+
+    SimulationParameters parameters;
+    ASSERT_TRUE(_serializerService->deserializeSimulationParametersFromFile(parameters, filename));
+
+    for (int i = 0; i < MAX_COLORS; ++i) {
+        EXPECT_FLOAT_EQ(0.6f, parameters.attackerSizeProtection.baseValue[i]);
+        EXPECT_FLOAT_EQ(0.3f, parameters.attackerSizeProtection.layerValues[0].value[i]);
+    }
+    EXPECT_TRUE(parameters.attackerSizeProtection.layerValues[0].enabled);
+}
+
+TEST_F(SerializerServiceTests, simulationParametersFile_digestionRules)
+{
+    auto filename = _testDirectory / "parameters.settings.json";
+
+    SimulationParameters before;
+    auto& digestionRules = before.digestionRules.value;
+    digestionRules.numRules = 2;
+    digestionRules.rules[0] = {.digestorColor = 1, .inputColor1 = 0, .efficiency = 0.7f, .byproductColor = 2};
+    digestionRules.rules[1] = {.digestorColor = 3, .inputColor1 = 2, .inputColor2 = {.value = 4, .enabled = true}, .inputShare1 = 0.6f};
+    ASSERT_TRUE(_serializerService->serializeSimulationParametersToFile(filename, before));
+
+    SimulationParameters after;
+    ASSERT_TRUE(_serializerService->deserializeSimulationParametersFromFile(after, filename));
+
+    EXPECT_EQ(digestionRules, after.digestionRules.value);
+}
+
+TEST_F(SerializerServiceTests, simulationFile_digestionRules)
+{
+    auto filename = _testDirectory / "digestionRules.sim";
+
+    SimulationDesc before;
+    auto& rule = before._simulationParameters.digestionRules.value.rules[0];
+    rule = {.digestorColor = 1, .inputColor1 = 0, .inputColor2 = {.value = 5, .enabled = true}, .inputShare1 = 0.25f, .efficiency = 0.5f, .byproductColor = 2};
+    before._simulationParameters.digestionRules.value.numRules = 1;
+    ASSERT_TRUE(_serializerService->serializeSimulationToFiles(filename, before));
+
+    SimulationDesc after;
+    ASSERT_TRUE(_serializerService->deserializeSimulationFromFiles(after, filename));
+
+    EXPECT_EQ(before._simulationParameters.digestionRules.value, after._simulationParameters.digestionRules.value);
+}
+
 TEST_F(SerializerServiceTests, simulationParametersFile_assignsLocationIds)
 {
     auto filename = _testDirectory / "parameters.settings.json";
@@ -368,6 +421,27 @@ TEST_F(SerializerServiceTests, truncatedSimulationIsRejected)
         SimulationDesc after;
         EXPECT_FALSE(_serializerService->deserializeSimulationFromString(after, serialized.substr(0, length)));
     }
+}
+
+TEST_F(SerializerServiceTests, scalarIsLoadedIntoFirstElementOfFixedSizeMember)
+{
+    auto constexpr Key = SerializationKey(0, "value");
+    std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
+    {
+        cereal::PortableBinaryOutputArchive archive(stream);
+        auto value = 5.0f;
+        auto scope = cereal::getSerializationScope(SerializationTask::Save, archive);
+        scope.addMember(Key, value, 0.0f);
+    }
+
+    std::vector<float> values;
+    {
+        cereal::PortableBinaryInputArchive archive(stream);
+        auto scope = cereal::getSerializationScope(SerializationTask::Load, archive);
+        scope.addFixedSizeMember(Key, values, {0.0f, 0.0f, 0.0f});
+    }
+
+    EXPECT_EQ((std::vector{5.0f, 0.0f, 0.0f}), values);
 }
 
 TEST_F(SerializerServiceTests, singleEnergyParticle)

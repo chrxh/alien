@@ -298,6 +298,8 @@ struct DetonatorTO
 struct DigestorTO
 {
     float rawEnergyConductivity;  // Between 0 and 1
+    float byproductEnergy;
+    int byproductColor;
 };
 
 struct SignalDelayTO
@@ -417,7 +419,7 @@ struct CellTO
 {
     // General
     float usableEnergy;
-    float rawEnergy;
+    float rawEnergies[MAX_COLORS];
     float frontAngle;  // May be invalid
     uint32_t age;
     CellState cellState;

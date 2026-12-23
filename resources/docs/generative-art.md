@@ -147,7 +147,7 @@ Zoomed out, every cell keeps its own color, so the cells of a body stay distingu
 
 ### Feeding
 
-Predators visibly feed on their prey. Small morsels in the color of the prey drift from the bitten cells into the attacker, the cell with which the predator bites. The attacker swallows the food in vesicles, small bubbles that wander into the connected [digestors](cell-types.md#digestor), the stomach cells of the creature. A digestor holds the food in a slowly turning vacuole, a larger bubble that shrinks while the digestor converts the food. The bitten cells pale, become translucent and fray at their edges for as long as the attack lasts. All of this follows the time steps of the simulation and stands still when it is paused.
+Predators visibly feed on their prey. Small morsels in the color of the prey drift from the bitten cells into the attacker, the cell with which the predator bites. The attacker swallows the food in vesicles, small bubbles that wander into the connected [digestors](cell-types.md#digestor), the stomach cells of the creature. A digestor holds the food in a slowly turning vacuole, a larger bubble that shrinks while the digestor converts the food. The food has the color of the raw energy that prevails in the cell, which also includes absorbed energy particles. The bitten cells pale, become translucent and fray at their edges for as long as the attack lasts. All of this follows the time steps of the simulation and stands still when it is paused.
 
 ### Fluids
 

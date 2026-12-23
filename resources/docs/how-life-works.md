@@ -21,7 +21,7 @@ Besides creatures, a world can contain **solids** such as rocks and walls, **flu
 Every cell needs energy. Cells hold two kinds of energy:
 
 - **Usable energy** keeps the cell alive and pays for its actions. If it falls below the **Minimum energy**, 50 by default, the cell starts to die. The **Normal energy**, 100 by default, is the typical amount a cell has. Building a new cell costs this amount.
-- **Raw energy** is energy that has not been processed yet. Cells collect raw energy when they absorb energy particles or attack other cells. Only **digestor** cells can turn raw energy into usable energy.
+- **Raw energy** is energy that has not been processed yet. Cells collect raw energy when they absorb energy particles or attack other cells. Only **digestor** cells can turn raw energy into usable energy. Raw energy keeps the customization color of its source, so that [digestion rules](cell-types.md#digestion-rules) can set what a creature is able to digest.
 
 **Minimum energy** and **Normal energy** are parameters in the *Cell life cycle* group. Leave **Normal energy** unchanged, because many other values refer to it. Digestors and the other cell types are listed in [The cell types at a glance](#the-cell-types-at-a-glance).
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 
 #include <Base/JsonParser.h>
@@ -84,6 +85,36 @@ namespace detail
         auto result = false;
         result |= encodeDecodeImpl(tree, value.duration, defaultValue.duration, node + ".Duration", task);
         result |= encodeDecodeImpl(tree, value.targetColor, defaultValue.targetColor, node + ".Target", task);
+        return result;
+    }
+
+    template <>
+    inline bool
+    encodeDecodeImpl(boost::property_tree::ptree& tree, DigestionRule& value, DigestionRule const& defaultValue, std::string const& node, ParserTask task)
+    {
+        auto result = false;
+        result |= encodeDecodeImpl(tree, value.digestorColor, defaultValue.digestorColor, node + ".Digestor color", task);
+        result |= encodeDecodeImpl(tree, value.inputColor1, defaultValue.inputColor1, node + ".Input color 1", task);
+        result |= encodeDecodeImpl(tree, value.inputColor2.value, defaultValue.inputColor2.value, node + ".Input color 2.Value", task);
+        result |= encodeDecodeImpl(tree, value.inputColor2.enabled, defaultValue.inputColor2.enabled, node + ".Input color 2.Enabled", task);
+        result |= encodeDecodeImpl(tree, value.inputShare1, defaultValue.inputShare1, node + ".Input share 1", task);
+        result |= encodeDecodeImpl(tree, value.efficiency, defaultValue.efficiency, node + ".Efficiency", task);
+        result |= encodeDecodeImpl(tree, value.byproductColor, defaultValue.byproductColor, node + ".Byproduct color", task);
+        return result;
+    }
+
+    template <>
+    inline bool
+    encodeDecodeImpl(boost::property_tree::ptree& tree, DigestionRules& value, DigestionRules const& defaultValue, std::string const& node, ParserTask task)
+    {
+        auto result = false;
+        result |= encodeDecodeImpl(tree, value.numRules, defaultValue.numRules, node + ".Number of rules", task);
+        if (task == ParserTask::Decode) {
+            value.numRules = std::clamp(value.numRules, 0, MAX_DIGESTION_RULES);
+        }
+        for (int i = 0; i < value.numRules; ++i) {
+            result |= encodeDecodeImpl(tree, value.rules[i], defaultValue.rules[i], node + ".Rule " + std::to_string(i), task);
+        }
         return result;
     }
 

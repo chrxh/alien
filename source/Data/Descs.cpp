@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include <boost/range/adaptors.hpp>
 
@@ -191,6 +192,17 @@ CellType CellDesc::getCellType() const
         return CellType_Void;
     }
     CHECK(false);
+}
+
+CellDesc& CellDesc::rawEnergy(float value, int color /*= 0*/)
+{
+    _rawEnergies.at(color) = value;
+    return *this;
+}
+
+float CellDesc::getRawEnergy() const
+{
+    return std::accumulate(_rawEnergies.begin(), _rawEnergies.end(), 0.0f);
 }
 
 CellDesc& CellDesc::neuralActivity(std::vector<float> const& value)

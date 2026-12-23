@@ -58,12 +58,12 @@ IntegrationTestFramework::~IntegrationTestFramework() {}
 
 double IntegrationTestFramework::getEnergy(ContentDesc const& data) const
 {
-    auto getDepotEnergy = [](ObjectDesc const& object) -> double {
-        if (object.getObjectType() == ObjectType_Cell) {
-            if (object.getCellRef().getCellType() == CellType_Depot) {
-                auto const& depot = std::get<DepotDesc>(object.getCellRef()._cellType);
-                return depot._storedUsableEnergy;
-            }
+    auto getCellTypeEnergy = [](CellDesc const& cell) -> double {
+        if (cell.getCellType() == CellType_Depot) {
+            return std::get<DepotDesc>(cell._cellType)._storedUsableEnergy;
+        }
+        if (cell.getCellType() == CellType_Digestor) {
+            return std::get<DigestorDesc>(cell._cellType)._byproductEnergy;
         }
         return 0;
     };
@@ -73,7 +73,7 @@ double IntegrationTestFramework::getEnergy(ContentDesc const& data) const
         if (object.getObjectType() == ObjectType_Cell) {
             auto const& cell = object.getCellRef();
             auto reservedEnergy = cell._constructor.has_value() ? cell._constructor->_reservedEnergy : 0.0f;
-            result += cell._usableEnergy + cell._rawEnergy + reservedEnergy + getDepotEnergy(object);
+            result += cell._usableEnergy + cell.getRawEnergy() + reservedEnergy + getCellTypeEnergy(cell);
         } else if (object.getObjectType() == ObjectType_FreeCell) {
             result += object.getFreeCellRef()._energy;
         } else if (object.getObjectType() == ObjectType_Solid) {

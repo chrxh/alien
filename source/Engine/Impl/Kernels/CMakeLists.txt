@@ -35,7 +35,6 @@ add_library(EngineKernels
     Entities.cu
     Entities.cuh
     EntityFactory.cuh
-    FoodHelper.cuh
     ForceFieldKernels.cu
     ForceFieldKernels.cuh
     GarbageCollectorKernels.cu
@@ -66,6 +65,7 @@ add_library(EngineKernels
     ParameterCalculator.cuh
     Physics.cuh
     PreprocessedSimulationData.cuh
+    RawEnergyHelper.cuh
     ReconnectorProcessor.cuh
     SelectionKernels.cu
     SelectionKernels.cuh

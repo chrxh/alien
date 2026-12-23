@@ -25,6 +25,7 @@ public:
         for (int i = 0; i < MAX_COLORS; ++i) {
             _parameters.radiationType1_strength.baseValue[i] = 0;
             _parameters.attackerEnergyCost.baseValue[i] = 0;
+            _parameters.cellDeathProbability.baseValue[i] = 0;
             _parameters.attackerRadius.value[i] = 3.5f;
         }
         _simulationFacade->setSimulationParameters(_parameters);
@@ -84,6 +85,20 @@ protected:
         return data;
     }
 
+    ContentDesc createLargeTargetCreature(RealVector2D const& pos, int color)
+    {
+        auto data = ContentDesc().addCreature(
+            {
+                ObjectDesc().id(100).pos(pos).color(color).type(CellDesc().usableEnergy(100.0f)),
+                ObjectDesc().id(101).pos({pos.x, pos.y + 1.0f}).color(color).type(CellDesc().usableEnergy(100.0f)),
+                ObjectDesc().id(102).pos({pos.x, pos.y + 2.0f}).color(color).type(CellDesc().usableEnergy(100.0f)),
+            },
+            CreatureDesc().id(2));
+        data.addConnection(100, 101);
+        data.addConnection(101, 102);
+        return data;
+    }
+
     ObjectVertexData getRenderingDataNextTo(RealVector2D const& pos)
     {
         auto geometryBuffers = _HostGeometryBuffers::create();
@@ -116,7 +131,7 @@ TEST_F(AttackerTests, maxRawEnergyThreshold_belowThreshold)
     // Add target creature within attack radius
     data.add(createTargetCreature({100.0f, 103.0f}), false);
     auto& origTarget = data.getObjectRef(100);
-    origTarget.getCellRef()._rawEnergy = 100.0f;
+    origTarget.getCellRef().rawEnergy(100.0f);
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
@@ -127,7 +142,7 @@ TEST_F(AttackerTests, maxRawEnergyThreshold_belowThreshold)
 
     // Attacker should attack because rawEnergy is below threshold
     EXPECT_TRUE(actualTarget.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
-    EXPECT_TRUE(approxCompare(actualTarget.getCellRef()._rawEnergy, origTarget.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(actualTarget.getCellRef().getRawEnergy(), origTarget.getCellRef().getRawEnergy()));
 
     // Attacker should have a signal with success value > 0
     EXPECT_TRUE(actualAttacker.getCellRef()._neuralActivity._signals[Channels::AttackerSuccess] > NEAR_ZERO);
@@ -152,7 +167,7 @@ TEST_F(AttackerTests, maxRawEnergyThreshold_aboveThreshold)
 
     // Attacker should NOT attack because rawEnergy is above threshold
     EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
-    EXPECT_TRUE(approxCompare(actualTarget.getCellRef()._rawEnergy, origTarget.getCellRef()._rawEnergy));
+    EXPECT_TRUE(approxCompare(actualTarget.getCellRef().getRawEnergy(), origTarget.getCellRef().getRawEnergy()));
 
     // Attacker should have a signal with success value = 0
     EXPECT_TRUE(approxCompare(0.0f, actualAttacker.getCellRef()._neuralActivity._signals[Channels::AttackerSuccess]));
@@ -223,6 +238,36 @@ TEST_F(AttackerTests, foodChainColorMatrix_zeroStrength)
 
     // No attack should happen because color matrix is zero
     EXPECT_TRUE(approxCompare(origTarget.getCellRef()._usableEnergy, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, sizeProtection_colorOfLargerTarget)
+{
+    _parameters.attackerSizeProtection.baseValue[1] = 1.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createLargeTargetCreature({100.0f, 103.0f}, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualTarget = _simulationFacade->getSimulationData().getObjectRef(100);
+    EXPECT_TRUE(approxCompare(100.0f, actualTarget.getCellRef()._usableEnergy));
+}
+
+TEST_F(AttackerTests, sizeProtection_otherColorThanLargerTarget)
+{
+    _parameters.attackerSizeProtection.baseValue[0] = 1.0f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, 0);
+    data.add(createLargeTargetCreature({100.0f, 103.0f}, 1), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualTarget = _simulationFacade->getSimulationData().getObjectRef(100);
+    EXPECT_TRUE(actualTarget.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
 }
 
 TEST_F(AttackerTests, outputSignal_noTarget)
@@ -345,7 +390,31 @@ TEST_F(AttackerTests, attackDrainsDepotStoredUsableEnergy)
 
     EXPECT_TRUE(approxCompare(100.0f, actualTarget.getCellRef()._usableEnergy));
     EXPECT_TRUE(std::get<DepotDesc>(actualTarget.getCellRef()._cellType)._storedUsableEnergy < 100.0f - NEAR_ZERO);
-    EXPECT_TRUE(actualAttacker.getCellRef()._rawEnergy > NEAR_ZERO);
+    EXPECT_TRUE(actualAttacker.getCellRef().getRawEnergy() > NEAR_ZERO);
+}
+
+TEST_F(AttackerTests, attackGainsRawEnergyInColorOfAttackedCell)
+{
+    auto attackerColor = 1;
+    auto targetColor = 3;
+    auto data = createAttacker({100.0f, 100.0f}, 0.0f, attackerColor);
+    data.addCreature(
+        {ObjectDesc()
+             .id(100)
+             .pos({100.0f, 103.0f})
+             .color(targetColor)
+             .type(CellDesc().usableEnergy(150.0f).rawEnergy(50.0f, 4).cellType(DepotDesc().storedUsableEnergy(200.0f)))},
+        CreatureDesc().id(2));
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualAttacker = actualData.getObjectRef(1).getCellRef();
+
+    EXPECT_TRUE(actualAttacker._rawEnergies.at(targetColor) > NEAR_ZERO);
+    EXPECT_TRUE(approxCompare(actualAttacker.getRawEnergy(), actualAttacker._rawEnergies.at(targetColor)));
+    EXPECT_TRUE(approxCompare(getEnergy(data), getEnergy(actualData)));
 }
 
 TEST_F(AttackerTests, attackDrainsConstructorReservedEnergy)
@@ -364,7 +433,7 @@ TEST_F(AttackerTests, attackDrainsConstructorReservedEnergy)
 
     EXPECT_TRUE(approxCompare(100.0f, actualTarget.getCellRef()._usableEnergy));
     EXPECT_TRUE(actualTarget.getCellRef()._constructor->_reservedEnergy < 100.0f - NEAR_ZERO);
-    EXPECT_TRUE(actualAttacker.getCellRef()._rawEnergy > NEAR_ZERO);
+    EXPECT_TRUE(actualAttacker.getCellRef().getRawEnergy() > NEAR_ZERO);
 }
 
 /**
@@ -569,7 +638,7 @@ TEST_F(AttackerTests, sensorTargeting_detectionsOfPreviousCycleExpire)
     std::get<SensorDesc>(actualData.getObjectRef(2).getCellRef()._cellType)._maxRange = 2;
 
     // Reset the energies so that only the missing detection prevents another attack
-    actualData.getObjectRef(1).getCellRef()._rawEnergy = 0.0f;
+    actualData.getObjectRef(1).getCellRef().rawEnergy(0.0f);
     actualData.getObjectRef(100).getCellRef()._usableEnergy = 100.0f;
 
     _simulationFacade->setSimulationData(actualData);
@@ -758,7 +827,7 @@ TEST_F(AttackerTests, sensorTargeting_relocation_tracksMatchAndDetectsNearbyCrea
 
     // Creature 3 is now closer to the sensor than creature 2
     actualData.getObjectRef(100)._pos = {101.5f, 97.5f};
-    actualData.getObjectRef(1).getCellRef()._rawEnergy = 0.0f;
+    actualData.getObjectRef(1).getCellRef().rawEnergy(0.0f);
     for (auto id : {100, 200, 300}) {
         actualData.getObjectRef(id).getCellRef()._usableEnergy = 100.0f;
     }

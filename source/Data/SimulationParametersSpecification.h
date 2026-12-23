@@ -113,6 +113,10 @@ using _ColorTransitionRulesBaseLayerMember = BaseLayerParameter<ColorVector<Colo
 using ColorTransitionRulesBaseLayerMember = std::shared_ptr<_ColorTransitionRulesBaseLayerMember>;
 using ColorTransitionRulesMemberVariant = std::variant<std::monostate, ColorTransitionRulesBaseLayerMember>;
 
+using _DigestionRulesMember = BaseParameter<DigestionRules> SimulationParameters::*;
+using DigestionRulesMember = std::shared_ptr<_DigestionRulesMember>;
+using DigestionRulesMemberVariant = std::variant<std::monostate, DigestionRulesMember>;
+
 struct BoolSpec
 {
     SETTER_SHARED_PTR(BoolSpec, BoolMember, member);
@@ -230,7 +234,14 @@ struct ColorTransitionRulesSpec
     ColorTransitionRulesMemberVariant _member = std::monostate();
 };
 
-using ReferenceSpec = std::variant<BoolSpec, IntSpec, FloatSpec, Float2Spec, Char64Spec, AlternativeSpec, ColorSpec, ColorTransitionRulesSpec>;
+struct DigestionRulesSpec
+{
+    SETTER_SHARED_PTR(DigestionRulesSpec, DigestionRulesMember, member);
+    DigestionRulesMemberVariant _member = std::monostate();
+};
+
+using ReferenceSpec =
+    std::variant<BoolSpec, IntSpec, FloatSpec, Float2Spec, Char64Spec, AlternativeSpec, ColorSpec, ColorTransitionRulesSpec, DigestionRulesSpec>;
 
 struct ParameterSpec
 {

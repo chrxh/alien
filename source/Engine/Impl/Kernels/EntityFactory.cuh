@@ -7,6 +7,7 @@
 #include "ConstructorHelper.cuh"
 #include "GeneGraphProcessor.cuh"
 #include "Physics.cuh"
+#include "RawEnergyHelper.cuh"
 #include "SimulationData.cuh"
 #include "TOs.cuh"
 
@@ -416,7 +417,9 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
 
         cell->cellState = cellTO.cellState;
         cell->usableEnergy = cellTO.usableEnergy;
-        cell->rawEnergy = cellTO.rawEnergy;
+        for (int i = 0; i < MAX_COLORS; ++i) {
+            cell->rawEnergies[i] = cellTO.rawEnergies[i];
+        }
         cell->cellType = cellTO.cellType;
         cell->age = cellTO.age;
         cell->frontAngle = cellTO.frontAngle;
@@ -572,6 +575,8 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
         } break;
         case CellType_Digestor: {
             cell->cellTypeData.digestor.rawEnergyConductivity = cellTO.cellTypeData.digestor.rawEnergyConductivity;
+            cell->cellTypeData.digestor.byproductEnergy = cellTO.cellTypeData.digestor.byproductEnergy;
+            cell->cellTypeData.digestor.byproductColor = cellTO.cellTypeData.digestor.byproductColor;
         } break;
         case CellType_Memory: {
             cell->cellTypeData.memory.mode = cellTO.cellTypeData.memory.mode;
@@ -754,7 +759,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
 
     auto& cell = object->typeData.cell;
     cell.usableEnergy = 0.0f;
-    cell.rawEnergy = 0.0f;
+    RawEnergyHelper::clear(cell);
     cell.frontAngle = VALUE_NOT_SET_FLOAT;
     cell.age = 0;
     cell.cellState = CellState_Ready;
@@ -954,7 +959,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
     auto& cell = object->typeData.cell;
     cell.frontAngle = VALUE_NOT_SET_FLOAT;
     cell.usableEnergy = usableEnergy;
-    cell.rawEnergy = 0.0f;
+    RawEnergyHelper::clear(cell);
     cell.age = 0;
     cell.cellState = CellState_UnderConstruction;
     cell.creature = creature;
@@ -1132,6 +1137,8 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
         auto const& nodeDigestor = cellTypeNode->cellTypeData.digestor;
         auto& digestor = cell.cellTypeData.digestor;
         digestor.rawEnergyConductivity = nodeDigestor.rawEnergyConductivity;
+        digestor.byproductEnergy = 0.0f;
+        digestor.byproductColor = 0;
     } break;
     case CellType_Memory: {
         cell.cellType = CellType_Memory;

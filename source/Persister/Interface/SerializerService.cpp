@@ -1057,7 +1057,7 @@ namespace
     auto constexpr Id_FreeCell_Age = SerializationKey(1, "age");
 
     auto constexpr Id_Cell_UsableEnergy = SerializationKey(0, "usableEnergy");
-    auto constexpr Id_Cell_RawEnergy = SerializationKey(1, "rawEnergy");
+    auto constexpr Id_Cell_RawEnergies = SerializationKey(1, "rawEnergies");
     auto constexpr Id_Cell_ReservedEnergy = SerializationKey(17, "reservedEnergy");
     auto constexpr Id_Cell_Age = SerializationKey(2, "age");
     auto constexpr Id_Cell_CellState = SerializationKey(3, "cellState");
@@ -1185,6 +1185,8 @@ namespace
     auto constexpr Id_Detonator_Countdown = SerializationKey(1, "countdown");
 
     auto constexpr Id_Digestor_RawEnergyConductivity = SerializationKey(0, "rawEnergyConductivity");
+    auto constexpr Id_Digestor_ByproductEnergy = SerializationKey(1, "byproductEnergy");
+    auto constexpr Id_Digestor_ByproductColor = SerializationKey(2, "byproductColor");
 
     auto constexpr Id_SignalEntry_Channels = SerializationKey(0, "channels");
 
@@ -1656,6 +1658,8 @@ namespace cereal
         DigestorDesc defaultObject;
         auto scope = getSerializationScope(task, ar);
         scope.addMember(Id_Digestor_RawEnergyConductivity, data._rawEnergyConductivity, defaultObject._rawEnergyConductivity);
+        scope.addMember(Id_Digestor_ByproductEnergy, data._byproductEnergy, defaultObject._byproductEnergy);
+        scope.addMember(Id_Digestor_ByproductColor, data._byproductColor, defaultObject._byproductColor);
     }
     REGISTER_SERIALIZED_TYPE(DigestorDesc, Id_CellType_Digestor)
     SPLIT_SERIALIZATION(DigestorDesc)
@@ -1804,7 +1808,7 @@ namespace cereal
         CellDesc defaultObject;
         auto scope = getSerializationScope(task, ar);
         scope.addMember(Id_Cell_UsableEnergy, data._usableEnergy, defaultObject._usableEnergy);
-        scope.addMember(Id_Cell_RawEnergy, data._rawEnergy, defaultObject._rawEnergy);
+        scope.addFixedSizeMember(Id_Cell_RawEnergies, data._rawEnergies, defaultObject._rawEnergies);
         scope.addMember(Id_Cell_AngleToFront, data._frontAngle, defaultObject._frontAngle);
         scope.addMember(Id_Cell_Age, data._age, defaultObject._age);
         scope.addMember(Id_Cell_CellState, data._cellState, defaultObject._cellState);

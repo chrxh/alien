@@ -72,27 +72,27 @@ struct Depot
 
 struct Constructor
 {
-    // Properties
-    uint32_t autoTriggerInterval;  // 0 = manual (triggered by signal), > 0 = auto trigger
-    float constructionAngle;
-    ProvideEnergy provideEnergy;
-    float reservedEnergy;
-    bool separation;
-    uint8_t numBranches;  // For separation = false
-    int numConcatenations;
-    uint32_t spawningPointIndex;  // Index in Entities::spawningPoints for seeds placed by a spawning point
-
-    // Genome data
-    uint16_t geneIndex;
-
-    // Process data
-    uint64_t lastConstructedCellId;  // May be invalid
-    uint16_t currentOffspring;       // Number of creatures already constructed by this constructor
-
     // Temp data
     Creature* offspring;  // Must be reset if separated construction is finished
     bool energyNeeded;
     bool readyToConstruct;
+
+    // Genome data
+    uint16_t geneIndex;
+
+    // Properties
+    uint32_t autoTriggerInterval;  // 0 = manual (triggered by signal), > 0 = auto trigger
+    float constructionAngle;
+    ProvideEnergy provideEnergy;
+    bool separation;
+    uint8_t numBranches;  // For separation = false
+    float reservedEnergy;
+    int numConcatenations;
+    uint32_t spawningPointIndex;  // Index in Entities::spawningPoints for seeds placed by a spawning point
+
+    // Process data
+    uint16_t currentOffspring;       // Number of creatures already constructed by this constructor
+    uint64_t lastConstructedCellId;  // May be invalid
 
     static auto constexpr SpawningPointIndex_None = 0xffffffffu;
     static auto constexpr SpawningPointIndex_Removed = 0xfffffffeu;
@@ -328,6 +328,8 @@ struct Detonator
 struct Digestor
 {
     float rawEnergyConductivity;  // Between 0 and 1
+    float byproductEnergy;
+    int byproductColor;
 };
 
 struct SignalDelay
@@ -547,8 +549,7 @@ struct Fluid
 auto constexpr AttackedEventDuration = 10;
 auto constexpr AttackingEventDuration = 6;
 
-// Cells without food from prey
-auto constexpr NoFoodColor = static_cast<uint8_t>(15);
+auto constexpr NoRenderedFoodColor = static_cast<uint8_t>(MAX_COLORS);
 
 struct FreeCell
 {
@@ -565,7 +566,6 @@ struct Cell
 {
     // Members are ordered for cache optimization
     float usableEnergy;
-    float rawEnergy;
     float frontAngle;  // May be invalid
     uint32_t age;
     CellState cellState;
@@ -580,43 +580,52 @@ struct Cell
     uint8_t lastUpdate;  // Timestep since last head update, cell will die if it exceeds threshold
     bool headCell;
     bool constructorAvailable;  // If true, constructor holds valid data
-
-    // Rendering data in padding bytes, updated without atomics: color of the prey, its share of the prey and the share of prey in the raw energy
-    uint8_t foodColor : 4;
-    uint8_t foodColorShare : 4;
-    uint8_t foodShare;
-    CellType cellType;
+    uint8_t cellType;
+    uint8_t renderedFoodColor;
 
     Creature* creature;
     NeuralNet* neuralNetwork;
-
-    NeuralActivity neuralActivity;
-    NeuralActivity futureNeuralActivity;
 
     // Events
     CellEvent event;
     uint8_t eventCounter;
     uint8_t highlightIntensity;
-    uint8_t renderedActivity;   // Rendering data in the padding before eventPos
+    uint8_t renderedActivity;   // Rendering data
     uint16_t renderedTimestep;  // Lower bits of the timestep of the last update of the rendered values
     uint8_t renderedDigestion;
     uint8_t renderedStomach;
-    float2 eventPos;
+
+    NeuralActivity neuralActivity;
+    NeuralActivity futureNeuralActivity;
 
     // Cell type data
     CellTypeData cellTypeData;
+    float rawEnergies[MAX_COLORS];
+    float2 eventPos;
     Constructor constructor;  // Optional constructor data
 
     __device__ __inline__ bool isSameCreature(Cell* otherCell) { return otherCell->creature->id == this->creature->id; }
 
+    __device__ __inline__ float getRawEnergy() const
+    {
+        auto result = 0.0f;
+        for (auto const& rawEnergy : rawEnergies) {
+            result += rawEnergy;
+        }
+        return result;
+    }
+
     __device__ __inline__ float getEnergy() const
     {
-        auto result = usableEnergy + rawEnergy;
+        auto result = usableEnergy + getRawEnergy();
         if (constructorAvailable) {
             result += constructor.reservedEnergy;
         }
         if (cellType == CellType_Depot) {
             result += cellTypeData.depot.storedUsableEnergy;
+        }
+        if (cellType == CellType_Digestor) {
+            result += cellTypeData.digestor.byproductEnergy;
         }
         return result;
     }
@@ -646,9 +655,7 @@ struct Cell
         renderedDigestion = getRenderedDigestionTarget();
         renderedStomach = 0;
         renderedTimestep = 0;
-        foodColor = NoFoodColor;
-        foodColorShare = 0;
-        foodShare = 0;
+        renderedFoodColor = NoRenderedFoodColor;
     }
 };
 

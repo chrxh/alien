@@ -36,6 +36,7 @@ public:
     ValueRef<int> getRef(AlternativeMemberVariant const& member, SimulationParameters& parameters, int orderNumber) const;
     ValueRef<FloatColorRGB> getRef(FloatColorRGBMemberVariant const& member, SimulationParameters& parameters, int orderNumber) const;
     ValueRef<ColorTransitionRule> getRef(ColorTransitionRulesMemberVariant const& member, SimulationParameters& parameters, int orderNumber) const;
+    ValueRef<DigestionRules> getRef(DigestionRulesMemberVariant const& member, SimulationParameters& parameters, int orderNumber) const;
 
     bool* getExpertToggleRef(ExpertToggleMember const& member, SimulationParameters& parameters) const;
 

@@ -8,6 +8,7 @@
 
 #include <Data/LocationAccessService.h>
 #include <Data/LocationEditService.h>
+#include <Data/ParametersValidationService.h>
 #include <Data/RadiationStrengthService.h>
 
 #include <Engine/Interface/SimulationFacade.h>
@@ -440,6 +441,7 @@ void SimulationParametersMainWindow::onOpenParameters()
             if (!SerializerService::get().deserializeSimulationParametersFromFile(parameters, firstFilename.string())) {
                 GenericMessageDialog::get().information("Open simulation parameters", "The selected file could not be opened.");
             } else {
+                ParametersValidationService::get().validateAndCorrect({_SimulationFacade::get()->getWorldSize()}, parameters);
                 _SimulationFacade::get()->setSimulationParameters(parameters);
                 _SimulationFacade::get()->setOriginalSimulationParameters(parameters);
             }

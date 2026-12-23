@@ -163,6 +163,14 @@ namespace cereal
                 to.push_back(std::move(converted));
             }
             return true;
+        } else if constexpr (IsVector<To>::value) {
+            typename To::value_type converted{};
+            if (!convertValue(from, converted)) {
+                return false;
+            }
+            to.clear();
+            to.push_back(std::move(converted));
+            return true;
         } else if constexpr (IsScalar<From>::value && IsScalar<To>::value) {
             to = static_cast<To>(from);
             return true;

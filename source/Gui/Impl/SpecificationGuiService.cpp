@@ -163,6 +163,8 @@ void SpecificationGuiService::createWidgetsForParameterGroup(
             createWidgetsForColorPickerSpec(parameterSpec, enabled, parameters, origParameters, orderNumber, filter);
         } else if (std::holds_alternative<ColorTransitionRulesSpec>(parameterSpec._reference)) {
             createWidgetsForColorTransitionRulesSpec(parameterSpec, enabled, parameters, origParameters, orderNumber, filter);
+        } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+            createWidgetsForDigestionRulesSpec(parameterSpec, parameters, origParameters, orderNumber, filter);
         }
 
         ImGui::PopID();
@@ -544,4 +546,29 @@ void SpecificationGuiService::createWidgetsForColorTransitionRulesSpec(
         AlienGui::InputColorTransition(widgetParameters, color, value[color].targetColor, value[color].duration);
         ImGui::PopID();
     }
+}
+
+void SpecificationGuiService::createWidgetsForDigestionRulesSpec(
+    ParameterSpec const& parameterSpec,
+    SimulationParameters& parameters,
+    SimulationParameters& origParameters,
+    int orderNumber,
+    ParametersFilter const& filter) const
+{
+    auto& evaluationService = SpecificationEvaluationService::get();
+    auto const& digestionRulesSpec = std::get<DigestionRulesSpec>(parameterSpec._reference);
+
+    auto ref = evaluationService.getRef(digestionRulesSpec._member, parameters, orderNumber);
+    auto origRef = evaluationService.getRef(digestionRulesSpec._member, origParameters, orderNumber);
+
+    AlienGui::InputDigestionRules(
+        AlienGui::InputDigestionRulesParameters()
+            .name(parameterSpec._name)
+            .textWidth(TextColumnWidth)
+            .customizationColors(parameters.customizationColors.value)
+            .defaultValue(*origRef.value)
+            .highlightedSubString(filter.containedText)
+            .tooltip(parameterSpec._description),
+        *ref.value,
+        _digestionRulesDialogById[ImGui::GetID("digestionRules")]);
 }

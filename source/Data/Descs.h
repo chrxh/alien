@@ -339,6 +339,8 @@ struct DigestorDesc
     auto operator<=>(DigestorDesc const&) const = default;
 
     MEMBER(DigestorDesc, float, rawEnergyConductivity, Const::DigestorRawEnergyConductivity_Default);  // Between 0 and 1
+    MEMBER(DigestorDesc, float, byproductEnergy, 0.0f);
+    MEMBER(DigestorDesc, int, byproductColor, 0);
 
     float getRawEnergyConversionRate() const { return 1 - _rawEnergyConductivity; }
     DigestorDesc& setRawEnergyConversionRate(float value)
@@ -490,7 +492,9 @@ struct CellDesc
     auto operator<=>(CellDesc const&) const = default;
 
     MEMBER(CellDesc, float, usableEnergy, 100.0f);
-    MEMBER(CellDesc, float, rawEnergy, 0.0f);
+    MEMBER(CellDesc, std::vector<float>, rawEnergies, std::vector<float>(MAX_COLORS, 0.0f));
+    CellDesc& rawEnergy(float value, int color = 0);
+    float getRawEnergy() const;
     MEMBER(
         CellDesc,
         std::optional<float>,

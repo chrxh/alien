@@ -534,6 +534,8 @@ void LocationEditService::copyLocationIntern(
             copySourceToTarget(std::get<ColorSpec>(parameterSpec._reference), sourceOrderNumber, targetOrderNumber);
         } else if (std::holds_alternative<ColorTransitionRulesSpec>(parameterSpec._reference)) {
             copySourceToTarget(std::get<ColorTransitionRulesSpec>(parameterSpec._reference), sourceOrderNumber, targetOrderNumber);
+        } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+            copySourceToTarget(std::get<DigestionRulesSpec>(parameterSpec._reference), sourceOrderNumber, targetOrderNumber);
         }
     }
 }

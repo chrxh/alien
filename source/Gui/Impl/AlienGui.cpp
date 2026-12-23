@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <ranges>
+#include <span>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/range/adaptors.hpp>
@@ -24,6 +25,7 @@
 #include <Data/SimulationParameters.h>
 
 #include "ColorMatrixDialog.h"
+#include "DigestionRulesDialog.h"
 #include "GenericFileDialog.h"
 #include "HelpStrings.h"
 #include "LayerColorPalette.h"
@@ -1039,6 +1041,9 @@ bool AlienGui::Switcher(SwitcherParameters& parameters, int* value, bool* enable
 
 bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bool* enabled)
 {
+    if (parameters._readOnly) {
+        ImGui::BeginDisabled();
+    }
     if (enabled) {
         ImGui::Checkbox(("##checkbox" + parameters._name).c_str(), enabled);
         ImGui::BeginDisabled(!(*enabled));
@@ -1076,7 +1081,7 @@ bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bo
     ImGuiStyle& style = ImGui::GetStyle();
     float h, s, v;
     AlienGui::ConvertRGBtoHSV(parameters._customizationColors[value].toRgbColor(), h, s, v);
-    if (enabled && !(*enabled)) {
+    if (parameters._readOnly || (enabled && !(*enabled))) {
         s = 0;
         v = 0.2f;
     }
@@ -1086,6 +1091,9 @@ bool AlienGui::ComboColor(ComboColorParameters const& parameters, int& value, bo
         ImColor::HSV(h, s, v));
 
     if (enabled) {
+        ImGui::EndDisabled();
+    }
+    if (parameters._readOnly) {
         ImGui::EndDisabled();
     }
     AlienGui::Text(AlienGui::TextParameters().text(parameters._name));
@@ -1154,6 +1162,175 @@ void AlienGui::InputColorTransition(InputColorTransitionParameters const& parame
         AlienGui::HelpMarker(*parameters._tooltip);
     }
     ImGui::PopID();
+    ImGui::PopID();
+}
+
+namespace
+{
+    auto constexpr PreviewLineHeight = 22.0f;
+    auto constexpr PreviewIndent = 4.0f;
+    auto constexpr PreviewSwatchWidth = 22.0f;
+    auto constexpr PreviewSwatchHeight = 14.0f;
+
+    class DigestionRulePreviewLine
+    {
+    public:
+        DigestionRulePreviewLine(ImVec2 const& pos, ColorVector<FloatColorRGB> const& customizationColors, float width)
+            : _pos(pos)
+            , _customizationColors(customizationColors)
+            , _width(width)
+        {}
+
+        void addText(std::string const& text, float spacing = 6.0f)
+        {
+            auto textWidth = ImGui::CalcTextSize(text.c_str()).x;
+            if (isVisible(textWidth)) {
+                ImGui::GetWindowDrawList()->AddText(
+                    {_pos.x + _x, _pos.y + (scale(PreviewLineHeight) - ImGui::GetFontSize()) / 2}, ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
+            }
+            _end = _x + textWidth;
+            _x = _end + scale(spacing);
+        }
+
+        void addSwatch(int color)
+        {
+            if (isVisible(scale(PreviewSwatchWidth))) {
+                float h, s, v;
+                AlienGui::ConvertRGBtoHSV(_customizationColors[color].toRgbColor(), h, s, v);
+                auto top = _pos.y + scale(PreviewLineHeight - PreviewSwatchHeight) / 2;
+                ImGui::GetWindowDrawList()->AddRectFilled(
+                    {_pos.x + _x, top}, {_pos.x + _x + scale(PreviewSwatchWidth), top + scale(PreviewSwatchHeight)}, ImColor::HSV(h, s, v));
+            }
+            _end = _x + scale(PreviewSwatchWidth);
+            _x = _end + scale(6.0f);
+        }
+
+        void moveTo(float x) { _x = std::max(_x, x); }
+
+        float getX() const { return _x; }
+        float getEnd() const { return _end; }
+
+    private:
+        bool isVisible(float elementWidth) const { return _x + elementWidth <= _width; }
+
+        ImVec2 _pos;
+        ColorVector<FloatColorRGB> const& _customizationColors;
+        float _width = 0;
+        float _x = 0;
+        float _end = 0;
+    };
+
+    void addDigestorAndReactants(DigestionRulePreviewLine& line, DigestionRule const& rule)
+    {
+        line.addSwatch(rule.digestorColor);
+        line.addText("digests");
+        line.addSwatch(rule.inputColor1);
+        if (rule.inputColor2.enabled) {
+            line.addText("+", 4.0f);
+            line.addSwatch(rule.inputColor2.value);
+        }
+    }
+
+    void addEfficiency(DigestionRulePreviewLine& line, DigestionRule const& rule)
+    {
+        line.addText("at " + StringHelper::format(rule.efficiency, 2), 8.0f);
+    }
+
+    void addByproduct(DigestionRulePreviewLine& line, DigestionRule const& rule)
+    {
+        line.addText("leaves");
+        line.addSwatch(rule.byproductColor);
+    }
+
+    void processDigestionRulesPreview(ColorVector<FloatColorRGB> const& customizationColors, DigestionRules const& rules, float width)
+    {
+        auto origin = ImGui::GetCursorScreenPos();
+        auto lineX = origin.x + scale(PreviewIndent);
+        auto lineWidth = width - scale(PreviewIndent);
+        auto lineHeight = scale(PreviewLineHeight);
+        auto height = lineHeight * toFloat(std::max(1, rules.numRules));
+
+        if (rules.numRules == 0) {
+            DigestionRulePreviewLine({lineX, origin.y}, customizationColors, lineWidth).addText("No rules");
+        }
+
+        auto efficiencyPos = 0.0f;
+        auto efficiencyWidth = 0.0f;
+        for (auto const& rule : std::span(rules.rules, rules.numRules)) {
+            DigestionRulePreviewLine reactantsLine({}, customizationColors, 0.0f);
+            addDigestorAndReactants(reactantsLine, rule);
+            efficiencyPos = std::max(efficiencyPos, reactantsLine.getX());
+
+            DigestionRulePreviewLine efficiencyLine({}, customizationColors, 0.0f);
+            addEfficiency(efficiencyLine, rule);
+            efficiencyWidth = std::max(efficiencyWidth, efficiencyLine.getX());
+        }
+        DigestionRulePreviewLine byproductLine({}, customizationColors, 0.0f);
+        addByproduct(byproductLine, DigestionRule());
+        auto isByproductVisible = efficiencyPos + efficiencyWidth + byproductLine.getEnd() <= lineWidth;
+
+        auto lineY = origin.y;
+        for (auto const& rule : std::span(rules.rules, rules.numRules)) {
+            DigestionRulePreviewLine line({lineX, lineY}, customizationColors, lineWidth);
+            addDigestorAndReactants(line, rule);
+            line.moveTo(efficiencyPos);
+            addEfficiency(line, rule);
+            if (rule.efficiency < 1.0f && isByproductVisible) {
+                line.moveTo(efficiencyPos + efficiencyWidth);
+                addByproduct(line, rule);
+            }
+            lineY += lineHeight;
+        }
+
+        ImGui::Dummy({width, height});
+    }
+}
+
+void AlienGui::InputDigestionRules(InputDigestionRulesParameters const& parameters, DigestionRules& value, DigestionRulesDialog& dialog)
+{
+    ImGui::PushID(parameters._name.c_str());
+
+    auto toggleButtonId = ImGui::GetID("expanded");
+    auto isExpanded = _expandedColorControlIds.contains(toggleButtonId);
+    if (Button(isExpanded ? ICON_FA_MINUS_SQUARE "##toggle" : ICON_FA_PLUS_SQUARE "##toggle")) {
+        if (isExpanded) {
+            _expandedColorControlIds.erase(toggleButtonId);
+        } else {
+            _expandedColorControlIds.insert(toggleButtonId);
+        }
+    }
+    ImGui::SameLine();
+
+    auto contentWidth = ImGui::GetContentRegionAvail().x - scale(parameters._textWidth);
+    ImGui::BeginGroup();
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
+    auto buttonText = "Edit (" + std::to_string(value.numRules) + (value.numRules == 1 ? " rule)" : " rules)") + "###edit";
+    if (ImGui::Button(buttonText.c_str(), ImVec2(contentWidth, 0))) {
+        dialog.open(parameters._name, parameters._customizationColors, value);
+    }
+    ImGui::PopStyleVar();
+    if (isExpanded) {
+        processDigestionRulesPreview(parameters._customizationColors, value, contentWidth);
+    }
+    ImGui::EndGroup();
+
+    if (parameters._defaultValue) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(value == *parameters._defaultValue);
+        if (RevertButton(parameters._name)) {
+            value = *parameters._defaultValue;
+        }
+        ImGui::EndDisabled();
+    }
+
+    ImGui::SameLine();
+    AlienGui::Text(TextParameters().text(parameters._name).highlightedSubString(parameters._highlightedSubString));
+    if (parameters._tooltip) {
+        AlienGui::HelpMarker(*parameters._tooltip);
+    }
+
+    dialog.process(value);
+
     ImGui::PopID();
 }
 

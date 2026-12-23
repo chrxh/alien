@@ -33,6 +33,7 @@ enum class EntityAttribute
     // Cell
     CellUsableEnergy,
     CellRawEnergy,
+    CellRawEnergyOfColor,
     CellFrontAngle,
     CellAge,
     CellState,
@@ -167,6 +168,8 @@ enum class EntityAttribute
     // Digestor
     DigestorEnergyConductivity,
     DigestorEnergyConversion,
+    DigestorByproductEnergy,
+    DigestorByproductColor,
 
     // Memory
     MemoryMode,

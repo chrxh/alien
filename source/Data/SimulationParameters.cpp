@@ -803,7 +803,7 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::attackerSizeProtection).min(0.0f).max(1.0f).format("%.2f"))
                         .description(
                             "If the attacked creature consists of more cells than the attacking creature, the obtained energy is reduced by this fraction. "
-                            "This compensates for the systematic advantage smaller creatures would otherwise have."),
+                            "This compensates for the systematic advantage smaller creatures would otherwise have. The color refers to the attacked cell."),
                     ParameterSpec()
                         .name("Attack radius")
                         .reference(FloatSpec().member(&SimulationParameters::attackerRadius).min(0.0f).max(4.0f))
@@ -822,6 +822,17 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::maxRawEnergyConversion).min(0.0f).max(1.0f).format("%.3f"))
                         .description("Upper limit for the raw energy that a digestor cell can convert into usable energy per time step. It scales the "
                                      "digestor property 'Energy conversion'."),
+                    ParameterSpec()
+                        .name("Digestion rules")
+                        .reference(DigestionRulesSpec().member(&SimulationParameters::digestionRules))
+                        .description(
+                            "Rules that restrict what digestor cells can digest. Digestor cells without a rule for their color convert raw energy of all "
+                            "colors into usable energy. The other ones apply a random rule for their color whose reactants are "
+                            "available.\n\n" ICON_FA_CHEVRON_RIGHT " Digestor: Color of the digestor cells that can apply the rule.\n" ICON_FA_CHEVRON_RIGHT
+                            " Reactant, Second reactant: Colors of the raw energy that is converted. The second reactant is optional.\n" ICON_FA_CHEVRON_RIGHT
+                            " Ratio: Proportions of both reactants in the converted raw energy.\n" ICON_FA_CHEVRON_RIGHT
+                            " Efficiency: Fraction of the converted raw energy that becomes usable energy. The rest becomes byproduct "
+                            "energy.\n" ICON_FA_CHEVRON_RIGHT " Byproduct: Color of the free cells in which the byproduct energy is released."),
                 }),
             ParameterGroupSpec()
                 .name("Cell type: Defender")

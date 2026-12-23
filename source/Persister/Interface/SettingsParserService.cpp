@@ -47,7 +47,12 @@ namespace
                 ParameterParser::encodeDecode(tree, *ref.value, *defaultRef.value, nodeBase + ".Value", parserTask);
             } else if (ref.colorDependence == ColorDependence::ColorVector) {
                 for (int i = 0; i < MAX_COLORS; ++i) {
-                    ParameterParser::encodeDecode(tree, ref.value[i], defaultRef.value[i], nodeBase + ".Color " + std::to_string(i), parserTask);
+                    // Older files contain a single value for parameters which have become color-dependent
+                    if (parserTask == ParserTask::Decode) {
+                        ParameterParser::encodeDecode(tree, ref.value[i], defaultRef.value[i], nodeBase + ".Value", parserTask);
+                    }
+                    auto const& defaultValue = parserTask == ParserTask::Decode ? ref.value[i] : defaultRef.value[i];
+                    ParameterParser::encodeDecode(tree, ref.value[i], defaultValue, nodeBase + ".Color " + std::to_string(i), parserTask);
                 }
             } else if (ref.colorDependence == ColorDependence::ColorMatrix) {
                 for (int i = 0; i < MAX_COLORS; ++i) {
@@ -130,6 +135,14 @@ namespace
                     parameters,
                     defaultParameters,
                     std::get<ColorTransitionRulesSpec>(parameterSpec._reference),
+                    parserTask,
+                    nodeBase + "." + parameterSpec._name);
+            } else if (std::holds_alternative<DigestionRulesSpec>(parameterSpec._reference)) {
+                encodeDecodeParameter(
+                    tree,
+                    parameters,
+                    defaultParameters,
+                    std::get<DigestionRulesSpec>(parameterSpec._reference),
                     parserTask,
                     nodeBase + "." + parameterSpec._name);
             }

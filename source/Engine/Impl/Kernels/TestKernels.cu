@@ -276,12 +276,17 @@ __global__ void cudaTestIsDataValid(SimulationData data, bool* result)
 
                 if (object->type == ObjectType_Cell) {
                     *result &= isEnergyValid(object->typeData.cell.usableEnergy);
-                    *result &= isEnergyValid(object->typeData.cell.rawEnergy);
+                    for (auto const& rawEnergy : object->typeData.cell.rawEnergies) {
+                        *result &= isEnergyValid(rawEnergy);
+                    }
                     if (object->typeData.cell.constructorAvailable) {
                         *result &= isEnergyValid(object->typeData.cell.constructor.reservedEnergy);
                     }
                     if (object->typeData.cell.cellType == CellType_Depot) {
                         *result &= isEnergyValid(object->typeData.cell.cellTypeData.depot.storedUsableEnergy);
+                    }
+                    if (object->typeData.cell.cellType == CellType_Digestor) {
+                        *result &= isEnergyValid(object->typeData.cell.cellTypeData.digestor.byproductEnergy);
                     }
                     if (object->typeData.cell.cellType == CellType_Memory) {
                         if (object->typeData.cell.cellTypeData.memory.numSignalEntries > 0) {

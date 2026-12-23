@@ -142,6 +142,8 @@ ParameterType ParametersAccessService::getType(ParameterEntry const& entry) cons
         return ParameterType::Alternative;
     } else if (std::holds_alternative<ColorSpec>(reference)) {
         return ParameterType::Color;
+    } else if (std::holds_alternative<DigestionRulesSpec>(reference)) {
+        return ParameterType::DigestionRules;
     } else {
         return ParameterType::ColorTransitionRule;
     }
@@ -209,6 +211,9 @@ ParameterValue ParametersAccessService::getValue(ParameterEntry const& entry, Si
     } else if (std::holds_alternative<ColorSpec>(reference)) {
         return toParameterValue<FloatColorRGB>(
             evaluationService.getRef(std::get<ColorSpec>(reference)._member, parametersRef, orderNumber), identity<FloatColorRGB>);
+    } else if (std::holds_alternative<DigestionRulesSpec>(reference)) {
+        return toParameterValue<DigestionRules>(
+            evaluationService.getRef(std::get<DigestionRulesSpec>(reference)._member, parametersRef, orderNumber), identity<DigestionRules>);
     } else {
         return toParameterValue<ColorTransitionRule>(
             evaluationService.getRef(std::get<ColorTransitionRulesSpec>(reference)._member, parametersRef, orderNumber), identity<ColorTransitionRule>);
@@ -332,6 +337,12 @@ void ParametersAccessService::setValue(ParameterEntry const& entry, SimulationPa
     } else if (std::holds_alternative<ColorSpec>(reference)) {
         applyParameterValue<FloatColorRGB>(
             evaluationService.getRef(std::get<ColorSpec>(reference)._member, parameters, orderNumber), entry, value, assignScalar<FloatColorRGB>(entry));
+    } else if (std::holds_alternative<DigestionRulesSpec>(reference)) {
+        applyParameterValue<DigestionRules>(
+            evaluationService.getRef(std::get<DigestionRulesSpec>(reference)._member, parameters, orderNumber),
+            entry,
+            value,
+            assignScalar<DigestionRules>(entry));
     } else {
         applyParameterValue<ColorTransitionRule>(
             evaluationService.getRef(std::get<ColorTransitionRulesSpec>(reference)._member, parameters, orderNumber),

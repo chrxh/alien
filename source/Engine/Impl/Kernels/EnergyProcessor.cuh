@@ -7,8 +7,8 @@
 #include "sm_60_atomic_functions.h"
 
 #include "EntityFactory.cuh"
-#include "FoodHelper.cuh"
 #include "ParameterCalculator.cuh"
+#include "RawEnergyHelper.cuh"
 
 namespace cg = cooperative_groups;
 
@@ -316,11 +316,7 @@ __inline__ __device__ void EnergyProcessor::absorbIntoObject(SimulationData& dat
             energyToTransfer = particle->energy;
         }
         if (object->type == ObjectType_Cell) {
-            auto& cell = object->typeData.cell;
-
-            // Absorbed energy is no food from prey
-            FoodHelper::mixFood(cell, cell.rawEnergy, energyToTransfer, 0.0f, NoFoodColor);
-            cell.rawEnergy += energyToTransfer;
+            RawEnergyHelper::add(object->typeData.cell, particle->color, energyToTransfer);
         } else {
             object->typeData.freeCell.energy += energyToTransfer;
         }

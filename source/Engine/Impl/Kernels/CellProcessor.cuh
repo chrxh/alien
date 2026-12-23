@@ -3,7 +3,6 @@
 #include <Data/CellTypeConstants.h>
 
 #include "ConstructorHelper.cuh"
-#include "FoodHelper.cuh"
 #include "MuscleProcessor.cuh"
 
 class CellProcessor
@@ -27,6 +26,11 @@ private:
     __inline__ __device__ static void cellStateTransition_applyNextState(Object* object);
     __inline__ __device__ static void headUpdate_calcFutureValue(SimulationData& data, Object* object);
     __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data, Object* object);
+
+    __inline__ __device__ static void performRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject);
+    __inline__ __device__ static void calcAcceptedRawEnergyColors(Object* digestor, bool* acceptedColors);
+    __inline__ __device__ static float getMaxRawEnergyFlow(Object* digestor);
+    __inline__ __device__ static float getRetainedRawEnergyFraction(Digestor const& digestor, Digestor const& connectedDigestor);
 
     __inline__ __device__ static float getInitialAngelSpan(Object* cell, int connectionIndex1, int connectionIndex2);
     __inline__ __device__ static float getInitialAngelSpan(Object* cell, Object* connectedObject1, Object* connectedObject2);
@@ -355,52 +359,103 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
         }
 
         // Flow of raw energy
-        {
-            if (object->typeData.cell.cellState == CellState_Ready && connectedObject->typeData.cell.cellState == CellState_Ready
-                && connectedObject->typeData.cell.rawEnergy < SimulationParameters::maxRawEnergyThresholdForConduction) {
-
-                auto flow = 0.0f;
-                auto maxFlow = 0.0f;
-                if (connectedObject->typeData.cell.cellType == CellType_Digestor) {
-                    maxFlow += connectedObject->typeData.cell.cellTypeData.digestor.rawEnergyConductivity
-                        * cudaSimulationParameters.maxRawEnergyConductivity.value[connectedObject->color] * 3.0f;
-                    if (object->typeData.cell.cellType == CellType_Digestor) {
-                        maxFlow += object->typeData.cell.cellTypeData.digestor.rawEnergyConductivity
-                            * cudaSimulationParameters.maxRawEnergyConductivity.value[object->color] * 3.0f;
-
-                        auto cellConversionRate = 1.0f - object->typeData.cell.cellTypeData.digestor.rawEnergyConductivity;
-                        auto connectedObjectConversionRate = 1.0f - connectedObject->typeData.cell.cellTypeData.digestor.rawEnergyConductivity;
-                        if (cellConversionRate == 0 && connectedObjectConversionRate == 0) {
-                            cellConversionRate = 1;
-                            connectedObjectConversionRate = 1;
-                        }
-
-                        auto targetEnergy = (object->typeData.cell.rawEnergy + connectedObject->typeData.cell.rawEnergy) * cellConversionRate
-                            / (cellConversionRate + connectedObjectConversionRate);
-                        flow = max(object->typeData.cell.rawEnergy - targetEnergy, 0.0f);
-                    } else {
-                        flow = object->typeData.cell.rawEnergy;
-                    }
-                }
-
-                flow = min(maxFlow, flow);
-                if (flow > 0) {
-                    auto orig = atomicAdd(&object->typeData.cell.rawEnergy, -flow);
-                    if (orig < 0) {
-                        atomicAdd(&object->typeData.cell.rawEnergy, flow);
-                    } else {
-                        auto origConnected = atomicAdd(&connectedObject->typeData.cell.rawEnergy, flow);
-
-                        // The raw energy carries its share of prey into the digestor
-                        if (flow > NEAR_ZERO) {
-                            auto const& source = object->typeData.cell;
-                            FoodHelper::mixFood(connectedObject->typeData.cell, origConnected, flow, toFloat(source.foodShare) / 255.0f, source.foodColor);
-                        }
-                    }
-                }
-            }
+        if (connectedObject->typeData.cell.cellType == CellType_Digestor && connectedObject->typeData.cell.cellState == CellState_Ready
+            && object->typeData.cell.cellState == CellState_Ready) {
+            performRawEnergyFlowIntoDigestor(object, connectedObject);
         }
     }
+}
+
+__inline__ __device__ void CellProcessor::performRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject)
+{
+    auto& cell = object->typeData.cell;
+    auto& connectedCell = connectedObject->typeData.cell;
+    if (cell.getRawEnergy() <= 0) {
+        return;
+    }
+    bool acceptedColors[MAX_COLORS];
+    calcAcceptedRawEnergyColors(connectedObject, acceptedColors);
+
+    auto maxFlow = getMaxRawEnergyFlow(connectedObject);
+    auto retainedFraction = 0.0f;
+    if (cell.cellType == CellType_Digestor) {
+        maxFlow += getMaxRawEnergyFlow(object);
+        retainedFraction = getRetainedRawEnergyFraction(cell.cellTypeData.digestor, connectedCell.cellTypeData.digestor);
+    }
+
+    float flows[MAX_COLORS];
+    auto totalFlow = 0.0f;
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        flows[color] = 0.0f;
+        if (!acceptedColors[color]) {
+            continue;
+        }
+        auto retainedEnergy = (cell.rawEnergies[color] + connectedCell.rawEnergies[color]) * retainedFraction;
+        flows[color] = max(cell.rawEnergies[color] - retainedEnergy, 0.0f);
+        totalFlow += flows[color];
+    }
+    if (totalFlow <= 0) {
+        return;
+    }
+
+    auto flowFactor = min(maxFlow / totalFlow, 1.0f);
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        auto flow = flows[color] * flowFactor;
+        if (flow > 0) {
+            atomicAdd(&cell.rawEnergies[color], -flow);
+            atomicAdd(&connectedCell.rawEnergies[color], flow);
+        }
+    }
+}
+
+__inline__ __device__ void CellProcessor::calcAcceptedRawEnergyColors(Object* digestor, bool* acceptedColors)
+{
+    auto const& cell = digestor->typeData.cell;
+    auto const& digestionRules = cudaSimulationParameters.digestionRules.value;
+
+    float maxInputShares[MAX_COLORS];
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        maxInputShares[color] = 0.0f;
+    }
+    auto existsRuleForDigestor = false;
+    for (int i = 0; i < digestionRules.numRules; ++i) {
+        auto const& rule = digestionRules.rules[i];
+        if (rule.digestorColor != digestor->color) {
+            continue;
+        }
+        existsRuleForDigestor = true;
+        auto inputColor1 = calcMod(rule.inputColor1, MAX_COLORS);
+        maxInputShares[inputColor1] = max(maxInputShares[inputColor1], rule.getInputShare1());
+        if (rule.getInputShare2() > 0) {
+            auto inputColor2 = calcMod(rule.inputColor2.value, MAX_COLORS);
+            maxInputShares[inputColor2] = max(maxInputShares[inputColor2], rule.getInputShare2());
+        }
+    }
+
+    if (!existsRuleForDigestor) {
+        auto accepted = cell.getRawEnergy() < SimulationParameters::maxRawEnergyThresholdForConduction;
+        for (int color = 0; color < MAX_COLORS; ++color) {
+            acceptedColors[color] = accepted;
+        }
+        return;
+    }
+    for (int color = 0; color < MAX_COLORS; ++color) {
+        acceptedColors[color] = cell.rawEnergies[color] < maxInputShares[color] * SimulationParameters::maxRawEnergyThresholdForConduction;
+    }
+}
+
+__inline__ __device__ float CellProcessor::getMaxRawEnergyFlow(Object* digestor)
+{
+    return digestor->typeData.cell.cellTypeData.digestor.rawEnergyConductivity * cudaSimulationParameters.maxRawEnergyConductivity.value[digestor->color]
+        * 3.0f;
+}
+
+__inline__ __device__ float CellProcessor::getRetainedRawEnergyFraction(Digestor const& digestor, Digestor const& connectedDigestor)
+{
+    auto conversionRate = 1.0f - digestor.rawEnergyConductivity;
+    auto connectedConversionRate = 1.0f - connectedDigestor.rawEnergyConductivity;
+    auto sumConversionRates = conversionRate + connectedConversionRate;
+    return sumConversionRates > 0 ? conversionRate / sumConversionRates : 0.5f;
 }
 
 __device__ __inline__ float CellProcessor::getInitialAngelSpan(Object* object, int connectionIndex1, int connectionIndex2)

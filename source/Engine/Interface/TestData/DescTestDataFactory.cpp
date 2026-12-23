@@ -70,7 +70,8 @@ ObjectDesc DescTestDataFactory::createNonDefaultObjectDesc(ObjectParameter objec
             .type(CellDesc()
                       .neuralNetwork(nn)
                       .usableEnergy(150.0f)
-                      .rawEnergy(12.5f)
+                      .rawEnergy(12.5f, 2)
+                      .rawEnergy(7.5f, 6)
                       .age(42)
                       .cellState(false)
                       .geneIndex(42)
@@ -819,7 +820,7 @@ CellTypeDesc DescTestDataFactory::createNonDefaultCellTypeDesc(ObjectParameter o
     case CellType_Detonator:
         return DetonatorDesc().countdown(23);
     case CellType_Digestor:
-        return DigestorDesc().rawEnergyConductivity(0.7f);
+        return DigestorDesc().rawEnergyConductivity(0.7f).byproductEnergy(12.5f).byproductColor(4);
     case CellType_Memory: {
         MemoryModeDesc memoryModeDesc;
         switch (memoryMode) {
