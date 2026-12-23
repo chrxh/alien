@@ -3255,6 +3255,34 @@ TEST_F(ConstructorTests, constructionId_continuedBranch)
     EXPECT_EQ(7, newObjects.front().getCellRef()._constructionId);
 }
 
+TEST_F(ConstructorTests, eventPos_constructedCellInReusedMemory)
+{
+    auto createDataWithConstructor = [&](CellTypeDesc const& cellType) {
+        return ContentDesc().addCreature(
+            {
+                ObjectDesc()
+                    .id(1)
+                    .pos({100.0f, 100.0f})
+                    .type(CellDesc().usableEnergy(getConstructorEnergy()).cellType(cellType).constructor(ConstructorDesc().geneIndex(1).separation(false))),
+            },
+            CreatureDesc().id(0),
+            GenomeDesc().genes({
+                GeneDesc(),
+                GeneDesc().nodes({NodeDesc(), NodeDesc()}),
+            }));
+    };
+    auto signalEntry = SignalEntryDesc().channels(std::vector<float>(STANDARD_NEURONS_PER_CELL, 1.0f));
+    auto filledMemory = MemoryDesc().signalEntries(std::vector<SignalEntryDesc>(MAX_CELL_MEMORY_ENTRIES, signalEntry));
+
+    _simulationFacade->setSimulationData(createDataWithConstructor(filledMemory));
+    _simulationFacade->setSimulationData(createDataWithConstructor(BaseDesc()));
+    _simulationFacade->testOnly_calcTimestepWithCellFunctions();
+
+    auto newObjects = _simulationFacade->getSimulationData().getOtherObjects({1});
+    ASSERT_EQ(1, newObjects.size());
+    EXPECT_TRUE(approxCompare(RealVector2D(), newObjects.front().getCellRef()._eventPos));
+}
+
 enum class Separation
 {
     No,

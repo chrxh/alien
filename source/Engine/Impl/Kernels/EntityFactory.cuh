@@ -996,6 +996,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
     cell.lastUpdate = 0;
     cell.event = CellEvent_No;
     cell.eventCounter = 0;
+    cell.eventPos = {0, 0};
     cell.initRenderingData();
 
     switch (cellTypeNode->cellType) {
