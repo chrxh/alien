@@ -1,5 +1,14 @@
 # Release notes
 
+## [5.0.0-beta.12] - 2026-12-23
+### Added
+- engine: digestion rules that set which colors of food digestors convert, how efficiently and into which byproduct
+- engine: digestors release byproducts as free cells that can feed other creatures
+
+### Changed
+- engine: cells store raw energy separately for each color of its source
+- engine: size protection can be set per color of the attacked cell
+
 ## [5.0.0-beta.11] - 2026-12-21
 ### Changed
 - engine: faster simulation of small worlds
