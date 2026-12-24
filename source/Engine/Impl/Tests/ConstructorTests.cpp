@@ -1884,6 +1884,7 @@ TEST_P(ConstructorTests_AllShapes, generateShape_genericCheck)
             } else {
                 EXPECT_EQ(CellState_Ready, newObject.getCellRef()._cellState);
             }
+            EXPECT_EQ(RealVector2D(), newObject.getCellRef()._eventPos);
             EXPECT_TRUE(actualData.hasConnection(hostObject, newObject));
         }
     }
