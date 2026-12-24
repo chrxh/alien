@@ -217,4 +217,5 @@ private:
     std::optional<StatisticsEntry> _statisticsEntry;
     std::shared_ptr<SimulationStatistics> _cudaSimulationStatistics;
     std::shared_ptr<SimulationStatistics> _cudaPreviewStatistics;
+    std::shared_ptr<BodyFormMap> _cudaBodyFormMap;
 };

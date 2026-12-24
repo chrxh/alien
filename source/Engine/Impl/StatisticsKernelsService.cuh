@@ -20,6 +20,7 @@ public:
         KernelLaunchSettings const& launchSettings,
         SimulationData const& data,
         SimulationStatistics const& simulationStatistics,
+        BodyFormMap const& bodyFormMap,
         bool lineageAccumulatorGCNeeded);
 
 private:

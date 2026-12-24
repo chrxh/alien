@@ -76,6 +76,7 @@ namespace
     // the attack and muscle rates are additionally averaged over the creatures
     MetricDef const Metrics[StatisticsWindow::NumMetrics] = {
         {"Creatures", "Creatures", 0, 0, 140.0f},
+        {"Body forms", "Body forms", 0, 0, 90.0f},
         {"Avg cells", "Avg cells", 1, 1, 82.0f},
         {"Avg nodes", "Avg nodes", 1, 1, 82.0f},
         {"Avg generation", "Avg generation", 0, 0, 105.0f},
@@ -229,23 +230,25 @@ namespace
         case 0:
             return entry.numCreatures;
         case 1:
-            return entry.numCreatures > 0 ? entry.sumCreatureCells / entry.numCreatures : 0.0;
+            return entry.numBodyForms;
         case 2:
-            return entry.numGenomes > 0 ? entry.sumGenomeNodes / entry.numGenomes : 0.0;
+            return entry.numCreatures > 0 ? entry.sumCreatureCells / entry.numCreatures : 0.0;
         case 3:
-            return entry.numCreatures > 0 ? entry.sumCreatureGenerations / entry.numCreatures : 0.0;
+            return entry.numGenomes > 0 ? entry.sumGenomeNodes / entry.numGenomes : 0.0;
         case 4:
-            return entry.numGenomes > 0 ? entry.sumMutationRates / entry.numGenomes : 0.0;
+            return entry.numCreatures > 0 ? entry.sumCreatureGenerations / entry.numCreatures : 0.0;
         case 5:
-            return entry.sumCreatureEnergy;
+            return entry.numGenomes > 0 ? entry.sumMutationRates / entry.numGenomes : 0.0;
         case 6:
-            return lastEntry ? calcRate(entry.numCreatedCreatures, lastEntry->numCreatedCreatures, rateDelta) : std::numeric_limits<double>::quiet_NaN();
+            return entry.sumCreatureEnergy;
         case 7:
-            return lastEntry ? calcRate(entry.totalMutations, lastEntry->totalMutations, rateDelta) : std::numeric_limits<double>::quiet_NaN();
+            return lastEntry ? calcRate(entry.numCreatedCreatures, lastEntry->numCreatedCreatures, rateDelta) : std::numeric_limits<double>::quiet_NaN();
         case 8:
+            return lastEntry ? calcRate(entry.totalMutations, lastEntry->totalMutations, rateDelta) : std::numeric_limits<double>::quiet_NaN();
+        case 9:
             return lastEntry && entry.numCreatures > 0 ? calcRate(entry.totalAttackedEnergy, lastEntry->totalAttackedEnergy, rateDelta) / entry.numCreatures
                                                        : std::numeric_limits<double>::quiet_NaN();
-        case 9:
+        case 10:
             return lastEntry && entry.numCreatures > 0 ? calcRate(entry.totalMuscleActivity, lastEntry->totalMuscleActivity, rateDelta) / entry.numCreatures
                                                        : std::numeric_limits<double>::quiet_NaN();
         default:

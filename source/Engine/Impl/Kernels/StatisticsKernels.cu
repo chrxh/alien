@@ -61,16 +61,23 @@ namespace
     }
 }
 
-__global__ void cudaResetStatistics(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaResetStatistics(SimulationData data, SimulationStatistics statistics, BodyFormMap bodyFormMap)
 {
     if (threadIdx.x == 0 && blockIdx.x == 0) {
         statistics.resetObjectStatistics();
         statistics.resetLineageMapCounters();
+        bodyFormMap.resetCounters();
     }
     {
         auto const partition = calcSystemThreadPartition(statistics.getNumLineageSlotsToReset());
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             statistics.resetLineageSlot(index);
+        }
+    }
+    {
+        auto const partition = calcSystemThreadPartition(bodyFormMap.getNumSlotsToReset());
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            bodyFormMap.resetSlot(index);
         }
     }
     {
@@ -112,7 +119,7 @@ namespace
     }
 }
 
-__global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, SimulationStatistics statistics, BodyFormMap bodyFormMap)
 {
     {
         auto& particles = data.entities.energies;
@@ -147,6 +154,7 @@ __global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, Simu
             auto slotIndex = statistics.insertOrFindLineageSlot(creature->lineageId, creature->genomeColorBitset);
             if (slotIndex != SimulationStatistics::NoLineageSlot) {
                 statistics.addLineageCreatureData(slotIndex, creature->numCells, creature->generation);
+                statistics.addCreatureToBodyForm(slotIndex, creature->genome->bodyForm, bodyFormMap);
                 cacheLineageSlot(creature, slotIndex);
             }
         } else if (origCreatureIndex != 0) {
@@ -189,11 +197,12 @@ __global__ void cudaCollectGenomeAndEnergyStatistics(SimulationData data, Simula
     }
 }
 
-__global__ void cudaCompactLineageStatistics(SimulationStatistics statistics)
+__global__ void cudaCompactLineageStatistics(SimulationStatistics statistics, BodyFormMap bodyFormMap)
 {
     if (threadIdx.x == 0 && blockIdx.x == 0) {
         statistics.finishObjectStatistics();
         statistics.saveNumUsedLineageSlots();
+        bodyFormMap.saveNumUsedSlots();
     }
     {
         auto const partition = calcSystemThreadPartition(statistics.getNumUsedLineageSlots());

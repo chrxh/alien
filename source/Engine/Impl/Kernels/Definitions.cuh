@@ -25,6 +25,7 @@ struct TOs;
 struct SimulationParameters;
 struct KernelLaunchSettings;
 class SimulationStatistics;
+class BodyFormMap;
 
 class SimulationKernelsService;
 class DataAccessKernelsService;

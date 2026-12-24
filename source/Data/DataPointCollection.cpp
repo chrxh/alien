@@ -7,6 +7,7 @@ ColorOverallDataPoint ColorOverallDataPoint::operator+(ColorOverallDataPoint con
     ColorOverallDataPoint result;
     result.numCreatures = numCreatures + other.numCreatures;
     result.numGenomes = numGenomes + other.numGenomes;
+    result.numBodyForms = numBodyForms + other.numBodyForms;
     result.sumCreatureCells = sumCreatureCells + other.sumCreatureCells;
     result.sumCreatureGenerations = sumCreatureGenerations + other.sumCreatureGenerations;
     result.sumGenomeNodes = sumGenomeNodes + other.sumGenomeNodes;
@@ -24,6 +25,7 @@ ColorOverallDataPoint ColorOverallDataPoint::operator/(double divisor) const
     ColorOverallDataPoint result;
     result.numCreatures = numCreatures / divisor;
     result.numGenomes = numGenomes / divisor;
+    result.numBodyForms = numBodyForms / divisor;
     result.sumCreatureCells = sumCreatureCells / divisor;
     result.sumCreatureGenerations = sumCreatureGenerations / divisor;
     result.sumGenomeNodes = sumGenomeNodes / divisor;
@@ -45,6 +47,7 @@ LineageDataPoint LineageDataPoint::operator+(LineageDataPoint const& other) cons
     result.maxCreatureGeneration = std::max(maxCreatureGeneration, other.maxCreatureGeneration);
     result.numCreatures = numCreatures + other.numCreatures;
     result.numGenomes = numGenomes + other.numGenomes;
+    result.numBodyForms = numBodyForms + other.numBodyForms;
     result.sumCreatureCells = sumCreatureCells + other.sumCreatureCells;
     result.sumCreatureGenerations = sumCreatureGenerations + other.sumCreatureGenerations;
     result.sumGenomeNodes = sumGenomeNodes + other.sumGenomeNodes;
@@ -65,6 +68,7 @@ LineageDataPoint LineageDataPoint::operator/(double divisor) const
     result.maxCreatureGeneration = maxCreatureGeneration;
     result.numCreatures = numCreatures / divisor;
     result.numGenomes = numGenomes / divisor;
+    result.numBodyForms = numBodyForms / divisor;
     result.sumCreatureCells = sumCreatureCells / divisor;
     result.sumCreatureGenerations = sumCreatureGenerations / divisor;
     result.sumGenomeNodes = sumGenomeNodes / divisor;

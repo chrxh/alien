@@ -12,6 +12,7 @@ struct ColorOverallDataPoint
 {
     double numCreatures = 0;
     double numGenomes = 0;
+    double numBodyForms = 0;
     double sumCreatureCells = 0;
     double sumCreatureGenerations = 0;
     double sumGenomeNodes = 0;
@@ -33,6 +34,7 @@ struct LineageDataPoint
     uint32_t maxCreatureGeneration = 0;  // Only meaningful in recent samples
     double numCreatures = 0;
     double numGenomes = 0;
+    double numBodyForms = 0;
     double sumCreatureCells = 0;
     double sumCreatureGenerations = 0;
     double sumGenomeNodes = 0;

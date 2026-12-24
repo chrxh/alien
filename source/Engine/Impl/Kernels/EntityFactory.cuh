@@ -335,7 +335,7 @@ __inline__ __device__ Genome* EntityFactory::createGenomeFromTO(TOs const& to, i
         }
     }
 
-    GeneGraphProcessor::updateTransitiveNumCells(*_data, genome);
+    GeneGraphProcessor::updateDerivedData(*_data, genome);
 
     return genome;
 }

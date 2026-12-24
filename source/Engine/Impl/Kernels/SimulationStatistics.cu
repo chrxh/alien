@@ -30,6 +30,8 @@ namespace
             lineage.sumGenomeNodes += group.sumGenomeNodes;
             lineage.sumMutationRates += group.sumMutationRates;
             lineage.sumCreatureEnergy += group.sumCreatureEnergy;
+            lineage.numBodyForms += group.numBodyForms;
+            lineage.numOverallBodyForms += group.numOverallBodyForms;
             lineage.numCreatedCreatures += group.numCreatedCreatures;
             lineage.totalMutations += group.totalMutations;
             lineage.totalAttackedEnergy += group.totalAttackedEnergy;

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -2312,6 +2313,7 @@ namespace
     auto constexpr Id_ColorColumns_TotalMutations = 8;
     auto constexpr Id_ColorColumns_TotalAttackedEnergy = 9;
     auto constexpr Id_ColorColumns_TotalMuscleActivity = 10;
+    auto constexpr Id_ColorColumns_NumBodyForms = 11;
 
     auto constexpr Id_LineageTimeline_ColorBitset = 3;
     auto constexpr Id_LineageTimeline_RepresentativeCellId = 4;
@@ -2326,12 +2328,14 @@ namespace
     auto constexpr Id_LineageTimeline_TotalMutations = 13;
     auto constexpr Id_LineageTimeline_TotalAttackedEnergy = 14;
     auto constexpr Id_LineageTimeline_TotalMuscleActivity = 15;
+    auto constexpr Id_LineageTimeline_NumBodyForms = 16;
 
     // Metric columns are plot statistics and are stored as float to halve the serialized size; the exact values stay double in memory
     struct ColorTimeline
     {
         std::vector<float> numCreatures;
         std::vector<float> numGenomes;
+        std::vector<float> numBodyForms;
         std::vector<float> sumCreatureCells;
         std::vector<float> sumCreatureGenerations;
         std::vector<float> sumGenomeNodes;
@@ -2358,6 +2362,7 @@ namespace
         std::vector<uint64_t> representativeCellId;
         std::vector<float> numCreatures;
         std::vector<float> numGenomes;
+        std::vector<float> numBodyForms;
         std::vector<float> sumCreatureCells;
         std::vector<float> sumCreatureGenerations;
         std::vector<float> sumGenomeNodes;
@@ -2384,6 +2389,7 @@ namespace
     std::vector<LineageColumnDesc> const LineageColumnDescs = {
         {Id_LineageTimeline_NumCreatures, &LineageTimeline::numCreatures, &LineageDataPoint::numCreatures},
         {Id_LineageTimeline_NumGenomes, &LineageTimeline::numGenomes, &LineageDataPoint::numGenomes},
+        {Id_LineageTimeline_NumBodyForms, &LineageTimeline::numBodyForms, &LineageDataPoint::numBodyForms},
         {Id_LineageTimeline_SumCreatureCells, &LineageTimeline::sumCreatureCells, &LineageDataPoint::sumCreatureCells},
         {Id_LineageTimeline_SumCreatureGenerations, &LineageTimeline::sumCreatureGenerations, &LineageDataPoint::sumCreatureGenerations},
         {Id_LineageTimeline_SumGenomeNodes, &LineageTimeline::sumGenomeNodes, &LineageDataPoint::sumGenomeNodes},
@@ -2404,6 +2410,7 @@ namespace
     std::vector<ColorColumnDesc> const ColorColumnDescs = {
         {Id_ColorColumns_NumCreatures, &ColorTimeline::numCreatures, &ColorOverallDataPoint::numCreatures},
         {Id_ColorColumns_NumGenomes, &ColorTimeline::numGenomes, &ColorOverallDataPoint::numGenomes},
+        {Id_ColorColumns_NumBodyForms, &ColorTimeline::numBodyForms, &ColorOverallDataPoint::numBodyForms},
         {Id_ColorColumns_SumCreatureCells, &ColorTimeline::sumCreatureCells, &ColorOverallDataPoint::sumCreatureCells},
         {Id_ColorColumns_SumCreatureGenerations, &ColorTimeline::sumCreatureGenerations, &ColorOverallDataPoint::sumCreatureGenerations},
         {Id_ColorColumns_SumGenomeNodes, &ColorTimeline::sumGenomeNodes, &ColorOverallDataPoint::sumGenomeNodes},
@@ -2417,8 +2424,9 @@ namespace
 
     bool colorTimelinesEqual(ColorTimeline const& left, ColorTimeline const& right)
     {
+        auto equalOrBothNan = [](float lhs, float rhs) { return lhs == rhs || (std::isnan(lhs) && std::isnan(rhs)); };
         for (auto const& [id, column, field] : ColorColumnDescs) {
-            if (left.*column != right.*column) {
+            if (!std::ranges::equal(left.*column, right.*column, equalOrBothNan)) {
                 return false;
             }
         }
@@ -2529,11 +2537,17 @@ namespace
         }
     }
 
+    std::vector<float> fillMissingValuesWithNan(std::vector<float> values, size_t numSamples)
+    {
+        values.resize(numSamples, std::numeric_limits<float>::quiet_NaN());
+        return values;
+    }
+
     template <typename Sample, typename Timeline, typename Columns>
     void applyDataColumns(std::vector<Sample>& samples, Timeline const& timeline, Columns const& columns)
     {
         for (auto const& [id, column, field] : columns) {
-            for (auto&& [sample, value] : std::views::zip(samples, timeline.*column)) {
+            for (auto&& [sample, value] : std::views::zip(samples, fillMissingValuesWithNan(timeline.*column, samples.size()))) {
                 sample.data.*field = value;
             }
         }
@@ -2568,7 +2582,7 @@ namespace
 
         for (auto const& [colorBitset, columns] : timeline.colorTimelines) {
             for (auto const& [id, column, field] : ColorColumnDescs) {
-                for (auto&& [sample, value] : std::views::zip(result, columns.*column)) {
+                for (auto&& [sample, value] : std::views::zip(result, fillMissingValuesWithNan(columns.*column, result.size()))) {
                     sample.data[colorBitset].*field = value;
                 }
             }
