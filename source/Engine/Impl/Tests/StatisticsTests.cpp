@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <iterator>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -8,11 +9,30 @@
 #include <Data/Descs.h>
 
 #include <Engine/Interface/SimulationFacade.h>
+#include <Engine/Interface/StatisticsConverterService.h>
 
 #include "MutationTestsBase.h"
 
 class StatisticsTests : public MutationTestsBase
-{};
+{
+protected:
+    void addSingleCellCreatures(ContentDesc& data, int numCreatures, int lineageId, GenomeDesc const& genome, CellDesc const& cell = CellDesc()) const
+    {
+        for (int i = 0; i < numCreatures; ++i) {
+            auto pos = RealVector2D{toFloat(data._objects.size()) * 10.0f, 10.0f};
+            data.addCreature({ObjectDesc().pos(pos).type(cell)}, CreatureDesc().lineageId(lineageId), genome);
+        }
+    }
+
+    GeneDesc createGene(int numNodes, NodeDesc const& node = NodeDesc()) const { return GeneDesc().nodes(std::vector(numNodes, node)); }
+
+    std::vector<GeneDesc> createGenesWithLimbs(int numBodyNodes, int numLimbs, int numLimbNodes, int numLimbConcatenations = 1) const
+    {
+        auto bodyGene = createGene(numBodyNodes);
+        bodyGene._nodes.front()._constructor = ConstructorGenomeDesc().geneIndex(1).numBranches(numLimbs).numConcatenations(numLimbConcatenations);
+        return {bodyGene, createGene(numLimbNodes)};
+    }
+};
 
 TEST_F(StatisticsTests, basicCounts)
 {
@@ -83,6 +103,96 @@ TEST_F(StatisticsTests, lineageBrokenDownByGenomeColors)
     EXPECT_EQ(3, lineage.numCreatures);
     EXPECT_EQ((1u << 2) | (1u << 5) | (1u << 7), lineage.colorBitset);
     EXPECT_EQ(2u, lineage.representativeCellId);
+}
+
+TEST_F(StatisticsTests, bodyForms)
+{
+    auto smallGenome = GenomeDesc().genes({createGene(1)});
+    auto smallGenomeOtherColor = GenomeDesc().genes({createGene(1, NodeDesc().color(3))});
+    auto mediumGenome = GenomeDesc().genes({createGene(5)});
+    auto largeGenome1 = GenomeDesc().genes({createGene(12)});
+    auto largeGenome2 = GenomeDesc().genes({createGene(13)});
+
+    ContentDesc data;
+    addSingleCellCreatures(data, 10, 1, smallGenome);
+    addSingleCellCreatures(data, 9, 1, mediumGenome);
+    addSingleCellCreatures(data, 6, 1, largeGenome1);
+    addSingleCellCreatures(data, 6, 2, largeGenome2);
+    addSingleCellCreatures(data, 10, 2, smallGenomeOtherColor);
+    addSingleCellCreatures(data, 11, 3, smallGenome);
+    _simulationFacade->setSimulationData(data);
+
+    auto entries = _simulationFacade->getStatisticsEntry();
+    ASSERT_EQ(3, entries.lineageEntries.size());
+    EXPECT_EQ(1u, entries.lineageEntries.at(0).numBodyForms);
+    EXPECT_EQ(1u, entries.lineageEntries.at(1).numBodyForms);
+    EXPECT_EQ(1u, entries.lineageEntries.at(2).numBodyForms);
+
+    // The small form occurs in two lineages, the large one reaches the minimum number of creatures only in both lineages together
+    auto dataPoints = StatisticsConverterService::get().convert(entries, 0);
+    EXPECT_EQ(2.0, dataPoints.overall.at(1u << 0).numBodyForms);
+    EXPECT_EQ(1.0, dataPoints.overall.at(1u << 3).numBodyForms);
+}
+
+TEST_F(StatisticsTests, bodyForms_similarGenomes)
+{
+    auto muscle = NodeDesc().cellType(MuscleGenomeDesc());
+    auto seed = NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(1).separation(true));
+    auto otherSeed = NodeDesc().constructor(ConstructorGenomeDesc().geneIndex(2).separation(true));
+
+    struct TestCase
+    {
+        std::string description;
+        std::vector<GeneDesc> genes1;
+        std::vector<GeneDesc> genes2;
+        bool sameForm = false;
+    };
+    std::vector<TestCase> testCases = {
+        {"5 and 6 cells", {createGene(5)}, {createGene(6)}, true},
+        {"6 and 7 cells", {createGene(6)}, {createGene(7)}, false},
+        {"1 and 2 muscles", {createGene(1, muscle)}, {createGene(2, muscle)}, true},
+        {"5 and 6 muscles", {createGene(5, muscle)}, {createGene(6, muscle)}, false},
+        {"1 and 2 limbs", createGenesWithLimbs(8, 1, 1), createGenesWithLimbs(7, 2, 1), false},
+        {"3 and 4 limbs", createGenesWithLimbs(7, 3, 1), createGenesWithLimbs(7, 4, 1), true},
+        {"limbs with 3 and 4 cells", createGenesWithLimbs(7, 1, 1, 3), createGenesWithLimbs(7, 1, 4), true},
+        {"limbs with 4 and 5 cells", createGenesWithLimbs(7, 1, 4), createGenesWithLimbs(6, 1, 1, 5), false},
+        {"with and without seed", {createGene(1, seed), createGene(9)}, {createGene(9)}, true},
+        {"small and large seed", {GeneDesc().nodes({seed, otherSeed, seed}), createGene(1), createGene(9, muscle)}, {createGene(9, muscle)}, true},
+    };
+    for (auto const& [description, genes1, genes2, sameForm] : testCases) {
+        SCOPED_TRACE(description);
+
+        ContentDesc data;
+        addSingleCellCreatures(data, 5, 1, GenomeDesc().genes(genes1));
+        addSingleCellCreatures(data, 5, 1, GenomeDesc().genes(genes2));
+        _simulationFacade->setSimulationData(data);
+
+        auto entries = _simulationFacade->getStatisticsEntry();
+        ASSERT_EQ(1, entries.lineageEntries.size());
+        EXPECT_EQ(sameForm ? 1u : 0u, entries.lineageEntries.front().numBodyForms);
+    }
+}
+
+TEST_F(StatisticsTests, bodyForms_mutatedGenomes)
+{
+    // Each constructor removes one of the three nodes from its genome before it builds an offspring
+    auto constructor = ConstructorDesc().separation(true).autoTriggerInterval(TIMESTEPS_PER_CELL_FUNCTION);
+    auto constructorCell = CellDesc().usableEnergy(_parameters.normalCellEnergy.value[0] * 3).constructor(constructor);
+    ContentDesc data;
+    for (int i = 0; i < 4; ++i) {
+        auto genome = GenomeDesc().genes({createGene(3)});
+        genome._mutationRates._trimGeneMutation = TrimGeneMutationDesc().geneProbability(1.0f);
+        addSingleCellCreatures(data, 1, 1, genome, constructorCell);
+        data._creatures.back()._mutationState = MutationState_NotMutated;
+    }
+    addSingleCellCreatures(data, 4, 1, GenomeDesc().genes({createGene(2)}));
+
+    _simulationFacade->setSimulationData(data);
+    EXPECT_EQ(0u, _simulationFacade->getStatisticsEntry().numBodyFormsByColorBitset.at(1u << 0));
+
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+    ASSERT_EQ(12, _simulationFacade->getSimulationData()._creatures.size());
+    EXPECT_EQ(1u, _simulationFacade->getStatisticsEntry().numBodyFormsByColorBitset.at(1u << 0));
 }
 
 TEST_F(StatisticsTests, objectStatistics)

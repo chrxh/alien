@@ -30,6 +30,7 @@ namespace
             lineage.sumGenomeNodes += group.sumGenomeNodes;
             lineage.sumMutationRates += group.sumMutationRates;
             lineage.sumCreatureEnergy += group.sumCreatureEnergy;
+            lineage.numBodyForms += group.numBodyForms;
             lineage.numCreatedCreatures += group.numCreatedCreatures;
             lineage.totalMutations += group.totalMutations;
             lineage.totalAttackedEnergy += group.totalAttackedEnergy;
@@ -42,7 +43,7 @@ namespace
 void SimulationStatistics::init()
 {
     CudaMemoryManager::getInstance().acquireMemory<StatisticsControl>(1, _control);
-    CudaMemoryManager::getInstance().acquireMemory<ObjectStatisticsEntry>(1, _objectStatisticsEntry);
+    CudaMemoryManager::getInstance().acquireMemory<TimestepStatistics>(1, _timestepStatistics);
     CudaMemoryManager::getInstance().acquireMemory<LineageStatisticsEntry>(LineageStatisticsEntriesCapacity, _lineageStatisticsEntries);
     _lineageMap.init();
     for (auto& map : _accumulatorMaps) {
@@ -50,13 +51,13 @@ void SimulationStatistics::init()
     }
 
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(_control, 0, sizeof(StatisticsControl)));
-    CHECK_FOR_DEVICE_ERRORS(cudaMemset(_objectStatisticsEntry, 0, sizeof(ObjectStatisticsEntry)));
+    CHECK_FOR_DEVICE_ERRORS(cudaMemset(_timestepStatistics, 0, sizeof(TimestepStatistics)));
 }
 
 void SimulationStatistics::free()
 {
     CudaMemoryManager::getInstance().freeMemory(_control);
-    CudaMemoryManager::getInstance().freeMemory(_objectStatisticsEntry);
+    CudaMemoryManager::getInstance().freeMemory(_timestepStatistics);
     CudaMemoryManager::getInstance().freeMemory(_lineageStatisticsEntries);
     _lineageMap.free();
     for (auto& map : _accumulatorMaps) {
@@ -66,8 +67,12 @@ void SimulationStatistics::free()
 
 StatisticsEntry SimulationStatistics::getStatisticsEntry() const
 {
+    OverallStatistics overall;
+    CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&overall, &_timestepStatistics->overall, sizeof(OverallStatistics), cudaMemcpyDeviceToHost));
+
     StatisticsEntry result;
-    CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&result.objectStatistics, _objectStatisticsEntry, sizeof(ObjectStatisticsEntry), cudaMemcpyDeviceToHost));
+    result.objectStatistics = overall.objectStatistics;
+    std::ranges::copy(overall.numBodyFormsByColorBitset, result.numBodyFormsByColorBitset.begin());
 
     auto numEntries = std::min(readControl().numCompactedLineageEntries, static_cast<uint32_t>(LineageStatisticsEntriesCapacity));
     result.colorGroupEntries.resize(numEntries);

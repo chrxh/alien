@@ -492,5 +492,6 @@ struct Genome
     MutationRates mutationRates;
 
     // Temporary data
+    uint32_t bodyForm;
     uint64_t genomeIndex;  // May be invalid
 };

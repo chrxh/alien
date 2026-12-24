@@ -57,6 +57,7 @@ protected:
             colorPoint.totalMutations = base + offset + 8;
             colorPoint.totalAttackedEnergy = base + offset + 9;
             colorPoint.totalMuscleActivity = base + offset + 10;
+            colorPoint.numBodyForms = base + offset + 11;
             result.data.emplace(colorBitset, colorPoint);
         }
         return result;
@@ -80,6 +81,7 @@ protected:
         result.data.totalMutations = base + 12;
         result.data.totalAttackedEnergy = base + 13;
         result.data.totalMuscleActivity = base + 14;
+        result.data.numBodyForms = base + 15;
         return result;
     }
 
@@ -112,6 +114,7 @@ protected:
             EXPECT_EQ(expectedColor.totalMutations, actualColor.totalMutations);
             EXPECT_EQ(expectedColor.totalAttackedEnergy, actualColor.totalAttackedEnergy);
             EXPECT_EQ(expectedColor.totalMuscleActivity, actualColor.totalMuscleActivity);
+            EXPECT_EQ(expectedColor.numBodyForms, actualColor.numBodyForms);
         }
     }
 
@@ -132,6 +135,7 @@ protected:
         EXPECT_EQ(expected.data.totalMutations, actual.data.totalMutations);
         EXPECT_EQ(expected.data.totalAttackedEnergy, actual.data.totalAttackedEnergy);
         EXPECT_EQ(expected.data.totalMuscleActivity, actual.data.totalMuscleActivity);
+        EXPECT_EQ(expected.data.numBodyForms, actual.data.numBodyForms);
     }
 
     void compare(StatisticsHistoryData const& expected, StatisticsHistoryData const& actual)

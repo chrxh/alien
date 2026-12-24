@@ -74,6 +74,18 @@ __global__ void cudaResetStatistics(SimulationData data, SimulationStatistics st
         }
     }
     {
+        auto const partition = calcSystemThreadPartition(SimulationStatistics::BodyFormMapCapacity);
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            statistics.resetBodyFormMapSlot(index);
+        }
+    }
+    {
+        auto const partition = calcSystemThreadPartition(SimulationStatistics::NumColorBitsets);
+        for (int colorBitset = partition.startIndex; colorBitset <= partition.endIndex; colorBitset += partition.step) {
+            statistics.resetNumBodyForms(colorBitset);
+        }
+    }
+    {
         auto& objects = data.entities.objects;
         auto const partition = calcSystemThreadPartition(objects.getNumEntries());
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -147,6 +159,7 @@ __global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, Simu
             auto slotIndex = statistics.insertOrFindLineageSlot(creature->lineageId, creature->genomeColorBitset);
             if (slotIndex != SimulationStatistics::NoLineageSlot) {
                 statistics.addLineageCreatureData(slotIndex, creature->numCells, creature->generation);
+                statistics.addCreatureToBodyForm(slotIndex, creature->genome->bodyForm);
                 cacheLineageSlot(creature, slotIndex);
             }
         } else if (origCreatureIndex != 0) {

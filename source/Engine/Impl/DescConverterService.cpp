@@ -1134,7 +1134,7 @@ void DescConverterService::convertGenomeToTO(
         for (auto const& [nodeIndex, nodeDesc] : geneDesc._nodes | boost::adaptors::indexed(0)) {
             NodeTO& nodeTO = nodeTOs.at(nodeArrayStartIndex + nodeIndex);
             nodeTO.referenceAngle = nodeDesc._referenceAngle;
-            nodeTO.color = nodeDesc._color;
+            nodeTO.color = std::clamp(nodeDesc._color, 0, MAX_COLORS - 1);
             nodeTO.restartConstruction = nodeDesc._restartConstruction;
             nodeTO.neuralNetwork = convert(nodeDesc._neuralNetwork);
 
