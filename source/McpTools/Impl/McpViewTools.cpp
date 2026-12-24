@@ -4,6 +4,7 @@
 #include <cmath>
 #include <ranges>
 #include <format>
+#include <numeric>
 
 #include <boost/json.hpp>
 
@@ -51,7 +52,8 @@ std::vector<McpTool> McpViewTools::getTools(McpToolContext& context)
             .name = "get_statistics",
             .description = "Returns the numbers of objects by type, the numbers of energy particles, the total energy and the largest lineages (groups "
                            "of related creatures) with their sizes. The representative cell of a lineage belongs to its most advanced creature and "
-                           "can be inspected with inspect_objects.",
+                           "can be inspected with inspect_objects. A body form is a combination of body size, limbs, muscles and genome colors that "
+                           "at least 10 creatures share.",
             .inputSchema = McpSchema::object(
                 {{"max_lineages", McpSchema::integer(std::format("Maximum number of lineages to return, default: {}", DefaultMaxLineages), 0, MaxLineages)}}),
             .handler = [this](boost::json::object const& arguments) { return getStatistics(arguments); },
@@ -115,6 +117,7 @@ McpToolResult McpViewTools::getStatistics(boost::json::object const& arguments) 
             {"lineage_id", lineage.lineageId},
             {"creatures", lineage.numCreatures},
             {"genomes", lineage.numGenomes},
+            {"body_forms", lineage.numBodyForms},
             {"average_cells_per_creature", average(lineage.sumCreatureCells, lineage.numCreatures)},
             {"average_generation", average(lineage.sumCreatureGenerations, lineage.numCreatures)},
             {"average_genome_nodes", average(lineage.sumGenomeNodes, lineage.numGenomes)},
@@ -134,6 +137,7 @@ McpToolResult McpViewTools::getStatistics(boost::json::object const& arguments) 
         {"cells", objects.numCellObjects},
         {"energy_particles", objects.numEnergyParticles},
         {"total_energy", objects.totalInternalEnergy},
+        {"body_forms", std::accumulate(statistics.numBodyFormsByColorBitset.begin(), statistics.numBodyFormsByColorBitset.end(), 0)},
         {"lineages", lineages.size()},
         {"largest_lineages", std::move(lineageArray)},
     };

@@ -14,6 +14,7 @@ namespace
         result.maxCreatureGeneration = entry.maxCreatureGeneration;
         result.numCreatures = toDouble(entry.numCreatures);
         result.numGenomes = toDouble(entry.numGenomes);
+        result.numBodyForms = toDouble(entry.numBodyForms);
         result.sumCreatureCells = toDouble(entry.sumCreatureCells);
         result.sumCreatureGenerations = toDouble(entry.sumCreatureGenerations);
         result.sumGenomeNodes = toDouble(entry.sumGenomeNodes);
@@ -50,6 +51,7 @@ DataPointCollection StatisticsConverterService::convert(StatisticsEntry const& s
         auto& colorPoint = result.overall[entry.colorBitset];
         colorPoint.numCreatures += point.numCreatures;
         colorPoint.numGenomes += point.numGenomes;
+        colorPoint.numBodyForms = toDouble(statisticsEntry.numBodyFormsByColorBitset.at(entry.colorBitset));
         colorPoint.sumCreatureCells += point.sumCreatureCells;
         colorPoint.sumCreatureGenerations += point.sumCreatureGenerations;
         colorPoint.sumGenomeNodes += point.sumGenomeNodes;

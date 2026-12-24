@@ -18,6 +18,9 @@ public:
 
     static auto constexpr LineageMapCapacity = LineageMap::Capacity;
     static auto constexpr NoLineageSlot = LineageMap::NoLineageSlot;
+    static auto constexpr BodyFormMapIndexBits = 18;
+    static auto constexpr BodyFormMapCapacity = 1 << BodyFormMapIndexBits;
+    static auto constexpr NumColorBitsets = 1 << MAX_COLORS;
 
     __host__ void init();
     __host__ void free();
@@ -43,6 +46,11 @@ public:
     __inline__ __device__ void addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate);
     __inline__ __device__ void addLineageEnergy(int slotIndex, float energy);
     __inline__ __device__ void updateLineageRepresentativeCell(int slotIndex, uint32_t generation, uint64_t cellId);
+
+    // Body form statistics (recalculated in every statistics timestep)
+    __inline__ __device__ void resetBodyFormMapSlot(int index);
+    __inline__ __device__ void resetNumBodyForms(int genomeColorBitset);
+    __inline__ __device__ void addCreatureToBodyForm(int lineageSlotIndex, uint32_t bodyForm);
 
     // Copies the used slots of the lineage map into a dense array which can be read back by the host. The accumulated
     // values of genome colors that no creature of a living lineage has any more are added as well, so that they remain
@@ -79,8 +87,24 @@ private:
         double sumCreatureEnergy;
         uint64_t representativeCellId;  // Cell of a creature with the highest generation; 0 = not set
         uint32_t maxCreatureGeneration;
+        uint32_t numBodyForms;
 
         __inline__ __device__ LineageStatisticsEntry toStatisticsEntry() const;
+    };
+    struct BodyFormMapEntry
+    {
+        uint64_t key;  // Body form, genome colors and either lineage id or AllLineagesFlag, EmptyKey = slot is unused
+        uint32_t numCreatures;
+    };
+    struct OverallStatistics
+    {
+        ObjectStatisticsEntry objectStatistics;
+        uint32_t numBodyFormsByColorBitset[NumColorBitsets];
+    };
+    struct TimestepStatistics
+    {
+        OverallStatistics overall;
+        BodyFormMapEntry bodyFormMap[BodyFormMapCapacity];
     };
     struct LineageAccumulatorEntry
     {
@@ -103,6 +127,7 @@ private:
 
     __host__ StatisticsControl readControl() const;
 
+    __inline__ __device__ uint32_t incNumCreaturesOfBodyForm(uint64_t bodyFormMapKey);
     __inline__ __device__ void addCompactedEntry(LineageStatisticsEntry const& entry);
     __inline__ __device__ static void copyAccumulatedValues(LineageAccumulatorEntry const& accumulatorSlot, LineageStatisticsEntry& entry);
     __inline__ __device__ bool isLineageAlive(uint64_t key) const;
@@ -113,9 +138,12 @@ private:
 
     static auto constexpr AccumulatorGCLoadFactor = 0.5f;
 
+    static auto constexpr MinCreaturesPerBodyForm = 10u;
+    static auto constexpr AllLineagesFlag = 1ull << 47;
+
     StatisticsControl* _control;
 
-    ObjectStatisticsEntry* _objectStatisticsEntry;
+    TimestepStatistics* _timestepStatistics;
 
     // Values of the current timestep and their dense representation for the host
     LineageMap _lineageMap;
@@ -131,47 +159,47 @@ private:
 
 __inline__ __device__ void SimulationStatistics::resetObjectStatistics()
 {
-    *_objectStatisticsEntry = ObjectStatisticsEntry{};
+    _timestepStatistics->overall.objectStatistics = ObjectStatisticsEntry{};
 }
 
 __inline__ __device__ void SimulationStatistics::addNumSolidObjects(uint32_t value)
 {
     if (value > 0) {
-        atomicAdd(&_objectStatisticsEntry->numSolidObjects, value);
+        atomicAdd(&_timestepStatistics->overall.objectStatistics.numSolidObjects, value);
     }
 }
 
 __inline__ __device__ void SimulationStatistics::addNumFluidObjects(uint32_t value)
 {
     if (value > 0) {
-        atomicAdd(&_objectStatisticsEntry->numFluidObjects, value);
+        atomicAdd(&_timestepStatistics->overall.objectStatistics.numFluidObjects, value);
     }
 }
 
 __inline__ __device__ void SimulationStatistics::addNumFreeCellObjects(uint32_t value)
 {
     if (value > 0) {
-        atomicAdd(&_objectStatisticsEntry->numFreeCellObjects, value);
+        atomicAdd(&_timestepStatistics->overall.objectStatistics.numFreeCellObjects, value);
     }
 }
 
 __inline__ __device__ void SimulationStatistics::addNumCellObjects(uint32_t value)
 {
     if (value > 0) {
-        atomicAdd(&_objectStatisticsEntry->numCellObjects, value);
+        atomicAdd(&_timestepStatistics->overall.objectStatistics.numCellObjects, value);
     }
 }
 
 __inline__ __device__ void SimulationStatistics::addNumEnergyParticles(uint32_t value)
 {
     if (value > 0) {
-        atomicAdd(&_objectStatisticsEntry->numEnergyParticles, value);
+        atomicAdd(&_timestepStatistics->overall.objectStatistics.numEnergyParticles, value);
     }
 }
 
 __inline__ __device__ void SimulationStatistics::addInternalEnergy(float value)
 {
-    atomicAdd(&_objectStatisticsEntry->totalInternalEnergy, toDouble(value));
+    atomicAdd(&_timestepStatistics->overall.objectStatistics.totalInternalEnergy, toDouble(value));
 }
 
 __inline__ __device__ void SimulationStatistics::resetLineageMapSlot(int index)
@@ -217,6 +245,30 @@ __inline__ __device__ void SimulationStatistics::updateLineageRepresentativeCell
     auto& slot = _lineageMap.at(slotIndex);
     if (generation == slot.maxCreatureGeneration) {
         atomicCAS(reinterpret_cast<unsigned long long*>(&slot.representativeCellId), 0ull, static_cast<unsigned long long>(cellId));
+    }
+}
+
+__inline__ __device__ void SimulationStatistics::resetBodyFormMapSlot(int index)
+{
+    _timestepStatistics->bodyFormMap[index] = {.key = LineageMap::EmptyKey, .numCreatures = 0};
+}
+
+__inline__ __device__ void SimulationStatistics::resetNumBodyForms(int genomeColorBitset)
+{
+    _timestepStatistics->overall.numBodyFormsByColorBitset[genomeColorBitset] = 0;
+}
+
+__inline__ __device__ void SimulationStatistics::addCreatureToBodyForm(int lineageSlotIndex, uint32_t bodyForm)
+{
+    auto& slot = _lineageMap.at(lineageSlotIndex);
+    auto genomeColorBitset = LineageMap::toColorBitset(slot.key);
+    auto bodyFormBits = static_cast<uint64_t>(bodyForm) << 48;
+
+    if (incNumCreaturesOfBodyForm(bodyFormBits | slot.key) == MinCreaturesPerBodyForm) {
+        atomicAdd(&slot.numBodyForms, 1u);
+    }
+    if (incNumCreaturesOfBodyForm(bodyFormBits | AllLineagesFlag | LineageMap::toKey(0, genomeColorBitset)) == MinCreaturesPerBodyForm) {
+        atomicAdd(&_timestepStatistics->overall.numBodyFormsByColorBitset[genomeColorBitset], 1u);
     }
 }
 
@@ -334,6 +386,23 @@ __inline__ __device__ void SimulationStatistics::flipAccumulatorMaps()
     _control->activeAccumulatorMapIndex = 1 - _control->activeAccumulatorMapIndex;
 }
 
+__inline__ __device__ uint32_t SimulationStatistics::incNumCreaturesOfBodyForm(uint64_t bodyFormMapKey)
+{
+    auto constexpr GoldenRatioHashFactor = 0x9e3779b97f4a7c15ull;
+    auto constexpr MaxProbes = 1000;
+
+    auto index = toInt((bodyFormMapKey * GoldenRatioHashFactor) >> (64 - BodyFormMapIndexBits));
+    for (int i = 0; i < MaxProbes; ++i) {
+        auto& entry = _timestepStatistics->bodyFormMap[index];
+        auto origKey = atomicCAS(reinterpret_cast<unsigned long long*>(&entry.key), LineageMap::EmptyKey, static_cast<unsigned long long>(bodyFormMapKey));
+        if (origKey == LineageMap::EmptyKey || origKey == bodyFormMapKey) {
+            return atomicAdd(&entry.numCreatures, 1u) + 1;
+        }
+        index = (index + 1) % BodyFormMapCapacity;
+    }
+    return 0;
+}
+
 __inline__ __device__ void SimulationStatistics::addCompactedEntry(LineageStatisticsEntry const& entry)
 {
     auto entryIndex = atomicAdd(&_control->numCompactedLineageEntries, 1u);
@@ -384,5 +453,6 @@ __inline__ __device__ LineageStatisticsEntry SimulationStatistics::LineageMapEnt
     result.sumCreatureEnergy = sumCreatureEnergy;
     result.representativeCellId = representativeCellId;
     result.maxCreatureGeneration = maxCreatureGeneration;
+    result.numBodyForms = numBodyForms;
     return result;  // The accumulated members are taken from the accumulator map
 }

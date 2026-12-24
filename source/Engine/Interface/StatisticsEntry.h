@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
+
+#include <Data/EngineConstants.h>
 
 struct ObjectStatisticsEntry
 {
@@ -26,6 +29,7 @@ struct LineageStatisticsEntry
     double sumCreatureEnergy = 0;
     uint64_t representativeCellId = 0;  // Cell of a creature with the highest generation; 0 = not set
     uint32_t maxCreatureGeneration = 0;
+    uint32_t numBodyForms = 0;
 
     uint64_t numCreatedCreatures = 0;  // Accumulated, never reset
     double totalMutations = 0;         // Accumulated, never reset
@@ -36,7 +40,8 @@ struct LineageStatisticsEntry
 struct StatisticsEntry
 {
     ObjectStatisticsEntry objectStatistics;
-    std::vector<LineageStatisticsEntry> lineageEntries;  // Per-lineage statistics, sorted by lineageId
+    std::array<uint32_t, 1 << MAX_COLORS> numBodyFormsByColorBitset = {};  // Over all lineages, not the sums of the lineages because these can share a form
+    std::vector<LineageStatisticsEntry> lineageEntries;                    // Per-lineage statistics, sorted by lineageId
 
     // The lineages broken down by the genome colors of their creatures, sorted by lineageId and colorBitset. Colors that
     // no creature of a living lineage has any more remain with numCreatures == 0 and only the accumulated values.
