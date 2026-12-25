@@ -19,6 +19,18 @@ EM_JS(void, glfw_get_page_size, (int* width, int* height), {
 });
 
 EM_JS(GLFWwindow*, glfw_create_window, (int width, int height), {
+    // The original function assumes that the full screen has the size of the screen in CSS pixels
+    GLFW.onCanvasResize = (width, height) => {
+        const window = GLFW.active;
+        if (window && (window.width !== width || window.height !== height)) {
+            window.width = window.framebufferWidth = width;
+            window.height = window.framebufferHeight = height;
+            GLFW.onWindowSizeChanged();
+            GLFW.onFramebufferSizeChanged();
+        }
+    };
+    // Mouse buttons can also be released outside the page
+    Module.canvas.addEventListener("pointerdown", (event) => Module.canvas.setPointerCapture(event.pointerId));
     return GLFW.createWindow(width, height, 0, 0, 0);
 });
 
