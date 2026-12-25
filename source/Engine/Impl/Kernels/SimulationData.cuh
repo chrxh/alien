@@ -44,6 +44,10 @@ struct SimulationData
     UnmanagedArray<CellTypeOperation> cellTypeOperations[CellType_Count];
     UnmanagedArray<int> energyParticlesNearSolids;  // Indices into entities.energies
 #ifdef USE_WEBGPU
+    Array<EnergyFlow> energyFlows;                   // Same order as entities.objects
+    UnmanagedArray<int> energyParticlesWithContact;  // Indices into entities.energies
+    UnmanagedArray<AttackerTarget> attackerTargets;
+    UnmanagedArray<GenomeMutation> genomeMutations;
     UnmanagedArray<SensorScanResult> sensorScanResults;  // Same number of entries for each sensor
 #endif
 

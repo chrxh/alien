@@ -8,18 +8,25 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #00001a; color: #c8d0e0; font: 16px system-ui, sans-serif; }
     canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
     #status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; background: #00001a; }
-    #status[hidden], #kernels[hidden], #notice[hidden] { display: none; }
+    #status[hidden], #loading[hidden], #consent[hidden], #notice[hidden] { display: none; }
+    #loading, #consent { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    #consent { max-width: 480px; line-height: 1.5; }
+    #consent div { display: flex; gap: 16px; }
     #status progress { width: min(320px, 80vw); }
     #status pre { max-width: 90vw; max-height: 40vh; overflow: auto; text-align: left; font-size: 12px; }
     #status button { padding: 8px 20px; font: inherit; }
-    #kernels { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: #101428e0; pointer-events: none; }
     #notice { position: fixed; left: 50%; top: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-radius: 6px; background: #502020f0; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
-<div id="status"><div id="message">Loading ALIEN</div><progress id="progress"></progress></div>
-<div id="kernels" hidden></div>
+<div id="status">
+    <div id="loading"><div id="activity">Loading ALIEN</div><progress id="progress"></progress></div>
+    <div id="consent" hidden>
+        <span>ALIEN permanently stores your simulations and settings in this browser. They stay on this computer until you delete the website data or the browser runs out of disk space. ALIEN only starts if you agree.</span>
+        <div><button id="agree">Agree and start</button><button id="decline">Decline</button></div>
+    </div>
+</div>
 <div id="notice" hidden><span id="noticeText"></span><button id="closeNotice">Close</button></div>
 <script>
     const status = document.getElementById("status");
@@ -48,6 +55,15 @@
         status.hidden = false;
     }
 
+    function showProgress(text, value, max) {
+        const progress = document.getElementById("progress");
+        if (progress) {
+            document.getElementById("activity").textContent = text;
+            progress.max = max;
+            progress.value = value;
+        }
+    }
+
     // The simulation and the settings are still being stored when the program has ended
     function showEnd() {
         if (Module.isStorageBusy?.()) {
@@ -64,6 +80,34 @@
     }
     document.getElementById("closeNotice").onclick = () => document.getElementById("notice").hidden = true;
 
+    // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
+    async function requestStorageConsent() {
+        const key = "alien.storageConsent";
+        if (!localStorage.getItem(key)) {
+            const loading = document.getElementById("loading");
+            const consent = document.getElementById("consent");
+            loading.hidden = true;
+            consent.hidden = false;
+            const agreed = await new Promise((resolve) => {
+                document.getElementById("agree").onclick = () => resolve(true);
+                document.getElementById("decline").onclick = () => resolve(false);
+            });
+            consent.hidden = true;
+            loading.hidden = false;
+            if (!agreed) {
+                showMessage("ALIEN has not been started because it needs permanent storage in this browser.");
+                return new Promise(() => {});
+            }
+            localStorage.setItem(key, "true");
+        }
+
+        // Some browsers ask the user again. Others decide on their own and may delete the files when the disk space gets low.
+        if (!await navigator.storage.persist() && (await navigator.permissions.query({ name: "persistent-storage" })).state === "denied") {
+            localStorage.removeItem(key);
+            throw new Error("Permanent storage denied");
+        }
+    }
+
     function addToLog(text) {
         log.push(text);
         if (log.length > 200) {
@@ -76,26 +120,30 @@
         preRun: [],
         showMessage,
         showNotice,
+        requestStorageConsent: () => requestStorageConsent().catch(() => {
+            showMessage("ALIEN has not been started because the browser denies permanent storage. Allow it for this page in the settings of the browser.");
+            return new Promise(() => {});
+        }),
         arguments: new URLSearchParams(location.search).getAll("argument"),
         print: (text) => { addToLog(text); console.log(text); },
         printErr: (text) => { addToLog(text); console.warn(text); },
         setStatus: (text) => {
             const match = /^(.*)\((\d+(?:\.\d+)?)\/(\d+)\)$/.exec(text);
-            const progress = document.getElementById("progress");
-            if (match && progress) {
-                progress.max = Number(match[3]);
-                progress.value = Number(match[2]);
+            if (match) {
+                showProgress("Loading ALIEN", Number(match[2]), Number(match[3]));
             }
         },
-        onRuntimeInitialized: () => { isRunning = true; status.hidden = true; Module.canvas.focus(); },
         onAbort: (reason) => showMessage("ALIEN has stopped because of an error.", String(reason) + "\n\n" + log.join("\n")),
         onExit: (code) => code === 0 ? showEnd() : showMessage("ALIEN has stopped because of an error.", log.join("\n")),
         // serve.py passes the requests on to the server, which only accepts some of them from the pages of other origins
         mapServerAddress: (url) => ["localhost", "127.0.0.1"].includes(location.hostname) ? url.replace("https://api.alien-project.org/", "/api/") : url,
-        onKernelsCompiling: (numRemaining) => {
-            const element = document.getElementById("kernels");
-            element.hidden = numRemaining === 0;
-            element.textContent = "Preparing the GPU: " + numRemaining + " kernels remaining";
+        onKernelCompiled: (numCompiled, numKernels) => {
+            showProgress("Preparing the simulation for your GPU. The first start takes longer.", numCompiled, numKernels);
+            if (numCompiled === numKernels && !isStopped) {
+                isRunning = true;
+                status.hidden = true;
+                Module.canvas.focus();
+            }
         },
     };
 

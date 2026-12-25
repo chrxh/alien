@@ -6,7 +6,7 @@
 #include "Macros.cuh"
 
 #ifndef USE_WEBGPU
-#define cudaMallocEntities cudaMalloc
+#define cudaMallocForArray cudaMalloc
 #endif
 
 class CudaMemoryManager
@@ -36,9 +36,9 @@ public:
 
     // For memory that kernels only access by pointers from the GPU memory
     template <typename T>
-    void acquireEntityMemory(uint64_t arraySize, T*& result)
+    void acquireArrayMemory(uint64_t arraySize, T*& result)
     {
-        CHECK_FOR_DEVICE_ERRORS(cudaMallocEntities(&result, sizeof(T) * arraySize));
+        CHECK_FOR_DEVICE_ERRORS(cudaMallocForArray(&result, sizeof(T) * arraySize));
         registerMemory(arraySize, result);
     }
 

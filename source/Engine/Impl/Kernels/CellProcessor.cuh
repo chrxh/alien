@@ -16,6 +16,10 @@ public:
 
     __inline__ __device__ static void updateCellEvents(SimulationData& data);
 
+#ifdef USE_WEBGPU
+    // Prepares performEnergyFlow in an own kernel, which is faster because it does not use atomic operations on the entities
+    __inline__ __device__ static void calcEnergyFlow(SimulationData& data);
+#endif
     __inline__ __device__ static void performEnergyFlow(SimulationData& data);
 
     __inline__ __device__ static void decay(SimulationData& data, bool isPreview);
@@ -27,6 +31,10 @@ private:
     __inline__ __device__ static void headUpdate_calcFutureValue(SimulationData& data, Object* object);
     __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data, Object* object);
 
+    __inline__ __device__ static int calcTimestepForEnergyFlow(SimulationData& data);
+    __inline__ __device__ static Object* getConnectedObjectForEnergyFlow(Object* object, int timestep);
+    __inline__ __device__ static float calcUsableEnergyFlow(Object* object, Object* connectedObject);
+    __inline__ __device__ static bool canRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject);
     __inline__ __device__ static void performRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject);
     __inline__ __device__ static void calcAcceptedRawEnergyColors(Object* digestor, bool* acceptedColors);
     __inline__ __device__ static float getMaxRawEnergyFlow(Object* digestor);
@@ -290,18 +298,42 @@ __inline__ __device__ void CellProcessor::updateCellEvents(SimulationData& data)
     }
 }
 
+#ifdef USE_WEBGPU
+__inline__ __device__ void CellProcessor::calcEnergyFlow(SimulationData& data)
+{
+    auto& objects = data.entities.objects;
+    auto partition = calcSystemThreadPartition(objects.getNumEntries());
+    auto timestep = calcTimestepForEnergyFlow(data);
+
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto object = objects.at(index);
+        EnergyFlow flow{0.0f, false};
+        if (object->type == ObjectType_Cell && object->numConnections > 0) {
+            auto connectedObject = getConnectedObjectForEnergyFlow(object, timestep);
+            if (connectedObject->type == ObjectType_Cell) {
+                flow = {calcUsableEnergyFlow(object, connectedObject), canRawEnergyFlowIntoDigestor(object, connectedObject)};
+            }
+        }
+        data.energyFlows.at(index) = flow;
+    }
+}
+#endif
+
 __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data)
 {
     auto& objects = data.entities.objects;
     auto partition = calcSystemThreadPartition(objects.getNumEntries());
-
-    // Every possible connection count divides 60, so reducing the timestep modulo 60 up front yields the same
-    // connection index while replacing a 64 bit division per cell by a 32 bit one
-    static_assert(MAX_OBJECT_CONNECTIONS <= 6, "60 must stay a multiple of every possible connection count");
-    auto const timestepMod = toInt(*data.timestep % 60);
+    auto const timestep = calcTimestepForEnergyFlow(data);
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto& object = objects.at(index);
+#ifdef USE_WEBGPU
+        auto energyFlow = data.energyFlows.at(index);
+        if (energyFlow.usableEnergy <= 0 && !energyFlow.withRawEnergy) {
+            continue;
+        }
+        auto connectedObject = getConnectedObjectForEnergyFlow(object, timestep);
+#else
         if (object->type != ObjectType_Cell) {
             continue;
         }
@@ -311,41 +343,20 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
         //if (object->typeData.cell.cellState == CellState_UnderConstruction || object->typeData.cell.cellState == CellState_BeingActivated) {
         //    continue;
         //}
-        auto i = timestepMod % object->numConnections;
-        auto& connectedObject = object->connections[i].object;
+        auto connectedObject = getConnectedObjectForEnergyFlow(object, timestep);
         // Skip if connected object is not a Cell
         if (connectedObject->type != ObjectType_Cell) {
             continue;
         }
+#endif
 
         // Flow of usable energy
         {
-            auto cellNormalEnergy = cudaSimulationParameters.normalCellEnergy.value[object->color];
-            auto cellEnergy = object->typeData.cell.usableEnergy;
-            auto connectedObjectEnergy = connectedObject->typeData.cell.usableEnergy;
-
-            auto needsEnergy = [](Object* obj) {
-                return (obj->typeData.cell.cellState == CellState_Ready) && obj->typeData.cell.constructorAvailable && obj->typeData.cell.creature
-                    && !ConstructorHelper::isFinished(obj, *obj->typeData.cell.creature->genome);
-            };
-
-            // The construction state of both cells is only looked up when it can decide a flow
-            auto flow = 0.0f;
-            if (cellEnergy < cellNormalEnergy) {
-                if (cellEnergy > connectedObjectEnergy) {
-                    flow = (cellEnergy - connectedObjectEnergy) / 2;
-                }
-            } else if (cellEnergy > connectedObjectEnergy || cellEnergy > cellNormalEnergy) {
-                auto cellNeedsEnergy = needsEnergy(object);
-                auto connectedObjectNeedsEnergy = needsEnergy(connectedObject);
-                if (cellNeedsEnergy == connectedObjectNeedsEnergy && cellEnergy > connectedObjectEnergy) {
-                    flow = (cellEnergy - connectedObjectEnergy) / 2;
-                }
-                if (!cellNeedsEnergy && connectedObjectNeedsEnergy && cellEnergy > cellNormalEnergy) {
-                    flow = cellEnergy - cellNormalEnergy;
-                }
-            }
-
+#ifdef USE_WEBGPU
+            auto flow = energyFlow.usableEnergy;
+#else
+            auto flow = calcUsableEnergyFlow(object, connectedObject);
+#endif
             if (flow > 0) {
                 auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
                 flow = min(2.0f, flow);
@@ -359,11 +370,63 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
         }
 
         // Flow of raw energy
-        if (connectedObject->typeData.cell.cellType == CellType_Digestor && connectedObject->typeData.cell.cellState == CellState_Ready
-            && object->typeData.cell.cellState == CellState_Ready) {
+#ifdef USE_WEBGPU
+        if (energyFlow.withRawEnergy) {
+#else
+        if (canRawEnergyFlowIntoDigestor(object, connectedObject)) {
+#endif
             performRawEnergyFlowIntoDigestor(object, connectedObject);
         }
     }
+}
+
+// Every possible connection count divides 60, so reducing the timestep modulo 60 up front yields the same
+// connection index while replacing a 64 bit division per cell by a 32 bit one
+__inline__ __device__ int CellProcessor::calcTimestepForEnergyFlow(SimulationData& data)
+{
+    static_assert(MAX_OBJECT_CONNECTIONS <= 6, "60 must stay a multiple of every possible connection count");
+    return toInt(*data.timestep % 60);
+}
+
+__inline__ __device__ Object* CellProcessor::getConnectedObjectForEnergyFlow(Object* object, int timestep)
+{
+    return object->connections[timestep % object->numConnections].object;
+}
+
+__inline__ __device__ float CellProcessor::calcUsableEnergyFlow(Object* object, Object* connectedObject)
+{
+    auto cellNormalEnergy = cudaSimulationParameters.normalCellEnergy.value[object->color];
+    auto cellEnergy = object->typeData.cell.usableEnergy;
+    auto connectedObjectEnergy = connectedObject->typeData.cell.usableEnergy;
+
+    auto needsEnergy = [](Object* obj) {
+        return (obj->typeData.cell.cellState == CellState_Ready) && obj->typeData.cell.constructorAvailable && obj->typeData.cell.creature
+            && !ConstructorHelper::isFinished(obj, *obj->typeData.cell.creature->genome);
+    };
+
+    // The construction state of both cells is only looked up when it can decide a flow
+    auto result = 0.0f;
+    if (cellEnergy < cellNormalEnergy) {
+        if (cellEnergy > connectedObjectEnergy) {
+            result = (cellEnergy - connectedObjectEnergy) / 2;
+        }
+    } else if (cellEnergy > connectedObjectEnergy || cellEnergy > cellNormalEnergy) {
+        auto cellNeedsEnergy = needsEnergy(object);
+        auto connectedObjectNeedsEnergy = needsEnergy(connectedObject);
+        if (cellNeedsEnergy == connectedObjectNeedsEnergy && cellEnergy > connectedObjectEnergy) {
+            result = (cellEnergy - connectedObjectEnergy) / 2;
+        }
+        if (!cellNeedsEnergy && connectedObjectNeedsEnergy && cellEnergy > cellNormalEnergy) {
+            result = cellEnergy - cellNormalEnergy;
+        }
+    }
+    return result;
+}
+
+__inline__ __device__ bool CellProcessor::canRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject)
+{
+    return connectedObject->typeData.cell.cellType == CellType_Digestor && connectedObject->typeData.cell.cellState == CellState_Ready
+        && object->typeData.cell.cellState == CellState_Ready;
 }
 
 __inline__ __device__ void CellProcessor::performRawEnergyFlowIntoDigestor(Object* object, Object* connectedObject)
@@ -529,7 +592,11 @@ __inline__ __device__ void CellProcessor::decay(SimulationData& data, bool isPre
                 }
 
                 if (cellDestruction) {
+#ifdef USE_WEBGPU
+                    object->typeData.cell.cellState = CellState_Dying;
+#else
                     atomicExch(&object->typeData.cell.cellState, CellState_Dying);
+#endif
                 }
             }
         }

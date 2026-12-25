@@ -215,9 +215,25 @@ __device__ __inline__ void atomicAdd(AtomicSum<NumFractionalBits>* address, doub
 {
     address->add(static_cast<float>(value));
 }
+
+template <int NumFractionalBits>
+using AtomicFloat = AtomicSum<NumFractionalBits>;
+
+template <int NumFractionalBits>
+struct AtomicFloat2
+{
+    AtomicFloat<NumFractionalBits> x;
+    AtomicFloat<NumFractionalBits> y;
+
+    __device__ __inline__ operator float2() const { return {toFloat(x), toFloat(y)}; }
+};
 #else
 template <int NumFractionalBits>
 using AtomicSum = double;
+template <int NumFractionalBits>
+using AtomicFloat = float;
+template <int NumFractionalBits>
+using AtomicFloat2 = float2;
 #endif
 
 template <typename T>

@@ -27,11 +27,7 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergyInflowPerSpawnedSeedByColor, 0, sizeof(float) * MAX_COLORS));
 
     processMemory.init();
-#ifdef USE_WEBGPU
-    primaryNumberGen.init(1 << 23);  // Array size for random numbers (~ 34 MB)
-#else
-    primaryNumberGen.init(1 << 25);  // Array size for random numbers (~ 134 MB)
-#endif
+    primaryNumberGen.init(1 << 25);    // Array size for random numbers (~ 134 MB)
     secondaryNumberGen.init(1 << 20);  // Array size for random numbers (~ 4 MB)
 
     structuralOperations.init();
@@ -41,6 +37,10 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     mutatedGenomes.init();
     energyParticlesNearSolids.init();
 #ifdef USE_WEBGPU
+    energyFlows.init();
+    energyParticlesWithContact.init();
+    attackerTargets.init();
+    genomeMutations.init();
     sensorScanResults.init();
 #endif
 }
@@ -134,6 +134,10 @@ void SimulationData::free()
     mutatedGenomes.free();
     energyParticlesNearSolids.free();
 #ifdef USE_WEBGPU
+    energyFlows.free();
+    energyParticlesWithContact.free();
+    attackerTargets.free();
+    genomeMutations.free();
     sensorScanResults.free();
 #endif
 }
@@ -142,12 +146,18 @@ void SimulationData::resizeAuxiliaryData()
 {
     auto estimatedMaxActiveCells = entities.objects.getCapacity_host();
     objectGrid.resize(estimatedMaxActiveCells);
+#ifdef USE_WEBGPU
+    energyFlows.resize(estimatedMaxActiveCells);
+#endif
     auto estimatedMaxActiveParticles = entities.energies.getCapacity_host();
     energyParticleGrid.resize(estimatedMaxActiveParticles);
 
     auto upperBoundDynamicMemory =
         (sizeof(StructuralOperation) + sizeof(CellTypeOperation) * CellType_Count + sizeof(Genome*) + 200) * (estimatedMaxActiveCells + 1000)  // Heuristics
         + sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesNearSolids
+#ifdef USE_WEBGPU
+    upperBoundDynamicMemory += sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesWithContact
+#endif
     processMemory.resize(upperBoundDynamicMemory);
 }
 

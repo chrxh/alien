@@ -14,10 +14,17 @@ __global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData 
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(SimulationData data);
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_physics_mergeOrAbsorbEnergyParticles(SimulationData data);
+__global__ void cudaNextTimestep_physics_calcDistanceForces(SimulationData data, bool tearOverstretchedConnections);
+#endif
 __global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles, bool tearOverstretchedConnections);
 __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData data);
 __global__ void cudaNextTimestep_signal_calcSignal(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_signal_setSignal(SimulationData data);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_calcEnergyFlow(SimulationData data);
+#endif
 __global__ void cudaNextTimestep_energyFlow(SimulationData data);
 __global__ void cudaNextTimestep_spawningPoints_createSeeds(SimulationData data);
 __global__ void cudaNextTimestep_cellState_substep1(SimulationData data);
@@ -26,7 +33,19 @@ __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data);
 __global__ void cudaNextTimestep_cellType_generator(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_constructor_processSpawnedSeeds(SimulationData data);
 __global__ void cudaNextTimestep_constructor_mutate(SimulationData data, SimulationStatistics statistics, bool isPreview);
+#ifdef USE_WEBGPU
+// The mutations are distributed among several kernels because browsers need minutes to compile them in a single one
+__global__ void cudaNextTimestep_constructor_mutateNodes(SimulationData data);
+__global__ void cudaNextTimestep_constructor_mutateNumNodes(SimulationData data);
+__global__ void cudaNextTimestep_constructor_mutateNodeSections(SimulationData data);
+__global__ void cudaNextTimestep_constructor_mutateRepetitions(SimulationData data);
+__global__ void cudaNextTimestep_constructor_mutateGenes(SimulationData data);
+__global__ void cudaNextTimestep_constructor_finishMutations(SimulationData data, SimulationStatistics statistics);
+__global__ void cudaNextTimestep_constructor_startBranches(SimulationData data, SimulationStatistics statistics, bool isPreview);
+__global__ void cudaNextTimestep_constructor_continueBranches(SimulationData data, SimulationStatistics statistics, bool isPreview);
+#else
 __global__ void cudaNextTimestep_constructor_construct(SimulationData data, SimulationStatistics statistics, bool isPreview);
+#endif
 __global__ void cudaNextTimestep_constructor_countConstructorsNeedingEnergy(SimulationData data);
 __global__ void cudaNextTimestep_constructor_prepareExternalEnergyInflow(SimulationData data);
 __global__ void cudaNextTimestep_constructor_provideExternalEnergy(SimulationData data);
@@ -36,20 +55,30 @@ __global__ void cudaNextTimestep_geneGraph_removeUnreachableGenesFromRoot(Simula
 __global__ void cudaNextTimestep_geneGraph_limitGenesWithSeparation(SimulationData data);
 __global__ void cudaNextTimestep_geneGraph_updateTransitiveNumCells(SimulationData data);
 __global__ void cudaNextTimestep_cellType_injector(SimulationData data, SimulationStatistics statistics);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData data);
+#endif
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_defender(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_depot(SimulationData data, SimulationStatistics statistics);
-__global__ void cudaNextTimestep_cellType_muscle(SimulationData data, SimulationStatistics statistics);
 #ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_muscle_bending(SimulationData data, SimulationStatistics statistics);
+__global__ void cudaNextTimestep_cellType_muscle_movement(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_sensor_prepareScan(SimulationData data);
 __global__ void cudaNextTimestep_cellType_sensor_scan(SimulationData data);
 __global__ void cudaNextTimestep_cellType_sensor_publish(SimulationData data);
 #else
+__global__ void cudaNextTimestep_cellType_muscle(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_sensor(SimulationData data);
 #endif
 __global__ void cudaNextTimestep_cellType_sensor_registerDetections(SimulationData data);
 __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, SimulationStatistics statistics);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_detonator_updateStates(SimulationData data);
+__global__ void cudaNextTimestep_cellType_detonator_executeActions(SimulationData data);
+#else
 __global__ void cudaNextTimestep_cellType_detonator(SimulationData data, SimulationStatistics statistics);
+#endif
 __global__ void cudaNextTimestep_cellType_digestor(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_memory(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_communicator(SimulationData data, SimulationStatistics statistics);

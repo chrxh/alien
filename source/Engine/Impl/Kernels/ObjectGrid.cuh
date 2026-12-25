@@ -28,6 +28,11 @@ public:
 
     __device__ __inline__ void reset() { _mapEntries.reset(); }
 
+#ifdef USE_WEBGPU
+    __device__ __inline__ void setNumObjects(int value) { _mapEntries.setNumEntries(value); }
+    __device__ __inline__ int getNumObjects() const { return _mapEntries.getNumEntries(); }
+#endif
+
     __host__ __inline__ void free()
     {
         CudaMemoryManager::getInstance().freeMemory(_mapHead);
@@ -41,11 +46,15 @@ public:
             return;
         }
 
+#ifdef USE_WEBGPU
+        auto entrySubarray = _mapEntries.getArray() + baseIndex;
+#else
         __shared__ int* entrySubarray;
         if (0 == threadIdx.x) {
             entrySubarray = _mapEntries.getSubArray(numEntities);
         }
         __syncthreads();
+#endif
 
         auto records = _records.getArray();
         auto partition = calcThreadBlockPartition(numEntities);
@@ -152,22 +161,30 @@ public:
     template <typename ExecFunc>
     __device__ __inline__ void executeForEach_block(float2 const& pos, float radius, int detached, ExecFunc const& execFunc) const
     {
+        executeForEach(pos, radius, detached, toInt(threadIdx.x), toInt(blockDim.x), execFunc);
+    }
+
+    // The positions are distributed among numLanes threads, each calling this method with its own lane
+    template <typename ExecFunc>
+    __device__ __inline__ void executeForEach(float2 const& pos, float radius, int detached, int lane, int numLanes, ExecFunc const& execFunc) const
+    {
         int2 posInt = {floorInt(pos.x), floorInt(pos.y)};
         int radiusInt = ceilf(radius);
         int scanLength = 2 * radiusInt + 1;
-        for (int scanIndex = toInt(threadIdx.x); scanIndex < scanLength * scanLength; scanIndex += toInt(blockDim.x)) {
+        for (int scanIndex = lane; scanIndex < scanLength * scanLength; scanIndex += numLanes) {
             int2 scanPos{posInt.x - radiusInt + scanIndex % scanLength, posInt.y - radiusInt + scanIndex / scanLength};
             executeForEachInCell(scanPos, pos, radius, detached, execFunc);
         }
     }
 
     template <typename ExecFunc>
-    __device__ __inline__ void executeForEachInRing_block(float2 const& pos, float innerRadius, float outerRadius, int detached, ExecFunc const& execFunc) const
+    __device__ __inline__ void
+    executeForEachInRing(float2 const& pos, float innerRadius, float outerRadius, int detached, int lane, int numLanes, ExecFunc const& execFunc) const
     {
         int2 posInt = {floorInt(pos.x), floorInt(pos.y)};
         int outerRadiusInt = ceilf(outerRadius) + 1;
         auto records = _records.getArray();
-        for (int dy = -outerRadiusInt + toInt(threadIdx.x); dy <= outerRadiusInt; dy += toInt(blockDim.x)) {
+        for (int dy = -outerRadiusInt + lane; dy <= outerRadiusInt; dy += numLanes) {
             auto nearY = toFloat(max(abs(dy) - 1, 0));
             auto farY = toFloat(abs(dy) + 1);
             int outerDx = ceilf(sqrtf(max(outerRadius * outerRadius - nearY * nearY, 0.0f))) + 1;

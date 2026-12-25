@@ -126,9 +126,6 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         _scene->updateFunc();
         sceneImage = &_scene->renderFunc(_commandBuffer);
         sceneCopied = copySceneIfCaptureDue(*sceneImage);
-
-        // The kernels of the first frames are ready, those of the simulation will be needed next
-        webgpu::prepareKernels("cudaNextTimestep_");
     }
 
     auto framebufferSize = getFramebufferSize();

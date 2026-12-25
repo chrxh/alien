@@ -22,8 +22,6 @@
 
 #ifdef USE_WEBGPU
 #include <thread>
-
-#include <webgpu/WebGpuContext.h>
 #endif
 
 #include "DescConverterService.h"
@@ -33,16 +31,6 @@
 namespace
 {
     std::chrono::milliseconds const FrameTimeout(500);
-
-    // Browsers compile the kernels for up to a minute, the worker thread remains accessible in the meantime
-    bool areKernelsCompiled()
-    {
-#ifdef USE_WEBGPU
-        return webgpu::prepareKernels("cudaNextTimestep_");
-#else
-        return true;
-#endif
-    }
 }
 
 void EngineWorker::newSimulation(uint64_t timestep, SettingsForSimulation const& settings)
@@ -423,13 +411,18 @@ void EngineWorker::runThreadLoop()
 
         while (!_isShutdown.load()) {
 
-            if (!_syncSimulationWithRendering && _accessState == 0 && (!_isSimulationRunning || areKernelsCompiled())) {
+            if (!_syncSimulationWithRendering && _accessState == 0) {
                 _calculatingTimesteps = true;
                 auto numTimesteps = 0;
                 if (_isSimulationRunning.load()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
                     numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps);
                 }
+#ifdef USE_WEBGPU
+                else {
+                    _simulationCudaFacade->finishPendingTimesteps();
+                }
+#endif
                 measureTPS(numTimesteps);
                 slowdownTPS();
                 _calculatingTimesteps = false;
@@ -750,6 +743,20 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
         std::this_thread::yield();
 #endif
     }
+
+#ifdef USE_WEBGPU
+    // The renderer only needs the content of the GPU memory, which is up-to-date in any case
+    auto isRenderer = maxDuration.has_value();
+    if (!isRenderer && worker->_simulationCudaFacade) {
+        try {
+            worker->_simulationCudaFacade->finishPendingTimesteps();
+        } catch (...) {
+            worker->_accessState = 0;
+            worker->_mutexForEngineWorkerGuard.unlock();
+            throw;
+        }
+    }
+#endif
 }
 
 EngineWorkerGuard::~EngineWorkerGuard()

@@ -53,6 +53,9 @@ public:
         uint64_t timestep,
         bool forceCellFunctionExecution);
     TimestepResult finishTimesteps();
+#ifdef USE_WEBGPU
+    webgpu::Download startResultDownload();  // Contains the TimestepResult of the last launched timestep
+#endif
     void calcTimestepForPreview(
         SettingsForSimulation const& settings,
         SimulationData const& simulationData,

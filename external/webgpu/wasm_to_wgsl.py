@@ -38,9 +38,10 @@ MEMORIES = {
     "counters": (HEAP_BASE, 0),  # Small amounts of memory like the number of entries of an array, always atomic
     "pointers": (0x900000, 3),  # Single pointers, never modified by atomic operations
     "grids": (0x1000000, 4),  # Large memory that the arguments of the kernels refer to
-    "entities": (0x80000000, 5),  # Contents of the arrays, only accessible by pointers that are stored in the heap
+    "lists": (0x60000000, 6),  # Contents of the arrays except the heaps, most of them are pointers to the entities
+    "entities": (0x80000000, 5),  # Contents of the heaps, only accessible by pointers that are stored in the GPU heap
 }
-POINTERS_BASE, GRIDS_BASE, ENTITIES_BASE = (MEMORIES[name][0] for name in ("pointers", "grids", "entities"))
+POINTERS_BASE, GRIDS_BASE, LISTS_BASE, ENTITIES_BASE = (MEMORIES[name][0] for name in ("pointers", "grids", "lists", "entities"))
 ARGS_BLOB_OFFSET = 128
 ARGS_BLOB_WORDS = 31  # Index of the argument word with the size of the structures
 MAX_BLOB_BYTES = 4096
@@ -351,9 +352,10 @@ class Module:
 INT, STACK, HEAP, CONST, ARGS, ANY = "I", "S", "H", "C", "A", "U"
 GLOBAL = "G"  # Any space except the stack
 DIRECT = "D"  # Heap: pointer that is an argument of the kernel
-SHARED = "P"  # Heap: derived from such a pointer, not in the memory of the entities
-ENTITY = "E"  # Heap: loaded from the heap, in the memory of the entities
-HEAPS = (HEAP, DIRECT, SHARED, ENTITY)
+SHARED = "P"  # Heap: derived from such a pointer, neither in the memory of the lists nor of the entities
+LIST = "L"  # Heap: pointer to the content of an array, in the memory of the lists
+ENTITY = "E"  # Heap: any other pointer loaded from the heap, in the memory of the entities
+HEAPS = (HEAP, DIRECT, SHARED, LIST, ENTITY)
 BUFFERS = HEAPS + (CONST, ARGS, GLOBAL)
 
 
@@ -504,6 +506,7 @@ class Translator:
         self.atomic_kinds = {}
         self.counters = {}
         self.writes_args = {}
+        self.writes_constants = {}
         self.frame_sizes = {}
 
     # Specializes all reachable functions for the address spaces of their parameters. The analysis is repeated until the
@@ -585,6 +588,7 @@ class Translator:
             self.atomics = set()
             self.used_counters = set()
             self.args_written = False
+            self.constants_written = False
             self.frame_size = 0
             self.nesting = 0
             root = function.body
@@ -596,6 +600,7 @@ class Translator:
         self.atomic_kinds[index] = self.atomics
         self.counters[index] = self.used_counters
         self.writes_args[index] = self.args_written
+        self.writes_constants[index] = self.constants_written
         self.frame_sizes[index] = self.frame_size
 
         header = []
@@ -768,7 +773,7 @@ class Translator:
                 self.nesting += 1
                 # The browsers recognize a loop of this form as finite. Otherwise they count the iterations with 64 bits, which doubles
                 # the time to compile the shaders.
-                self.emit(f"for (var i{node.id} = 0u; i{node.id} < 4294967295u; i{node.id}++) {{")
+                self.emit(f"for (var n{node.id} = 0u; n{node.id} < 4294967295u; n{node.id}++) {{")
                 if self.may_trap(node):
                     self.emit("if trapped { break; }")
                 self.sequence(node.body, 0, exits)
@@ -1096,7 +1101,7 @@ class Translator:
         if space(kind) == ARGS:
             self.args_written = True
         if kind == CONST:
-            raise RuntimeError(f"write to constant memory in {self.function.name}")
+            self.constants_written = True
 
     def store(self, op, align, offset):
         type_, size = STORES[op]
@@ -1151,7 +1156,7 @@ class Translator:
             if name == "blockIndex":
                 self.push("blockIndex", I32, atom=True)
             elif name == "gridSize":
-                self.push("args[0]", I32)
+                self.push(argument_word(0), I32)
             elif name == "trap":
                 self.emit("trap();")
             elif name == "fence":
@@ -1167,6 +1172,10 @@ class Translator:
                     self.push_value(f"loadCounter(counter{position[0]}_{position[1]}, {values[0]})", I32)
             elif name == "opaque":
                 self.push_value(f"opaque_({values[0]})", I32)
+            elif name == "listPointer":
+                self.push(values[0], I32, LIST, deps, atom=args[0].atom)
+            elif name == "randomNumber":
+                self.push_value("randomNumber()", I32)
             elif name == "unpackHalf":
                 self.push(f"unpack2x16float({values[0]}).x", F32, INT, deps)
             elif name == "packHalf":
@@ -1214,6 +1223,10 @@ class Translator:
 LOCK_BITS = 16  # Matches ReservedCounterBytes in WebGpuRuntime.cpp
 
 
+def argument_word(index):
+    return f"args[{index // 4}][{index % 4}]"
+
+
 def memory_functions(atomic_memories):
     """Loads, stores and atomic operations for all address spaces"""
     result = []
@@ -1231,54 +1244,60 @@ def memory_functions(atomic_memories):
     }
 
     def by_memory(code):
-        """Runs the code for the memory with the address a, which is not in the memory of the entities"""
+        """Runs the code for the memory with the address a, which is neither in the memory of the lists nor of the entities"""
         return f"if a >= {GRIDS_BASE}u {{ {code['grids']} }} else if a >= {POINTERS_BASE}u {{ {code['pointers']} }} else {{ {code['counters']} }}"
 
     result.append("var<private> pendingStores = 0u;")
     result.append(f"fn ld32P(a: u32) -> u32 {{ {by_memory({name: f'return {code};' for name, code in load.items()})} }}")
+    result.append(f"fn ld32L(a: u32) -> u32 {{ return {load['lists']}; }}")
     result.append(f"fn ld32E(a: u32) -> u32 {{ return {load['entities']}; }}")
-    result.append(f"fn ld32H(a: u32) -> u32 {{ if a >= {ENTITIES_BASE}u {{ return ld32E(a); }} return ld32P(a); }}")
+    result.append(f"fn ld32H(a: u32) -> u32 {{ if a >= {ENTITIES_BASE}u {{ return ld32E(a); }} if a >= {LISTS_BASE}u {{ return ld32L(a); }} return ld32P(a); }}")
     result.append("fn ld32S(a: u32) -> u32 { return stack[a >> 2u]; }")
-    result.append(f"fn ld32C(a: u32) -> u32 {{ return consts[(a - {CONST_BASE}u) >> 2u]; }}")
-    result.append(f"fn ld32A(a: u32) -> u32 {{ return args[(a - {ARGS_BASE}u) >> 2u]; }}")
+    result.append(f"fn ld32C(a: u32) -> u32 {{ let i = (a - {CONST_BASE}u) >> 2u; return consts[i >> 2u][i & 3u]; }}")
+    result.append(f"fn ld32A(a: u32) -> u32 {{ let i = (a - {ARGS_BASE}u) >> 2u; return args[i >> 2u][i & 3u]; }}")
     result.append(f"fn ld32G(a: u32) -> u32 {{ if a >= {HEAP_BASE}u {{ return ld32H(a); }} if a >= {ARGS_BASE}u {{ return ld32A(a); }} return ld32C(a); }}")
     result.append(
         f"fn ld32U(a: u32) -> u32 {{ if a >= {HEAP_BASE}u {{ return ld32H(a); }} if a < {CONST_BASE}u {{ return ld32S(a); }} "
         f"if a >= {ARGS_BASE}u {{ return ld32A(a); }} return ld32C(a); }}"
     )
     # Kernels with one thread see their own changes, all others get the value of the start of their workgroup
-    result.append("fn loadCounter(value: u32, a: u32) -> u32 { if args[0] == 1u { return ld32P(a); } return value; }")
+    result.append(f"fn loadCounter(value: u32, a: u32) -> u32 {{ if {argument_word(0)} == 1u {{ return ld32P(a); }} return value; }}")
     result.append(f"fn st32P(a: u32, v: u32) {{ {by_memory(store)} }}")
+    result.append(f"fn st32L(a: u32, v: u32) {{ {store['lists']} }}")
     result.append(f"fn st32E(a: u32, v: u32) {{ {store['entities']} }}")
     result.append("fn st32S(a: u32, v: u32) { stack[a >> 2u] = v; }")
     shift = "let shift = (a & 3u) * 8u;"
     result.append(f"fn stBitsP(a: u32, v: u32, mask: u32) {{ {shift} {by_memory(store_bits)} }}")
+    result.append(f"fn stBitsL(a: u32, v: u32, mask: u32) {{ {shift} {store_bits['lists']} }}")
     result.append(f"fn stBitsE(a: u32, v: u32, mask: u32) {{ {shift} {store_bits['entities']} }}")
     result.append(
         f"fn stBitsS(a: u32, v: u32, mask: u32) {{ {shift} let old = stack[a >> 2u]; "
         "stack[a >> 2u] = old ^ ((old ^ (v << shift)) & (mask << shift)); }"
     )
     for name, params, arguments in (("st32", "v: u32", "v"), ("stBits", "v: u32, mask: u32", "v, mask")):
-        result.append(f"fn {name}H(a: u32, {params}) {{ if a >= {ENTITIES_BASE}u {{ {name}E(a, {arguments}); }} else {{ {name}P(a, {arguments}); }} }}")
+        result.append(
+            f"fn {name}H(a: u32, {params}) {{ if a >= {ENTITIES_BASE}u {{ {name}E(a, {arguments}); }} else if a >= {LISTS_BASE}u {{ {name}L(a, {arguments}); }} "
+            f"else {{ {name}P(a, {arguments}); }} }}"
+        )
         result.append(
             f"fn {name}U(a: u32, {params}) {{ if a >= {HEAP_BASE}u {{ {name}H(a, {arguments}); }} else if a < {CONST_BASE}u {{ {name}S(a, {arguments}); }} "
             "else { trap(); } }"
         )
-    for space in "HPESCAGU":
+    for space in "HPLESCAGU":
         result.append(f"fn ld8{space}(a: u32) -> u32 {{ return (ld32{space}(a) >> ((a & 3u) * 8u)) & 0xffu; }}")
         result.append(f"fn ld16{space}(a: u32) -> u32 {{ return (ld32{space}(a) >> ((a & 2u) * 8u)) & 0xffffu; }}")
         result.append(f"fn ld64{space}(a: u32) -> vec2<u32> {{ let x = ld32{space}(a); return vec2<u32>(x, ld32{space}(a + 4u)); }}")
         result.append(f"fn ld16u{space}(a: u32) -> u32 {{ let x = ld8{space}(a); return x | (ld8{space}(a + 1u) << 8u); }}")
         result.append(f"fn ld32u{space}(a: u32) -> u32 {{ let x = ld16u{space}(a); return x | (ld16u{space}(a + 2u) << 16u); }}")
         result.append(f"fn ld64u{space}(a: u32) -> vec2<u32> {{ let x = ld32u{space}(a); return vec2<u32>(x, ld32u{space}(a + 4u)); }}")
-    for space in "HPESU":
+    for space in "HPLESU":
         result.append(f"fn st8{space}(a: u32, v: u32) {{ stBits{space}(a, v & 0xffu, 0xffu); }}")
         result.append(f"fn st16{space}(a: u32, v: u32) {{ stBits{space}(a, v & 0xffffu, 0xffffu); }}")
         result.append(f"fn st64{space}(a: u32, v: vec2<u32>) {{ st32{space}(a, v.x); st32{space}(a + 4u, v.y); }}")
         result.append(f"fn st16u{space}(a: u32, v: u32) {{ st8{space}(a, v); st8{space}(a + 1u, v >> 8u); }}")
         result.append(f"fn st32u{space}(a: u32, v: u32) {{ st16u{space}(a, v); st16u{space}(a + 2u, v >> 16u); }}")
         result.append(f"fn st64u{space}(a: u32, v: vec2<u32>) {{ st32u{space}(a, v.x); st32u{space}(a + 4u, v.y); }}")
-    for t in "HPESU":
+    for t in "HPLESU":
         result.append(f"""fn memset{t}(target_: u32, value: u32, size: u32) {{
     let word = (value & 0xffu) * 0x01010101u;
     if ((target_ | size) & 3u) == 0u {{
@@ -1287,7 +1306,7 @@ def memory_functions(atomic_memories):
         for (var i = 0u; i < size; i += 1u) {{ st8{t}(target_ + i, value); }}
     }}
 }}""")
-        for s in "HPESCAGU":
+        for s in "HPLESCAGU":
             result.append(f"""fn memcpy{t}{s}(target_: u32, source: u32, size: u32) {{
     if ((target_ | source | size) & 3u) == 0u {{
         for (var i = 0u; i < size; i += 4u) {{ st32{t}(target_ + i, ld32{s}(source + i)); }}
@@ -1328,8 +1347,12 @@ def memory_functions(atomic_memories):
         calls = {memory: f"return atomic{name}_{memory}({arguments});" if memory in atomic_memories else other for memory in MEMORIES}
         result.append(f"fn atomic{name}_D({params}) -> {type_} {{ if a < {POINTERS_BASE}u {{ {calls['counters']} }} {other.format('P')} }}")
         result.append(f"fn atomic{name}_P({params}) -> {type_} {{ {by_memory(calls)} }}".replace("ld64{}", "ld64P"))
+        result.append(f"fn atomic{name}_L({params}) -> {type_} {{ {calls['lists'].format('L')} }}")
         result.append(f"fn atomic{name}_E({params}) -> {type_} {{ {calls['entities'].format('E')} }}")
-        result.append(f"fn atomic{name}_H({params}) -> {type_} {{ if a >= {ENTITIES_BASE}u {{ return atomic{name}_E({arguments}); }} return atomic{name}_P({arguments}); }}")
+        result.append(
+            f"fn atomic{name}_H({params}) -> {type_} {{ if a >= {ENTITIES_BASE}u {{ return atomic{name}_E({arguments}); }} "
+            f"if a >= {LISTS_BASE}u {{ return atomic{name}_L({arguments}); }} return atomic{name}_P({arguments}); }}"
+        )
         result.append(f"fn atomic{name}_U({params}) -> {type_} {{ if a < {CONST_BASE}u {{ return atomic{name}_S({arguments}); }} return atomic{name}_H({arguments}); }}")
     for name, (type_, params, value, returned) in STACK_ATOMICS.items():
         load, store = ("ld64S", "st64S") if type_ == "vec2<u32>" or name == "AddD" else ("ld32S", "st32S")
@@ -1432,12 +1455,19 @@ def atomic_functions(memory, index):
 
 COMMON = re.split(r"\n(?=(?:fn|var<private>) )", """var<private> trapped = false;
 var<private> noise = 0u;
+var<private> randomState = 0u;
 var<private> blockIndex = 0u;
 var<private> sp = 0u;
 var<private> infinityBits = 0x7f800000u;
 fn inf() -> f32 { return bitcast<f32>(infinityBits); }
 fn nan() -> f32 { return bitcast<f32>(infinityBits | 0x400000u); }
-fn opaque_(x: u32) -> u32 { return x ^ args[30]; }
+fn opaque_(x: u32) -> u32 { return x ^ args[7][2]; }
+fn randomHash(x: u32) -> u32 { let y = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u; return (y >> 22u) ^ y; }
+fn randomNumber() -> u32 {
+    if randomState == 0u { randomState = randomHash(randomHash(args[7][1]) + blockIndex * 747796405u + 2891336453u) | 1u; }
+    randomState = randomState * 747796405u + 2891336453u;
+    return randomHash(randomState) >> 1u;
+}
 fn rotl32(x: u32, n: u32) -> u32 { let s = n & 31u; if s == 0u { return x; } return (x << s) | (x >> (32u - s)); }
 fn copySign(x: f32, y: f32) -> f32 { return bitcast<f32>((bitcast<u32>(x) & 0x7fffffffu) | (bitcast<u32>(y) & 0x80000000u)); }
 fn tanhSafe(x: f32) -> f32 { return tanh(clamp(x, -20.0f, 20.0f)); }
@@ -1537,8 +1567,11 @@ fn addF64Bits(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
 }""")
 
 
-def bindings(atomic_memories):
-    result = ["@group(0) @binding(1) var<storage, read> consts: array<u32>;", "@group(0) @binding(2) var<storage, read> args: array<u32>;"]
+def bindings(atomic_memories, num_constant_bytes):
+    result = [
+        f"@group(0) @binding(1) var<uniform> consts: array<vec4<u32>, {(num_constant_bytes + 15) // 16}>;",
+        f"@group(0) @binding(2) var<uniform> args: array<vec4<u32>, {(ARGS_BLOB_OFFSET + MAX_BLOB_BYTES) // 16}>;",
+    ]
     for name, (_, binding) in MEMORIES.items():
         element = "atomic<u32>" if name in atomic_memories else "u32"
         result.append(f"@group(0) @binding({binding}) var<storage, read_write> {name}: array<{element}>;")
@@ -1573,31 +1606,37 @@ def find_used(library, code):
 # Memories that a kernel does not modify with atomic operations although the analysis is not able to prove it. Other threads must not write to
 # the same words either. A kernel that violates this aborts.
 NOT_ATOMIC = {
-    "cudaNextTimestep_physics_fillGrids": ("entities",),
+    "cudaNextTimestep_physics_fillGrids": ("lists", "entities"),
     "cudaNextTimestep_physics_calcFluidForces": ("entities",),
     "cudaNextTimestep_physics_verletPositionUpdate": ("entities",),
+    "cudaNextTimestep_physics_applyForces": ("entities",),
+    "cudaNextTimestep_physics_moveEnergyParticlesNearSolids": ("entities",),
+    "cudaNextTimestep_physics_calcDistanceForces": ("entities",),
+    "cudaNextTimestep_calcEnergyFlow": ("entities",),
     "cudaNextTimestep_cellState_substep1": ("entities",),
+    "cudaNextTimestep_cellType_prepare_substep1": ("entities",),
+    "cudaNextTimestep_cellType_attacker_findTargets": ("grids", "lists", "entities"),
+    "cudaNextTimestep_cellType_detonator_updateStates": ("entities",),
+    "cudaNextTimestep_cellType_detonator_executeActions": ("entities",),
+    "cudaNextTimestep_physics_applyFriction": ("grids", "lists", "entities"),
     "cudaNextTimestep_signal_setSignal": ("entities",),
     "cudaNextTimestep_cellType_sensor_scan": ("grids", "entities"),
     "cudaNextTimestep_cellType_sensor_publish": ("grids", "entities"),
-    "cudaExtractAttackEventData": ("grids", "entities"),
-    "cudaExtractDetonationEventData": ("grids", "entities"),
-    "cudaExtractFluidParticleData": ("grids", "entities"),
-    "cudaExtractLineIndices": ("grids", "entities"),
-    "cudaExtractObjectData": ("grids", "entities"),
-    "cudaExtractSelectedConnectionData": ("grids", "entities"),
-    "cudaExtractSelectedObjectData": ("grids", "entities"),
-    "cudaExtractShadowGrid": ("entities",),
-    "cudaExtractTriangleIndices": ("grids", "entities"),
+    "cudaExtractAttackEventData": ("grids", "lists", "entities"),
+    "cudaExtractDetonationEventData": ("grids", "lists", "entities"),
+    "cudaExtractFluidParticleData": ("grids", "lists", "entities"),
+    "cudaExtractLineIndices": ("grids", "lists", "entities"),
+    "cudaExtractObjectData": ("grids", "lists", "entities"),
+    "cudaExtractSelectedConnectionData": ("grids", "lists", "entities"),
+    "cudaExtractSelectedObjectData": ("grids", "lists", "entities"),
+    "cudaExtractShadowGrid": ("lists", "entities"),
+    "cudaExtractTriangleIndices": ("grids", "lists", "entities"),
 }
 
 
 def get_atomic_memories(name, kinds):
     result = ["counters"]
-    if kinds - {DIRECT, ENTITY}:
-        result.append("grids")
-    if kinds - {DIRECT, SHARED}:
-        result.append("entities")
+    result += [memory for memory, kind in (("grids", SHARED), ("lists", LIST), ("entities", ENTITY)) if kinds - ({DIRECT, SHARED, LIST, ENTITY} - {kind})]
     return tuple(memory for memory in result if memory not in NOT_ATOMIC.get(name, ()))
 
 
@@ -1693,11 +1732,14 @@ def main():
     for name, (index, kinds) in sorted(kernels.items()):
         root = roots[name]
         functions = closure(translator, root)
+        for i in functions:
+            if translator.writes_constants[i]:
+                raise RuntimeError(f"write to constant memory in {module.functions[translator.keys[i][0]].name}")
         atomic_memories = get_atomic_memories(name, frozenset().union(*(translator.atomic_kinds[i] for i in functions)))
         mode = ",".join(atomic_memories)
         if mode not in output["memory"]:
             memory_libraries[mode] = split_library(memory_functions(atomic_memories))
-            output["memory"][mode] = {"bindings": bindings(atomic_memories), "library": memory_libraries[mode]}
+            output["memory"][mode] = {"bindings": bindings(atomic_memories, len(constants)), "library": memory_libraries[mode]}
         counters = sorted(set().union(*(translator.counters[i] for i in functions)))
         size = (stack_size(root) + 15) // 16 * 16
         if name in copied:
@@ -1707,31 +1749,33 @@ def main():
         entry.append("@compute @workgroup_size(64)")
         entry.append("fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) local: u32) {")
         entry.append("blockIndex = group.x * 64u + local;")
+        positions = [1 + sum(2 if t == I64 else 1 for t in module.functions[index].params[:i]) for i in range(len(kinds))]
+        words = [argument_word(position) for position in positions]
+        structures = [i for i, kind in enumerate(kinds) if space(kind) == ARGS]
+        if structures:
+            # The address of the first structure is always the same, loads with a constant address are faster
+            words[structures[0]] = f"{ARGS_BASE + ARGS_BLOB_OFFSET}u"
         if counters:
             # Threads that load the same address with an atomic operation have to wait for each other
             entry.append("if local == 0u {")
-            words = [1 + sum(2 if t == I64 else 1 for t in module.functions[index].params[:i]) for i in range(len(kinds))]
-            entry += [f"counter{parameter}_{offset} = ld32P(ld32A(args[{words[parameter]}] + {offset}u));" for parameter, offset in counters]
+            entry += [f"counter{parameter}_{offset} = ld32P(ld32A({words[parameter]} + {offset}u));" for parameter, offset in counters]
             entry.append("}")
             entry.append("workgroupBarrier();")
-        entry.append("if blockIndex >= args[0] { return; }")
+        entry.append(f"if blockIndex >= {argument_word(0)} {{ return; }}")
         if name in copied:
             size -= MAX_BLOB_BYTES
-            entry.append(f"for (var i = 0u; i < args[{ARGS_BLOB_WORDS}]; i += 1u) {{ stack[{size // 4}u + i] = args[{ARGS_BLOB_OFFSET // 4}u + i]; }}")
+            entry.append(f"for (var i = 0u; i < {argument_word(ARGS_BLOB_WORDS)}; i += 1u) {{ stack[{size // 4}u + i] = ld32A({ARGS_BASE + ARGS_BLOB_OFFSET}u + i * 4u); }}")
         entry.append(f"sp = {max(size, 16)}u;")
-        word = 1
         call = []
         for i, type_ in enumerate(module.functions[index].params):
             if type_ == I64:
-                call.append(f"vec2<u32>(args[{word}], args[{word + 1}])")
-                word += 1
+                call.append(f"vec2<u32>({words[i]}, {argument_word(positions[i] + 1)})")
             elif type_ == F32:
-                call.append(f"bitcast<f32>(args[{word}])")
-            elif name in copied and space(kinds[i]) == ARGS:
-                call.append(f"args[{word}] - {ARGS_BASE + ARGS_BLOB_OFFSET - size}u")
+                call.append(f"bitcast<f32>({words[i]})")
+            elif name in copied and i in structures:
+                call.append(f"{words[i]} - {ARGS_BASE + ARGS_BLOB_OFFSET - size}u")
             else:
-                call.append(f"args[{word}]")
-            word += 1
+                call.append(words[i])
         entry.append(f"fun{root}({', '.join(call)});")
         entry.append("}")
         for i in functions:

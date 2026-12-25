@@ -29,14 +29,14 @@ Module["preRun"] = [].concat(Module["preRun"] ?? [], () => {
         if (!error) {
             mounts.forEach((mount) => mount.idbPersistState = 0);
         }
-        // Otherwise the browser may delete the files when the disk space gets low. It decides on its own whether it agrees.
-        navigator.storage?.persist?.().catch(() => {});
         FS.chdir("/alien");
         removeRunDependency("storage");
     });
 
     // A reloaded page waits until the previous one has released the lock
     const lockUntilPageIsClosed = () => { load(); return new Promise(() => {}); };
-    navigator.locks.request("alien-storage", { signal: AbortSignal.timeout(3000) }, lockUntilPageIsClosed)
-        .catch(() => Module["showMessage"]?.("ALIEN is already running in another tab or window of this browser."));
+    Module["requestStorageConsent"]().then(() => {
+        navigator.locks.request("alien-storage", { signal: AbortSignal.timeout(3000) }, lockUntilPageIsClosed)
+            .catch(() => Module["showMessage"]?.("ALIEN is already running in another tab or window of this browser."));
+    });
 });

@@ -60,6 +60,8 @@ public:
         return result;
     }
 
+    __host__ uint32_t const* getNumUsedSlotsPointer() const { return _numUsedSlots; }
+
     __inline__ __device__ Entry& at(int index) { return _entries[index]; }
     __inline__ __device__ Entry const& at(int index) const { return _entries[index]; }
 

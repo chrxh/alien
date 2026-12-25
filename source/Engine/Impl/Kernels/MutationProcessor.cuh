@@ -21,6 +21,19 @@ class MutationProcessor
 public:
     __inline__ __device__ static void applyMutations(SimulationData& data, SimulationStatistics& statistics, Creature* creature, Genome* genome);
 
+    // Consecutive parts of applyMutations
+    __inline__ __device__ static void applyNodeMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
+    __inline__ __device__ static void applyNumNodesMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
+    __inline__ __device__ static void applyNodeSectionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
+    __inline__ __device__ static void applyRepetitionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
+    __inline__ __device__ static void applyGeneMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
+    __inline__ __device__ static void updateAccumulatedMutationsAndLineageId(
+        SimulationData& data,
+        SimulationStatistics& statistics,
+        Creature* creature,
+        Genome* genome,
+        float& accumulatedMutations);
+
 private:
     // Upper bounds to avoid heap exhaustion.
     static auto constexpr MaxNodesPerGene = 2000;
@@ -93,12 +106,6 @@ private:
     __inline__ __device__ static void removeNode(SimulationData& data, Gene& gene, int position);
     __inline__ __device__ static void correctGenome(SimulationData& data, Genome* genome);
 
-    __inline__ __device__ static void updateAccumulatedMutationsAndLineageId(
-        SimulationData& data,
-        SimulationStatistics& statistics,
-        Creature* creature,
-        Genome* genome,
-        float& accumulatedMutations);
     __inline__ __device__ static float generateGaussian(SimulationData& data);
     __inline__ __device__ static bool isRandomEvent(SimulationData& data, float probability);
 
@@ -112,13 +119,36 @@ __inline__ __device__ void MutationProcessor::applyMutations(SimulationData& dat
 {
     __shared__ float accumulatedMutations;
     auto block = cg_mutation::this_thread_block();
-    auto laneId = block.thread_rank();
 
-    if (laneId == 0) {
+    if (block.thread_rank() == 0) {
         accumulatedMutations = 0.0f;
     }
     block.sync();
 
+    applyNodeMutations(data, genome, accumulatedMutations);
+
+    // Sync since following mutations may change entire genes
+    block.sync();
+    applyNumNodesMutations(data, genome, accumulatedMutations);
+
+    // Sync since the copy-node-section mutation reads whole genes and rebuilds target genes (changing gene->nodes and numNodes)
+    block.sync();
+    applyNodeSectionMutations(data, genome, accumulatedMutations);
+
+    // Sync since the roll out and compact gene mutations rebuild genes and change the constructors in other genes
+    block.sync();
+    applyRepetitionMutations(data, genome, accumulatedMutations);
+
+    // Sync since the following mutations may add or remove whole genes (changing genome->genes and numGenes)
+    block.sync();
+    applyGeneMutations(data, genome, accumulatedMutations);
+
+    block.sync();
+    updateAccumulatedMutationsAndLineageId(data, statistics, creature, genome, accumulatedMutations);
+}
+
+__inline__ __device__ void MutationProcessor::applyNodeMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
+{
     if (genome->applyMetaMutations) {
         applyMutations_meta(data, genome);
     }
@@ -132,9 +162,12 @@ __inline__ __device__ void MutationProcessor::applyMutations(SimulationData& dat
     applyMutations_nodeCustomization(data, genome, accumulatedMutations);
     applyMutations_void(data, genome, accumulatedMutations);
     applyMutations_constructor(data, genome, accumulatedMutations);
+}
 
-    // Sync since following mutations may change entire genes
-    block.sync();
+__inline__ __device__ void MutationProcessor::applyNumNodesMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
+{
+    auto block = cg_mutation::this_thread_block();
+    auto laneId = block.thread_rank();
     auto const& nodeRates = genome->mutationRates;
     bool anyNodeMutation = nodeRates.extendGeneMutation.geneProbability > 0 || nodeRates.addNodeMutation.nodeProbability > 0
         || nodeRates.trimGeneMutation.geneProbability > 0 || nodeRates.deleteNodeMutation.nodeProbability > 0;
@@ -160,9 +193,12 @@ __inline__ __device__ void MutationProcessor::applyMutations(SimulationData& dat
         block.sync();
         correctGenome(data, genome);
     }
+}
 
-    // Sync since the copy-node-section mutation reads whole genes and rebuilds target genes (changing gene->nodes and numNodes)
-    block.sync();
+__inline__ __device__ void MutationProcessor::applyNodeSectionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
+{
+    auto block = cg_mutation::this_thread_block();
+    auto const& nodeRates = genome->mutationRates;
     if (nodeRates.copyNodeSectionMutation.geneProbability > 0) {
         applyMutations_copyNodeSection(data, genome, accumulatedMutations);
         block.sync();
@@ -176,18 +212,23 @@ __inline__ __device__ void MutationProcessor::applyMutations(SimulationData& dat
         block.sync();
         correctGenome(data, genome);
     }
+}
 
-    // Sync since the roll out and compact gene mutations rebuild genes and change the constructors in other genes
-    block.sync();
+__inline__ __device__ void MutationProcessor::applyRepetitionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
+{
+    auto block = cg_mutation::this_thread_block();
+    auto const& nodeRates = genome->mutationRates;
     if (nodeRates.rollOutGeneMutation.geneProbability > 0 || nodeRates.compactGeneMutation.geneProbability > 0) {
         applyMutations_rollOutGene(data, genome, accumulatedMutations);
         applyMutations_compactGene(data, genome, accumulatedMutations);
         block.sync();
         correctGenome(data, genome);
     }
+}
 
-    // Sync since the following mutations may add or remove whole genes (changing genome->genes and numGenes)
-    block.sync();
+__inline__ __device__ void MutationProcessor::applyGeneMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
+{
+    auto const& nodeRates = genome->mutationRates;
     bool anyGeneMutation = nodeRates.addGeneMutation.geneProbability > 0 || nodeRates.duplicateGeneMutation.geneProbability > 0
         || nodeRates.deleteGeneMutation.geneProbability > 0 || nodeRates.swapGeneMutation.geneProbability > 0;
     if (anyGeneMutation) {
@@ -196,9 +237,6 @@ __inline__ __device__ void MutationProcessor::applyMutations(SimulationData& dat
         applyMutations_deleteGene(data, genome, accumulatedMutations);
         applyMutations_swapGene(data, genome, accumulatedMutations);
     }
-
-    block.sync();
-    updateAccumulatedMutationsAndLineageId(data, statistics, creature, genome, accumulatedMutations);
 }
 
 __inline__ __device__ void MutationProcessor::applyMutations_neurons(SimulationData& data, Genome* genome, float& accumulatedMutations)

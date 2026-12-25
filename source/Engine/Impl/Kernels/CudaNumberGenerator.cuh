@@ -27,13 +27,17 @@ public:
         CHECK(std::has_single_bit(static_cast<uint32_t>(size)));
         _indexMask = static_cast<uint32_t>(size) - 1;
 
+#ifndef USE_WEBGPU
         CudaMemoryManager::getInstance().acquireMemory(1, _currentRandomNumberIndex);
         CudaMemoryManager::getInstance().acquireMemory(size, _array);
+#endif
         CudaMemoryManager::getInstance().acquireMemory(1, _ids);
 
+#ifndef USE_WEBGPU
         CHECK_FOR_DEVICE_ERRORS(cudaMemset(_currentRandomNumberIndex, 0, sizeof(uint32_t)));
         auto const& randomNumbers = getRandomNumbers_host(size);
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_array, randomNumbers.data(), sizeof(int) * size, cudaMemcpyHostToDevice));
+#endif
 
         Ids hostIds;
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_ids, &hostIds, sizeof(hostIds), cudaMemcpyHostToDevice));
@@ -81,6 +85,9 @@ public:
     // Same result as random(), but one atomic serves the whole warp.
     __device__ __inline__ float randomForAllThreads()
     {
+#ifdef USE_WEBGPU
+        return random();
+#else
         auto const warp = cg::coalesced_threads();
         uint32_t firstIndex = 0;
         if (warp.thread_rank() == 0) {
@@ -88,6 +95,7 @@ public:
         }
         firstIndex = warp.shfl(firstIndex, 0);
         return static_cast<float>(_array[(firstIndex + warp.thread_rank()) & _indexMask]) / RAND_MAX;
+#endif
     }
 
     __device__ __inline__ bool randomBool() { return random(1) == 0; }
@@ -127,7 +135,12 @@ private:
         return result;
     }
 
+#ifdef USE_WEBGPU
+    // Each thread has its own sequence because the atomic operation would slow down the kernels considerably
+    __device__ __inline__ int getRandomNumber() { return gpu_randomNumber(); }
+#else
     __device__ __inline__ int getRandomNumber() { return _array[atomicAdd(_currentRandomNumberIndex, 1u) & _indexMask]; }
+#endif
 
     uint32_t* _currentRandomNumberIndex = nullptr;
     int* _array = nullptr;

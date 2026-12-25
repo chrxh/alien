@@ -10,13 +10,14 @@ void StatisticsKernelsService::shutdown() {}
 void StatisticsKernelsService::updateStatistics(
     KernelLaunchSettings const& launchSettings,
     SimulationData const& data,
-    SimulationStatistics const& simulationStatistics)
+    SimulationStatistics const& simulationStatistics,
+    std::optional<bool> const& lineageAccumulatorGCNeeded)
 {
     launchKernelOnDefaultStream(KERNEL(cudaResetStatistics), LaunchConfig{launchSettings.numBlocks, 8}, data, simulationStatistics);
     launchKernelOnDefaultStream(KERNEL(cudaCollectObjectAndCreatureStatistics), LaunchConfig{launchSettings.numBlocks, 8}, data, simulationStatistics);
     launchKernelOnDefaultStream(KERNEL(cudaCollectGenomeAndEnergyStatistics), LaunchConfig{launchSettings.numBlocks, 8}, data, simulationStatistics);
     launchKernelOnDefaultStream(KERNEL(cudaCompactLineageStatistics), LaunchConfig{launchSettings.numBlocks, 8}, simulationStatistics);
-    if (simulationStatistics.isLineageAccumulatorGCNeeded()) {
+    if (lineageAccumulatorGCNeeded.has_value() ? *lineageAccumulatorGCNeeded : simulationStatistics.isLineageAccumulatorGCNeeded()) {
         launchKernelOnDefaultStream(KERNEL(cudaPrepareLineageAccumulatorGC), LaunchConfig{launchSettings.numBlocks, 8}, simulationStatistics);
         launchKernelOnDefaultStream(KERNEL(cudaLineageAccumulatorGC), LaunchConfig{launchSettings.numBlocks, 8}, simulationStatistics);
         launchKernelOnDefaultStream(KERNEL(cudaFinishLineageAccumulatorGC), LaunchConfig{1, 1}, simulationStatistics);

@@ -23,6 +23,17 @@ public:
     __host__ void free();
     __host__ StatisticsEntry getStatisticsEntry() const;
     __host__ bool isLineageAccumulatorGCNeeded() const;
+#ifdef USE_WEBGPU
+    // Reading without waiting for the GPU, more lineage entries than expected are read afterwards
+    struct Download
+    {
+        webgpu::Download content;
+        uint32_t maxLineageEntries = 0;
+    };
+    __host__ Download startDownload(uint32_t numExpectedLineageEntries) const;
+    __host__ StatisticsEntry getStatisticsEntry(Download& download) const;
+    __host__ static bool isLineageAccumulatorGCNeeded(Download const& download);
+#endif
 
     // Object statistics (recalculated in every statistics timestep). Every object of the simulation contributes, so
     // the counters take a whole warp's contribution at once: a single address per counter would otherwise serialize
@@ -104,6 +115,8 @@ private:
     static auto constexpr LineageStatisticsEntriesCapacity = LineageMap::Capacity + AccumulatorMap::Capacity;
 
     __host__ StatisticsControl readControl() const;
+    __host__ static void processLineageEntries(StatisticsEntry& entry);
+    __host__ static bool isGCNeeded(uint32_t numUsedSlots);
 
     __inline__ __device__ void addCompactedEntry(LineageStatisticsEntry const& entry);
     __inline__ __device__ static void copyAccumulatedValues(LineageAccumulatorEntry const& accumulatorSlot, LineageStatisticsEntry& entry);

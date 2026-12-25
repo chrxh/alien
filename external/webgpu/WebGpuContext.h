@@ -45,8 +45,8 @@ private:
 // Executes the kernels and manages the GPU heap
 namespace webgpu
 {
-    // Compiles the kernels whose names begin with the prefix in the background and returns true if all of them are ready
-    bool prepareKernels(std::string const& namePrefix);
+    // Compiles all kernels except those of the tests in parallel. Without this call they are compiled when they are needed.
+    void compileKernels();
 
     // Submits all recorded commands
     void flush();

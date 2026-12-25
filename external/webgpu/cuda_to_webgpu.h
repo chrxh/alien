@@ -22,7 +22,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <type_traits>
+#include <vector>
 #include <cstdio>
 
 // The declarations are kept compact
@@ -61,6 +63,8 @@ GPU_IMPORT(gridSize) unsigned int gpu_gridSize() GPU_PURE;
 GPU_IMPORT(trap) void gpu_trap();
 GPU_IMPORT(fence) void gpu_fence();
 GPU_IMPORT(opaque) int gpu_opaque(int value);
+GPU_IMPORT(randomNumber) int gpu_randomNumber();
+GPU_IMPORT(listPointer) void* gpu_listPointer(void* pointer) GPU_PURE;
 GPU_IMPORT(waitForLock) void gpu_waitForLock(int attempt);
 GPU_IMPORT(atomicAdd) unsigned int gpu_atomicAdd(void* address, unsigned int value);
 GPU_IMPORT(loadCounter) unsigned int gpu_loadCounter(void const* address);
@@ -91,6 +95,8 @@ GPU_HOST_STUB(unsigned int, gpu_gridSize)
 GPU_HOST_STUB(void, gpu_trap)
 GPU_HOST_STUB(void, gpu_fence)
 GPU_HOST_STUB(int, gpu_opaque, int)
+GPU_HOST_STUB(int, gpu_randomNumber)
+GPU_HOST_STUB(void*, gpu_listPointer, void*)
 GPU_HOST_STUB(void, gpu_waitForLock, int)
 GPU_HOST_STUB(unsigned int, gpu_atomicAdd, void*, unsigned int)
 GPU_HOST_STUB(unsigned int, gpu_loadCounter, void const*)
@@ -326,11 +332,33 @@ namespace webgpu
         Counter,
         Pointer,
         Grid,
+        List,
         Entity
     };
     cudaError_t allocate(void** pointer, uint64_t size, MemoryUsage usage);
     cudaError_t copyToSymbol(char const* symbol, void const* source, size_t size);
     cudaError_t waitForKernels();
+
+    // Reads the GPU heap while the calculations go on. In contrast to cudaMemcpy, the content is only available after a call of wait.
+    struct MemoryRegion
+    {
+        uint32_t address;
+        size_t size;
+    };
+    struct DownloadState;
+    class Download
+    {
+    public:
+        void add(void const* source, size_t size);
+        void start();
+        bool isFinished() const;
+        cudaError_t wait();
+        void const* getContent(int index) const;
+
+    private:
+        std::vector<MemoryRegion> _regions;
+        std::shared_ptr<DownloadState> _state;
+    };
 }
 template <typename T>
 cudaError_t cudaMalloc(T** pointer, uint64_t size)
@@ -339,9 +367,10 @@ cudaError_t cudaMalloc(T** pointer, uint64_t size)
     return webgpu::allocate(reinterpret_cast<void**>(pointer), size, usage);
 }
 template <typename T>
-cudaError_t cudaMallocEntities(T** pointer, uint64_t size)
+cudaError_t cudaMallocForArray(T** pointer, uint64_t size)
 {
-    return webgpu::allocate(reinterpret_cast<void**>(pointer), size, webgpu::MemoryUsage::Entity);
+    auto usage = std::is_same_v<T, uint8_t> ? webgpu::MemoryUsage::Entity : webgpu::MemoryUsage::List;
+    return webgpu::allocate(reinterpret_cast<void**>(pointer), size, usage);
 }
 cudaError_t cudaFree(void* pointer);
 cudaError_t cudaMemcpy(void* target, void const* source, size_t size, cudaMemcpyKind kind);

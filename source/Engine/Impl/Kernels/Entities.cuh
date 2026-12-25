@@ -540,10 +540,10 @@ struct Solid
     // Cluster data
     uint32_t clusterIndex;
     int32_t clusterBoundaries;  // 1 = cluster occupies left boundary, 2 = cluster occupies upper boundary
-    float2 clusterPos;
-    float2 clusterVel;
-    float clusterAngularMomentum;
-    float clusterAngularMass;
+    AtomicFloat2<24> clusterPos;
+    AtomicFloat2<32> clusterVel;
+    AtomicFloat<24> clusterAngularMomentum;
+    AtomicFloat<8> clusterAngularMass;
     uint32_t numCellsInCluster;
 };
 

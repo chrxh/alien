@@ -8,6 +8,8 @@
 class MuscleProcessor
 {
 public:
+    // The modes are distributed among two kernels in browsers because they need long to compile them in a single one
+    template <bool WithBending = true, bool WithMovement = true>
     __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& statistics);
 
     __inline__ __device__ static float getInitialAngleFromPrevious(
@@ -16,6 +18,8 @@ public:
     __inline__ __device__ static void restoreInitialAngleFromPrevious(Object* muscleObject);
 
 private:
+    __inline__ __device__ static bool isBending(Object* object);
+    template <bool WithBending, bool WithMovement>
     __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object);
 
     __inline__ __device__ static void autoBending(SimulationData& data, SimulationStatistics& statistics, Object* object);
@@ -56,13 +60,23 @@ private:
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
+template <bool WithBending, bool WithMovement>
 __device__ __inline__ void MuscleProcessor::process(SimulationData& data, SimulationStatistics& statistics)
 {
     auto& operations = data.cellTypeOperations[CellType_Muscle];
     auto partition = calcSystemThreadPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        processCell(data, statistics, operations.at(i).object);
+        auto object = operations.at(i).object;
+        if ((WithBending && WithMovement) || isBending(object) == WithBending) {
+            processCell<WithBending, WithMovement>(data, statistics, object);
+        }
     }
+}
+
+__device__ __inline__ bool MuscleProcessor::isBending(Object* object)
+{
+    auto mode = object->typeData.cell.cellTypeData.muscle.mode % MuscleMode_Count;
+    return mode == MuscleMode_AutoBending || mode == MuscleMode_ManualBending || mode == MuscleMode_AngleBending;
 }
 
 __device__ __inline__ float MuscleProcessor::getInitialAngleFromPrevious(Object* object, int connectionIndex)
@@ -104,6 +118,7 @@ __device__ __inline__ void MuscleProcessor::restoreInitialAngleFromPrevious(Obje
     }
 }
 
+template <bool WithBending, bool WithMovement>
 __device__ __inline__ void MuscleProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object)
 {
     if (object->isStatic()) {
@@ -114,22 +129,34 @@ __device__ __inline__ void MuscleProcessor::processCell(SimulationData& data, Si
 
     switch (object->typeData.cell.cellTypeData.muscle.mode % MuscleMode_Count) {
     case MuscleMode_AutoBending: {
-        autoBending(data, statistics, object);
+        if constexpr (WithBending) {
+            autoBending(data, statistics, object);
+        }
     } break;
     case MuscleMode_ManualBending: {
-        manualBending(data, statistics, object);
+        if constexpr (WithBending) {
+            manualBending(data, statistics, object);
+        }
     } break;
     case MuscleMode_AngleBending: {
-        angleBending(data, statistics, object);
+        if constexpr (WithBending) {
+            angleBending(data, statistics, object);
+        }
     } break;
     case MuscleMode_AutoCrawling: {
-        autoCrawling(data, statistics, object);
+        if constexpr (WithMovement) {
+            autoCrawling(data, statistics, object);
+        }
     } break;
     case MuscleMode_ManualCrawling: {
-        manualCrawling(data, statistics, object);
+        if constexpr (WithMovement) {
+            manualCrawling(data, statistics, object);
+        }
     } break;
     case MuscleMode_DirectMovement: {
-        directMovement(data, statistics, object);
+        if constexpr (WithMovement) {
+            directMovement(data, statistics, object);
+        }
     } break;
     }
 }
