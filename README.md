@@ -210,7 +210,7 @@ cmake --preset web
 cmake --build --preset web
 python external/webgpu/serve.py
 ```
-The last command makes ALIEN available at http://localhost:8080. At the start, the browser compiles the GPU kernels, which can take more than a minute. Simulations and settings are stored in the browser.
+The last command makes ALIEN available at http://localhost:8080. At the start, the browser compiles the GPU kernels, which can take more than a minute. Simulations and settings are stored in the browser. Download important simulations as files, because deleting the website data deletes them as well.
 
 ### Command-line interface
 

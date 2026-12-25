@@ -29,6 +29,8 @@ Module["preRun"] = [].concat(Module["preRun"] ?? [], () => {
         if (!error) {
             mounts.forEach((mount) => mount.idbPersistState = 0);
         }
+        // Otherwise the browser may delete the files when the disk space gets low. It decides on its own whether it agrees.
+        navigator.storage?.persist?.().catch(() => {});
         FS.chdir("/alien");
         removeRunDependency("storage");
     });
