@@ -40,7 +40,7 @@ The development is driven by the desire to better understand the conditions for 
 - Particle-based simulation of soft and rigid bodies, fluids, adhesion, fracture and damage
 - Millions of particles in real time, written entirely in CUDA and also available for AMD GPUs
 - Rendering and post-processing via Vulkan with CUDA-Vulkan interoperability
-- Hardware ray tracing: living tissue, glowing nebulae, and shafts of light and shadow
+- Ray tracing: living tissue, glowing nebulae, and shafts of light and shadow
 - Real-time interaction with the running simulation
 
 https://github.com/user-attachments/assets/f17cd3aa-c7df-497d-bc8f-096450488e22
@@ -202,7 +202,7 @@ Replace `gfx1100` with the architecture of your GPU, which `rocminfo` shows.
 
 **Browser (WebGPU)**
 
-An experimental version of ALIEN runs in current versions of Chrome and Edge, which support WebGPU and JavaScript Promise Integration. It needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Ray tracing, video recording and the MCP server are not available.
+An experimental version of ALIEN runs in current versions of Chrome and Edge, which support WebGPU and JavaScript Promise Integration. It needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
 
 The build requires the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
 ```

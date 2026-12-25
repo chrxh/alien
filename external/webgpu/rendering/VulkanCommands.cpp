@@ -100,7 +100,7 @@ wgpu::Buffer const& VkBuffer_T::getUploadedBuffer()
         if (!buffer) {
             wgpu::BufferDescriptor descriptor;
             descriptor.size = hostData.size();
-            descriptor.usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst;
+            descriptor.usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
             buffer = WebGpuContext::get().getDevice().CreateBuffer(&descriptor);
         }
         if (uploadedData != hostData) {

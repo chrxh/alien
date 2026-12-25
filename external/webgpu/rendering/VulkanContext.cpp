@@ -4,6 +4,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
+#include <format>
 
 #include "VulkanCommands.h"
 #include "../WebGpuContext.h"
@@ -98,7 +99,8 @@ bool VulkanContext::isMemorySharingSupported() const
     return true;
 }
 
-bool VulkanContext::isRayTracingSupported() const
+// WebGPU has no ray queries
+bool VulkanContext::isHardwareRayTracingSupported() const
 {
     return false;
 }
@@ -114,6 +116,13 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags, 
         wgpu::BufferDescriptor descriptor;
         descriptor.size = alignedSize;
         descriptor.usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst;
+
+        // WebGPU itself reports a buffer that is too large only later
+        auto const& limits = WebGpuContext::get().getLimits();
+        if (alignedSize > std::min(limits.maxBufferSize, limits.maxStorageBufferBindingSize)) {
+            delete buffer;
+            throw std::runtime_error(std::format("A buffer with {} bytes exceeds the limits of the GPU.", alignedSize));
+        }
         buffer->buffer = WebGpuContext::get().getDevice().CreateBuffer(&descriptor);
     }
     return VulkanBuffer{.buffer = buffer, .size = size, .allocationSize = alignedSize, .mapped = buffer->hostVisible ? buffer->hostData.data() : nullptr};
@@ -149,7 +158,8 @@ VulkanImage VulkanContext::createImage(IntVector2D const& size, VkFormat format,
         }
     };
     addUsage(usage & VK_IMAGE_USAGE_SAMPLED_BIT, wgpu::TextureUsage::TextureBinding);
-    addUsage(usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT, wgpu::TextureUsage::CopySrc);
+    addUsage(usage & VK_IMAGE_USAGE_STORAGE_BIT, wgpu::TextureUsage::StorageBinding);
+    addUsage(usage & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_STORAGE_BIT), wgpu::TextureUsage::CopySrc);
     addUsage(usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT, wgpu::TextureUsage::CopyDst);
 
     // The mipmaps are rendered
@@ -159,7 +169,7 @@ VulkanImage VulkanContext::createImage(IntVector2D const& size, VkFormat format,
     auto texture = WebGpuContext::get().getDevice().CreateTexture(&descriptor);
     return VulkanImage{
         .image = new VkImage_T{texture},
-        .view = new VkImageView_T{texture.CreateView()},
+        .view = new VkImageView_T{texture.CreateView(), texture},
         .format = format,
         .aspect = isDepth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
         .size = size,
@@ -205,6 +215,13 @@ void VulkanContext::waitIdle() {}
 void VulkanContext::releasePendingResources()
 {
     runPendingDestructions(std::nullopt);
+}
+
+VkDescriptorSet VulkanContext::allocateFrameDescriptorSet(VkDescriptorSetLayout)
+{
+    auto result = new VkDescriptorSet_T();
+    destroyLater([result] { delete result; });
+    return result;
 }
 
 void VulkanContext::destroyLater(std::function<void()> const& destroyFunc)

@@ -246,7 +246,7 @@ VkDescriptorSet ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image
     descriptor.layout = renderer->pipeline.GetBindGroupLayout(1);
     descriptor.entryCount = entries.size();
     descriptor.entries = entries.data();
-    return new VkDescriptorSet_T{WebGpuContext::get().getDevice().CreateBindGroup(&descriptor)};
+    return new VkDescriptorSet_T{.bindGroup = WebGpuContext::get().getDevice().CreateBindGroup(&descriptor)};
 }
 
 void ImGui_ImplVulkan_RemoveTexture(VkDescriptorSet descriptorSet)

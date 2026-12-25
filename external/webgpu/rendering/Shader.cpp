@@ -206,7 +206,7 @@ _Shader::_Shader(std::string_view vertexSource, std::string_view fragmentSource,
     _pipelineLayout = new VkPipelineLayout_T{device.CreatePipelineLayout(&pipelineLayoutDescriptor)};
 
     auto module = webgpu::createShaderModule(program.code);
-    _modules.emplace_back(0, new VkShaderModule_T{std::move(program), module});
+    _modules.emplace_back(0, new VkShaderModule_T{.program = std::move(program), .module = module});
 }
 
 void _Shader::setValue(std::string const& name, void const* data, size_t size)
@@ -262,7 +262,7 @@ VkPipeline _Shader::getPipeline(PipelineState const& state)
         depth.depthCompare = state.depthTest == DepthTest::LessOrEqual ? wgpu::CompareFunction::LessEqual : wgpu::CompareFunction::Less;
         descriptor.depthStencil = &depth;
     }
-    auto result = new VkPipeline_T{WebGpuContext::get().getDevice().CreateRenderPipeline(&descriptor)};
+    auto result = new VkPipeline_T{.pipeline = WebGpuContext::get().getDevice().CreateRenderPipeline(&descriptor)};
     _pipelines.emplace(state, result);
     return result;
 }

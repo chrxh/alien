@@ -1,6 +1,7 @@
 #include "GlslToWgsl.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -12,10 +13,12 @@
 
 namespace
 {
+    auto constexpr UnknownArraySize = "?";
+
     struct Type
     {
         std::string name = "void";  // GLSL name
-        int arraySize = 0;
+        std::string arraySize;      // Constant expression
     };
 
     struct Token
@@ -37,19 +40,30 @@ namespace
         std::string code;
         Type type;
         bool integerLiteral = false;
+        std::string resource;  // Name of the resource of a compute shader that the expression accesses
     };
 
     struct Symbol
     {
         std::string code;
         Type type;
+        std::string resource;
+    };
+
+    struct Parameter
+    {
+        std::string name;
+        Type type;
+        bool reference = false;
     };
 
     struct Function
     {
         std::string code;
         Type returnType;
-        std::vector<Type> parameters;
+        std::vector<Parameter> parameters;
+        size_t bodyPosition = 0;
+        bool needed = false;
     };
 
     struct Variable
@@ -60,16 +74,45 @@ namespace
         uint32_t location = 0;
     };
 
+    // Buffer, texture or image of a compute shader
+    struct Resource
+    {
+        enum class Kind
+        {
+            UniformBlock,
+            StorageBuffer,
+            Image,
+            Texture
+        };
+        Kind kind = Kind::UniformBlock;
+        uint32_t binding = 0;
+        Type type;
+        bool used = false;
+        bool written = false;
+        bool atomic = false;
+        bool loaded = false;
+    };
+
     enum class Stage
     {
         Vertex,
         Geometry,
-        Fragment
+        Fragment,
+        Compute
     };
 
     std::string_view getPrefix(Stage stage)
     {
-        return stage == Stage::Vertex ? "vs_" : stage == Stage::Geometry ? "gs_" : "fs_";
+        switch (stage) {
+        case Stage::Vertex:
+            return "vs_";
+        case Stage::Geometry:
+            return "gs_";
+        case Stage::Fragment:
+            return "fs_";
+        default:
+            return "cs_";
+        }
     }
 
     [[noreturn]] void fail(std::string const& message)
@@ -89,58 +132,110 @@ namespace
         {"ivec2", "vec2i"},
         {"ivec3", "vec3i"},
         {"ivec4", "vec4i"},
+        {"uvec2", "vec2u"},
+        {"uvec3", "vec3u"},
+        {"uvec4", "vec4u"},
+        {"bvec2", "vec2<bool>"},
+        {"bvec3", "vec3<bool>"},
+        {"bvec4", "vec4<bool>"},
+        {"mat2", "mat2x2f"},
+        {"sampler2D", "texture_2d<f32>"},
     };
 
-    bool isType(std::string const& name)
-    {
-        return TypeNames.contains(name);
-    }
-
+    // The names that are not built in belong to the structs of the shader
     std::string toWgsl(Type const& type)
     {
-        auto const& name = TypeNames.at(type.name);
-        return type.arraySize > 0 ? std::format("array<{}, {}>", name, type.arraySize) : name;
+        auto findResult = TypeNames.find(type.name);
+        auto name = findResult != TypeNames.end() ? findResult->second : "s_" + type.name;
+        if (type.arraySize.empty()) {
+            return name;
+        }
+        return type.arraySize == UnknownArraySize ? std::format("array<{}>", name) : std::format("array<{}, {}>", name, type.arraySize);
+    }
+
+    // The kinds of numbers in the order in which GLSL converts them implicitly
+    enum class NumberKind
+    {
+        None,
+        Int,
+        Uint,
+        Float
+    };
+
+    NumberKind getKind(Type const& type)
+    {
+        if (!type.arraySize.empty()) {
+            return NumberKind::None;
+        }
+        static std::map<std::string, NumberKind> const Kinds = {
+            {"int", NumberKind::Int},
+            {"ivec2", NumberKind::Int},
+            {"ivec3", NumberKind::Int},
+            {"ivec4", NumberKind::Int},
+            {"uint", NumberKind::Uint},
+            {"uvec2", NumberKind::Uint},
+            {"uvec3", NumberKind::Uint},
+            {"uvec4", NumberKind::Uint},
+            {"float", NumberKind::Float},
+            {"vec2", NumberKind::Float},
+            {"vec3", NumberKind::Float},
+            {"vec4", NumberKind::Float},
+        };
+        auto findResult = Kinds.find(type.name);
+        return findResult != Kinds.end() ? findResult->second : NumberKind::None;
     }
 
     int getNumComponents(Type const& type)
     {
+        auto isVector = getKind(type) != NumberKind::None || type.name.starts_with("bvec");
         auto last = type.name.back();
-        return last >= '2' && last <= '4' ? last - '0' : 1;
+        return isVector && last >= '2' && last <= '4' ? last - '0' : 1;
     }
 
     bool isInteger(Type const& type)
     {
-        return type.name == "int" || type.name == "uint" || type.name.starts_with("ivec");
+        return getKind(type) == NumberKind::Int || getKind(type) == NumberKind::Uint;
     }
 
-    bool isFloat(Type const& type)
-    {
-        return type.name == "float" || type.name.starts_with("vec");
-    }
-
-    Type makeType(bool integer, int numComponents)
+    Type makeType(NumberKind kind, int numComponents)
     {
         if (numComponents == 1) {
-            return {integer ? "int" : "float"};
+            return {kind == NumberKind::Int ? "int" : kind == NumberKind::Uint ? "uint" : kind == NumberKind::Float ? "float" : "bool"};
         }
-        return {(integer ? "ivec" : "vec") + std::to_string(numComponents)};
+        auto prefix = kind == NumberKind::Int ? "i" : kind == NumberKind::Uint ? "u" : kind == NumberKind::Float ? "" : "b";
+        return {std::format("{}vec{}", prefix, numComponents)};
     }
 
-    Expression toFloat(Expression const& expression)
+    Expression convert(Expression const& expression, NumberKind kind)
     {
-        if (!isInteger(expression.type)) {
+        auto sourceKind = getKind(expression.type);
+        if (sourceKind == kind || sourceKind == NumberKind::None || kind == NumberKind::None) {
             return expression;
         }
-        auto type = makeType(false, getNumComponents(expression.type));
+        auto type = makeType(kind, getNumComponents(expression.type));
         if (expression.integerLiteral) {
-            return {expression.code + ".0", type};
+            return {expression.code + (kind == NumberKind::Float ? ".0" : kind == NumberKind::Uint ? "u" : ""), type};
         }
         return {std::format("{}({})", toWgsl(type), expression.code), type};
     }
 
     Expression convert(Expression const& expression, Type const& target)
     {
-        return isFloat(target) ? toFloat(expression) : expression;
+        return convert(expression, getKind(target));
+    }
+
+    // Converts numbers of different kinds into the one that GLSL uses for operations on them
+    template <typename Expressions>
+    NumberKind unify(Expressions& expressions)
+    {
+        auto result = NumberKind::None;
+        for (Expression const& expression : expressions) {
+            result = std::max(result, getKind(expression.type));
+        }
+        for (Expression& expression : expressions) {
+            expression = convert(expression, result);
+        }
+        return result;
     }
 
     // --- lexical analysis ---
@@ -212,21 +307,42 @@ namespace
         return result;
     }
 
-    // Applies the definitions without parameters
+    // Applies the definitions without parameters and the conditions
     std::vector<Token> preprocess(std::string_view source)
     {
         std::map<std::string, std::vector<Token>> definitions;
+        std::vector<bool> conditions;
         std::vector<Token> result;
         for (auto const& range : removeComments(source) | std::views::split('\n')) {
             auto line = std::string(range.begin(), range.end());
             auto begin = line.find_first_not_of(" \t");
+            auto active = std::ranges::find(conditions, false) == conditions.end();
             if (begin != std::string::npos && line.at(begin) == '#') {
                 auto tokens = tokenize(line.substr(begin + 1));
-                if (tokens.at(0).text == "define") {
-                    definitions[tokens.at(1).text] = {tokens.begin() + 2, tokens.end()};
-                } else if (tokens.at(0).text != "version") {
+                auto const& directive = tokens.at(0).text;
+                if (directive == "ifdef" || directive == "ifndef") {
+                    conditions.emplace_back(definitions.contains(tokens.at(1).text) == (directive == "ifdef"));
+                } else if (directive == "if") {
+                    // Only comparisons of two numbers are supported
+                    auto getValue = [&](Token const& token) { return definitions.contains(token.text) ? definitions.at(token.text).at(0).text : token.text; };
+                    if (tokens.size() != 4 || tokens.at(2).text != "==") {
+                        fail("unsupported directive " + line);
+                    }
+                    conditions.emplace_back(getValue(tokens.at(1)) == getValue(tokens.at(3)));
+                } else if (directive == "else") {
+                    conditions.back() = !conditions.back();
+                } else if (directive == "endif") {
+                    conditions.pop_back();
+                } else if (directive == "define") {
+                    if (active) {
+                        definitions[tokens.at(1).text] = {tokens.begin() + 2, tokens.end()};
+                    }
+                } else if (directive != "version" && directive != "extension") {
                     fail("unsupported directive " + line);
                 }
+                continue;
+            }
+            if (!active) {
                 continue;
             }
             for (auto const& token : tokenize(line)) {
@@ -263,14 +379,28 @@ namespace
             Type const vec4{"vec4"};
             Type const vec2{"vec2"};
             Type const scalar{"float"};
+            Type const uvec3{"uvec3"};
             globals["gl_Position"] = {_prefix + "position", vec4};
             globals["gl_PointSize"] = {_prefix + "pointSize", scalar};
+            globals["gl_VertexIndex"] = {"vs_vertexIndex", {"int"}};
             globals["gl_PointCoord"] = {"fs_pointCoord", vec2};
             globals["gl_FragCoord"] = {"fs_fragCoord", vec4};
             globals["gl_FragDepth"] = {"fs_fragDepth", scalar};
+            globals["gl_GlobalInvocationID"] = {"cs_globalInvocation", uvec3};
+            globals["gl_LocalInvocationID"] = {"cs_localInvocation", uvec3};
+            globals["gl_WorkGroupID"] = {"cs_workGroup", uvec3};
+            globals["gl_WorkGroupSize"] = {"cs_workGroupSize", uvec3};
 
             while (peek().kind != Token::Kind::End) {
                 translateDeclaration();
+            }
+
+            // Only the functions that the entry point needs are translated
+            getFunction("main");
+            while (!_neededFunctions.empty()) {
+                auto name = _neededFunctions.back();
+                _neededFunctions.pop_back();
+                translateFunctionBody(_functions.at(name));
             }
         }
 
@@ -278,6 +408,8 @@ namespace
 
         std::vector<Variable> inputs;
         std::vector<Variable> outputs;
+        std::map<std::string, Resource> resources;
+        std::array<std::string, 3> workGroupSize = {"1", "1", "1"};
         std::string inputPrimitive;
         int maxVertices = 0;
         bool writesDepth = false;
@@ -317,6 +449,8 @@ namespace
 
         // --- declarations ---
 
+        bool isType(std::string const& name) const { return TypeNames.contains(name) || _structs.contains(name); }
+
         Type parseType()
         {
             auto name = next().text;
@@ -326,22 +460,103 @@ namespace
             return {name};
         }
 
-        int parseArraySize()
+        std::string parseArraySize()
         {
             if (!accept("[")) {
-                return 0;
+                return "";
             }
             if (accept("]")) {
-                return -1;
+                return UnknownArraySize;
             }
-            auto size = std::stoi(next().text);
+            auto size = parseExpression();
             expect("]");
-            return size;
+            return size.code;
+        }
+
+        void skipBlock()
+        {
+            expect("{");
+            for (auto depth = 1; depth > 0;) {
+                auto token = next();
+                if (token.kind == Token::Kind::End) {
+                    fail("} expected");
+                }
+                depth += token.text == "{" ? 1 : token.text == "}" ? -1 : 0;
+            }
+        }
+
+        // The struct gets the names of its members with a suffix, so that they do not collide with the keywords of WGSL
+        void translateStruct(std::string const& name)
+        {
+            std::string code;
+            std::vector<Variable> members;
+            expect("{");
+            while (!accept("}")) {
+                Variable member;
+                member.type = parseType();
+                member.name = next().text;
+                member.type.arraySize = parseArraySize();
+                expect(";");
+                code += std::format("{}_: {},\n", member.name, toWgsl(member.type));
+                members.emplace_back(member);
+            }
+            _structs[name] = members;
+            _code += std::format("struct {} {{\n{}}}\n", toWgsl({name}), code);
+        }
+
+        void addResource(std::string const& name, Resource const& resource)
+        {
+            resources[name] = resource;
+            _scopes.front()[name] = {_prefix + name, resource.type, name};
+        }
+
+        void translateResource(uint32_t binding)
+        {
+            accept("readonly");
+            if (accept("buffer")) {
+                next();
+                expect("{");
+                auto type = parseType();
+                auto name = next().text;
+                type.arraySize = parseArraySize();
+                expect(";");
+                expect("}");
+                expect(";");
+                addResource(name, {.kind = Resource::Kind::StorageBuffer, .binding = binding, .type = type});
+                return;
+            }
+            expect("uniform");
+            auto typeName = next().text;
+            if (peek().text == "{") {
+                translateStruct(typeName);
+                addResource(next().text, {.kind = Resource::Kind::UniformBlock, .binding = binding, .type = {typeName}});
+            } else if (typeName == "sampler2D") {
+                addResource(next().text, {.kind = Resource::Kind::Texture, .binding = binding, .type = {typeName}});
+            } else if (typeName == "image2D") {
+                addResource(next().text, {.kind = Resource::Kind::Image, .binding = binding, .type = {typeName}});
+            } else {
+                fail("unknown resource " + typeName);
+            }
+            expect(";");
         }
 
         void translateDeclaration()
         {
             std::optional<uint32_t> location;
+            if (accept("struct")) {
+                auto name = next().text;
+                translateStruct(name);
+                expect(";");
+                return;
+            }
+
+            // Variables of a work group are not supported and only rejected if they are used
+            if (accept("shared")) {
+                while (!accept(";")) {
+                    next();
+                }
+                return;
+            }
             if (accept("layout")) {
                 expect("(");
                 std::vector<std::pair<std::string, std::string>> qualifiers;
@@ -350,9 +565,19 @@ namespace
                     qualifiers.emplace_back(name, accept("=") ? next().text : "");
                     accept(",");
                 }
+                auto binding = std::ranges::find(qualifiers, "binding", &std::pair<std::string, std::string>::first);
+                if (binding != qualifiers.end()) {
+                    translateResource(static_cast<uint32_t>(std::stoul(binding->second)));
+                    return;
+                }
                 if (accept("in")) {
                     if (accept(";")) {
                         inputPrimitive = qualifiers.front().first;
+                        if (inputPrimitive == "local_size_x") {
+                            std::ranges::copy(qualifiers | std::views::values, workGroupSize.begin());
+                            _code +=
+                                std::format("const cs_workGroupSize = vec3u({}, {}, {});\n", workGroupSize.at(0), workGroupSize.at(1), workGroupSize.at(2));
+                        }
                         return;
                     }
                     --_position;
@@ -396,6 +621,7 @@ namespace
             if (accept("const")) {
                 auto type = parseType();
                 auto name = next().text;
+                type.arraySize = parseArraySize();
                 expect("=");
                 auto value = convert(parseExpression(), type);
                 expect(";");
@@ -436,25 +662,53 @@ namespace
             auto name = next().text;
             function.code = _prefix + name;
             expect("(");
-            std::vector<std::string> parameterNames;
             while (!accept(")")) {
-                accept("in");
+                Parameter parameter;
                 accept("const");
-                function.parameters.emplace_back(parseType());
-                parameterNames.emplace_back(next().text);
+                accept("in");
+                parameter.reference = accept("out") || accept("inout");
+                parameter.type = parseType();
+                parameter.name = next().text;
+                parameter.type.arraySize = parseArraySize();
+                function.parameters.emplace_back(parameter);
                 accept(",");
             }
+            function.bodyPosition = _position;
             _functions[name] = function;
+            skipBlock();
+        }
+
+        Function const& getFunction(std::string const& name)
+        {
+            auto& result = _functions.at(name);
+            if (!result.needed) {
+                result.needed = true;
+                _neededFunctions.emplace_back(name);
+            }
+            return result;
+        }
+
+        void translateFunctionBody(Function const& function)
+        {
+            _position = function.bodyPosition;
             _returnType = function.returnType;
 
             // The parameters are variables in GLSL, but constants in WGSL
             std::string parameters;
             std::string copies;
             _scopes.emplace_back();
-            for (auto const& [parameterName, type] : std::views::zip(parameterNames, function.parameters)) {
-                parameters += std::format("{}{}_in: {}", parameters.empty() ? "" : ", ", parameterName, toWgsl(type));
-                copies += std::format("var {0}_ = {0}_in;\n", parameterName);
-                _scopes.back()[parameterName] = {parameterName + "_", type};
+            for (auto const& [parameterName, type, reference] : function.parameters) {
+                auto isTexture = type.name == "sampler2D";
+                auto wgslType = reference ? std::format("ptr<function, {}>", toWgsl(type)) : toWgsl(type);
+                parameters += std::format("{}{}_in: {}", parameters.empty() ? "" : ", ", parameterName, wgslType);
+                if (reference) {
+                    _scopes.back()[parameterName] = {std::format("(*{}_in)", parameterName), type};
+                } else if (isTexture) {
+                    _scopes.back()[parameterName] = {parameterName + "_in", type};
+                } else {
+                    copies += std::format("var {0}_ = {0}_in;\n", parameterName);
+                    _scopes.back()[parameterName] = {parameterName + "_", type};
+                }
             }
             auto result = function.returnType.name != "void" ? " -> " + toWgsl(function.returnType) : "";
             _code += std::format("fn {}({}){} {{\n{}", function.code, parameters, result, copies);
@@ -503,6 +757,15 @@ namespace
                     _code += "else ";
                     translateBody();
                 }
+                return;
+            }
+            if (accept("while")) {
+                expect("(");
+                auto condition = parseExpression();
+                expect(")");
+                checkPostIncrements();
+                _code += std::format("while {} ", condition.code);
+                translateBody();
                 return;
             }
             if (accept("for")) {
@@ -582,6 +845,7 @@ namespace
                 return std::format("{} {}= 1", parsePostfix().code, operation.substr(1));
             }
             auto target = parsePostfix();
+            auto targetIsSwizzle = _lastPostfixIsSwizzle;
             if (peek().text == "++" || peek().text == "--") {
                 return std::format("{} {}= 1", target.code, next().text.substr(1));
             }
@@ -589,13 +853,17 @@ namespace
             if (!AssignmentOperators.contains(peek().text)) {
                 return target.code;
             }
+            if (!target.resource.empty()) {
+                resources.at(target.resource).written = true;
+            }
             auto operation = next().text;
-            auto value = convert(parseExpression(), target.type);
+            auto isShift = operation == "<<=" || operation == ">>=";
+            auto value = isShift ? parseExpression() : convert(parseExpression(), target.type);
 
             // WGSL has no assignments to several components
             auto separator = target.code.rfind('.');
             auto numComponents = getNumComponents(target.type);
-            auto swizzle = _lastPostfixIsSwizzle && separator != std::string::npos && numComponents > 1;
+            auto swizzle = targetIsSwizzle && separator != std::string::npos && numComponents > 1;
             if (!swizzle) {
                 return std::format("{} {} {}", target.code, operation, value.code);
             }
@@ -619,12 +887,10 @@ namespace
             auto trueValue = parseExpression();
             expect(":");
             auto falseValue = parseExpression();
-            if (isFloat(trueValue.type) || isFloat(falseValue.type)) {
-                trueValue = toFloat(trueValue);
-                falseValue = toFloat(falseValue);
-            }
+            std::array values{trueValue, falseValue};
+            unify(values);
             _lastPostfixIsSwizzle = false;
-            return {std::format("select({}, {}, {})", falseValue.code, trueValue.code, condition.code), trueValue.type};
+            return {std::format("select({}, {}, {})", values.at(1).code, values.at(0).code, condition.code), values.at(0).type};
         }
 
         static int getPrecedence(std::string const& operation)
@@ -672,18 +938,27 @@ namespace
         static Expression combine(Expression left, std::string const& operation, Expression right)
         {
             if (operation == "<<" || operation == ">>") {
-                return {std::format("({} {} {})", left.code, operation, right.integerLiteral ? right.code + "u" : "u32(" + right.code + ")"), left.type};
-            }
-            if (isFloat(left.type) || isFloat(right.type)) {
-                left = toFloat(left);
-                right = toFloat(right);
+                right = convert(right, NumberKind::Uint);
+                if (getNumComponents(right.type) < getNumComponents(left.type)) {
+                    right.code = std::format("{}({})", toWgsl(makeType(NumberKind::Uint, getNumComponents(left.type))), right.code);
+                }
+                return {std::format("({} {} {})", left.code, operation, right.code), left.type};
             }
             auto precedence = getPrecedence(operation);
-            auto type = getNumComponents(left.type) >= getNumComponents(right.type) ? left.type : right.type;
+            if (left.type.name == "mat2") {
+                return {std::format("({} {} {})", left.code, operation, right.code), right.type};
+            }
+            std::array operands{left, right};
+            auto kind = unify(operands);
+            auto type = makeType(kind, std::max(getNumComponents(left.type), getNumComponents(right.type)));
+            auto code = std::format("({} {} {})", operands.at(0).code, operation, operands.at(1).code);
+            if (precedence == 6 && getNumComponents(type) > 1) {
+                code = (operation == "==" ? "all" : "any") + code;
+            }
             if (precedence <= 2 || precedence == 6 || precedence == 7) {
                 type = {"bool"};
             }
-            return {std::format("({} {} {})", left.code, operation, right.code), type};
+            return {code, type};
         }
 
         Expression parseUnary()
@@ -712,18 +987,28 @@ namespace
                 if (accept("[")) {
                     auto index = parseExpression();
                     expect("]");
-                    auto type = result.type.arraySize != 0 ? Type{result.type.name} : makeType(isInteger(result.type), 1);
-                    result = {std::format("{}[{}]", result.code, index.code), type};
+                    auto type = !result.type.arraySize.empty() ? Type{result.type.name} : makeType(getKind(result.type), 1);
+                    result = {std::format("{}[{}]", result.code, index.code), type, false, result.resource};
                     swizzle = false;
                 } else if (accept(".")) {
                     auto component = next().text;
+                    if (auto structType = _structs.find(result.type.name); structType != _structs.end()) {
+                        auto member = std::ranges::find(structType->second, component, &Variable::name);
+                        if (member == structType->second.end()) {
+                            fail("unknown member " + component);
+                        }
+                        result = {std::format("{}.{}_", result.code, component), member->type, false, result.resource};
+                        swizzle = false;
+                        continue;
+                    }
                     if (result.type.name == "gl_in") {
                         if (component != "gl_Position") {
                             fail("unsupported input " + component);
                         }
                         result = {std::format("gs_inPosition{}", result.code), {"vec4"}};
                     } else {
-                        result = {std::format("{}.{}", result.code, component), makeType(isInteger(result.type), static_cast<int>(component.size()))};
+                        auto type = makeType(getKind(result.type), static_cast<int>(component.size()));
+                        result = {std::format("{}.{}", result.code, component), type, false, result.resource};
                         swizzle = true;
                     }
                 } else {
@@ -741,7 +1026,8 @@ namespace
                 return {token.text, {"float"}};
             }
             if (token.kind == Token::Kind::Integer) {
-                return {token.text, {"int"}, true};
+                auto isUnsigned = token.text.back() == 'u';
+                return {token.text, {isUnsigned ? "uint" : "int"}, !isUnsigned};
             }
             if (token.text == "(") {
                 auto result = parseExpression();
@@ -765,7 +1051,7 @@ namespace
                 auto arguments = parseArguments();
                 std::string code;
                 for (auto const& argument : arguments) {
-                    code += (code.empty() ? "" : ", ") + convert(argument, type).code;
+                    code += (code.empty() ? "" : ", ") + convert(argument, Type{token.text}).code;
                 }
                 return {std::format("{}({})", toWgsl(type), code), type};
             }
@@ -780,7 +1066,11 @@ namespace
             }
             for (auto const& scope : _scopes | std::views::reverse) {
                 if (auto findResult = scope.find(token.text); findResult != scope.end()) {
-                    return {findResult->second.code, findResult->second.type};
+                    auto const& [code, type, resource] = findResult->second;
+                    if (!resource.empty()) {
+                        resources.at(resource).used = true;
+                    }
+                    return {code, type, false, resource};
                 }
             }
             fail("unknown identifier " + token.text);
@@ -811,19 +1101,26 @@ namespace
             auto arguments = parseArguments();
             if (isType(name)) {
                 Type type{name};
-                if (getNumComponents(type) > 1) {
+                if (auto structType = _structs.find(name); structType != _structs.end()) {
+                    for (auto const& [argument, member] : std::views::zip(arguments, structType->second)) {
+                        argument = convert(argument, member.type);
+                    }
+                } else if (getNumComponents(type) > 1 || name == "mat2") {
                     for (auto& argument : arguments) {
-                        argument = convert(argument, type);
+                        argument = convert(argument, name == "mat2" ? NumberKind::Float : getKind(type));
                     }
                 }
                 return {std::format("{}({})", toWgsl(type), joinCodes(arguments)), type};
             }
-            if (auto findResult = _functions.find(name); findResult != _functions.end()) {
-                auto const& function = findResult->second;
-                for (auto const& [argument, type] : std::views::zip(arguments, function.parameters)) {
-                    argument = convert(argument, type);
+            if (_functions.contains(name)) {
+                auto const& function = getFunction(name);
+                for (auto const& [argument, parameter] : std::views::zip(arguments, function.parameters)) {
+                    argument = parameter.reference ? Expression{"&" + argument.code, argument.type} : convert(argument, parameter.type);
                 }
                 return {std::format("{}({})", function.code, joinCodes(arguments)), function.returnType};
+            }
+            if (auto result = translateComputeBuiltin(name, arguments)) {
+                return *result;
             }
             if (name == "EmitVertex" || name == "EndPrimitive") {
                 return {name == "EmitVertex" ? "gpuEmitVertex()" : "gpuEndPrimitive()", {}};
@@ -834,21 +1131,33 @@ namespace
 
             // Built-in functions
             static std::set<std::string> const ScalarResults = {"dot", "length", "distance"};
-            static std::set<std::string> const Builtins = {"abs", "sign", "floor",      "ceil", "fract",     "sqrt",  "exp",    "log",
-                                                           "sin", "cos",  "tan",        "min",  "max",       "clamp", "mix",    "pow",
-                                                           "mod", "atan", "smoothstep", "dot",  "normalize", "cross", "length", "distance"};
-            if (!Builtins.contains(name)) {
+            static std::set<std::string> const Builtins = {"abs",       "sign",  "floor",  "ceil",     "fract", "round", "sqrt", "exp", "log",        "sin",
+                                                           "cos",       "tan",   "tanh",   "min",      "clamp", "max",   "mix",  "pow", "smoothstep", "dot",
+                                                           "normalize", "cross", "length", "distance", "atan",  "mod",   "step", "log2"};
+            static std::map<std::string, std::string> const Comparisons = {
+                {"lessThan", "<"},
+                {"lessThanEqual", "<="},
+                {"greaterThan", ">"},
+                {"greaterThanEqual", ">="},
+                {"equal", "=="},
+                {"notEqual", "!="},
+            };
+            if (name == "any" || name == "all") {
+                return {std::format("{}({})", name, joinCodes(arguments)), {"bool"}};
+            }
+            if (!Builtins.contains(name) && !Comparisons.contains(name)) {
                 fail("unknown function " + name);
             }
-            auto integer = std::ranges::all_of(arguments, [](auto const& argument) { return isInteger(argument.type); });
+            auto kind = unify(arguments);
             auto numComponents = 1;
-            for (auto& argument : arguments) {
-                if (!integer) {
-                    argument = toFloat(argument);
-                }
+            for (auto const& argument : arguments) {
                 numComponents = std::max(numComponents, getNumComponents(argument.type));
             }
-            auto type = makeType(integer, numComponents);
+            if (auto comparison = Comparisons.find(name); comparison != Comparisons.end()) {
+                auto type = makeType(NumberKind::None, numComponents);
+                return {std::format("({} {} {})", arguments.at(0).code, comparison->second, arguments.at(1).code), type};
+            }
+            auto type = makeType(kind, numComponents);
             for (auto& argument : arguments) {
                 if (getNumComponents(argument.type) < numComponents) {
                     argument = {std::format("{}({})", toWgsl(type), argument.code), type};
@@ -859,7 +1168,40 @@ namespace
                 auto const& y = arguments.at(1).code;
                 return {std::format("({0} - {1} * floor({0} / {1}))", x, y), type};
             }
-            return {std::format("{}({})", name, joinCodes(arguments)), ScalarResults.contains(name) ? Type{"float"} : type};
+            if (name == "mix" && getKind(arguments.at(2).type) == NumberKind::None) {
+                return {std::format("select({})", joinCodes(arguments)), type};
+            }
+            auto wgslName = name == "atan" && arguments.size() == 2 ? "atan2" : name;
+            return {std::format("{}({})", wgslName, joinCodes(arguments)), ScalarResults.contains(name) ? Type{"float"} : type};
+        }
+
+        // Accesses to images and buffers
+        std::optional<Expression> translateComputeBuiltin(std::string const& name, std::vector<Expression> const& arguments)
+        {
+            auto getCode = [&](size_t index) { return arguments.at(index).code; };
+            auto getResource = [&]() -> Resource& { return resources.at(arguments.at(0).resource); };
+            if (name == "imageStore") {
+                getResource().written = true;
+                return Expression{std::format("textureStore({}, {}, {})", getCode(0), getCode(1), getCode(2))};
+            }
+            if (name == "imageLoad") {
+                getResource().loaded = true;
+                return Expression{std::format("textureLoad({}_in, {}, 0)", getCode(0), getCode(1)), {"vec4"}};
+            }
+            if (name == "texelFetch") {
+                return Expression{std::format("textureLoad({}, {}, {})", getCode(0), getCode(1), getCode(2)), {"vec4"}};
+            }
+            if (name == "atomicAdd") {
+                getResource().atomic = true;
+                return Expression{std::format("atomicAdd(&{}, {})", getCode(0), getCode(1)), {"uint"}};
+            }
+            if (name == "unpackUnorm4x8") {
+                return Expression{std::format("unpack4x8unorm({})", getCode(0)), {"vec4"}};
+            }
+            if (name == "packUnorm4x8") {
+                return Expression{std::format("pack4x8unorm({})", getCode(0)), {"uint"}};
+            }
+            return std::nullopt;
         }
 
         std::string _prefix;
@@ -869,7 +1211,9 @@ namespace
 
         std::string _code;
         std::vector<std::map<std::string, Symbol>> _scopes;
+        std::map<std::string, std::vector<Variable>> _structs;
         std::map<std::string, Function> _functions;
+        std::vector<std::string> _neededFunctions;
         Type _returnType;
         std::vector<std::string> _postIncrements;
         bool _lastPostfixIsSwizzle = false;
@@ -938,12 +1282,12 @@ WgslProgram translateGlslToWgsl(std::string_view vertexSource, std::string_view 
     }
 
     // Interfaces
-    auto declareVariables = [&](std::vector<Variable> const& variables, std::string const& prefix, int arraySize = 0) {
+    auto declareVariables = [&](std::vector<Variable> const& variables, std::string const& prefix, std::string const& arraySize = "") {
         for (auto const& variable : variables) {
             code += std::format("var<private> {}{}: {};\n", prefix, variable.name, toWgsl({variable.type.name, arraySize}));
         }
     };
-    code += "var<private> vs_position: vec4f;\nvar<private> vs_pointSize: f32;\n";
+    code += "var<private> vs_vertexIndex: i32;\nvar<private> vs_position: vec4f;\nvar<private> vs_pointSize: f32;\n";
     declareVariables(vertexStage.inputs, "vs_in_");
     declareVariables(vertexStage.outputs, "vs_out_");
     declareVariables(fragmentStage.inputs, "fs_in_");
@@ -967,7 +1311,8 @@ WgslProgram translateGlslToWgsl(std::string_view vertexSource, std::string_view 
 
     // Vertex stage
     code += vertexStage.getCode();
-    code += "fn gpuRunVertexStage(number: u32) {\nvar index = number;\nif u.gpuIndexed != 0u { index = gpuIndices[number]; }\n";
+    code += "fn gpuRunVertexStage(number: u32) {\nvar index = number;\nif u.gpuIndexed != 0u { index = gpuIndices[number]; }\n"
+            "vs_vertexIndex = i32(index);\n";
     code += std::format("let base = index * {};\n", WgslProgram::StrideConstant);
     for (auto const& input : vertexStage.inputs) {
         code += getVertexFetchCode(input);
@@ -981,7 +1326,7 @@ WgslProgram translateGlslToWgsl(std::string_view vertexSource, std::string_view 
         result.numOutputVertices = 3 * static_cast<uint32_t>(geometryStage->maxVertices - 2);
 
         code += std::format("var<private> gs_inPosition: array<vec4f, {}>;\nvar<private> gs_position: vec4f;\n", result.numInputVertices);
-        declareVariables(geometryStage->inputs, "gs_in_", static_cast<int>(result.numInputVertices));
+        declareVariables(geometryStage->inputs, "gs_in_", std::to_string(result.numInputVertices));
         declareVariables(geometryStage->outputs, "gs_out_");
         declareVariables(geometryStage->outputs, "gs_wanted_");
 
@@ -1045,5 +1390,56 @@ WgslProgram translateGlslToWgsl(std::string_view vertexSource, std::string_view 
         code += std::format("result.{0}_ = fs_out_{0};\n", output.name);
     }
     code += "return result;\n}\n";
+    return result;
+}
+
+WgslComputeProgram translateGlslToWgsl(std::string_view computeSource)
+{
+    SharedDeclarations shared;
+    StageTranslator stage(Stage::Compute, computeSource, shared);
+
+    WgslComputeProgram result;
+    auto usesSampler = false;
+    for (auto const& [name, resource] : stage.resources) {
+        if (!resource.used) {
+            continue;
+        }
+        using Kind = Resource::Kind;
+        std::string declaration;
+        if (resource.kind == Kind::UniformBlock) {
+            declaration = std::format("var<uniform> cs_{}: {}", name, toWgsl(resource.type));
+        } else if (resource.kind == Kind::StorageBuffer) {
+            auto type = resource.atomic ? "array<atomic<u32>>" : toWgsl(resource.type);
+            declaration = std::format("var<storage, {}> cs_{}: {}", resource.written || resource.atomic ? "read_write" : "read", name, type);
+        } else if (resource.kind == Kind::Image) {
+            if (resource.loaded) {
+                auto binding = resource.binding + WgslComputeProgram::ImageCopyBindingOffset;
+                result.code += std::format("@group(0) @binding({}) var cs_{}_in: texture_2d<f32>;\n", binding, name);
+                result.imageCopyBindings.emplace_back(binding);
+            }
+            if (!resource.written) {
+                continue;
+            }
+            declaration = std::format("var cs_{}: texture_storage_2d<rgba16float, write>", name);
+        } else {
+            declaration = std::format("var cs_{}: texture_2d<f32>", name);
+            usesSampler = true;
+        }
+        result.code += std::format("@group(0) @binding({}) {};\n", resource.binding, declaration);
+        result.bindings.emplace_back(resource.binding);
+    }
+    if (usesSampler) {
+        result.code += std::format("@group(0) @binding({}) var gpuSampler: sampler;\n", WgslComputeProgram::SamplerBinding);
+    }
+    result.code += "var<private> cs_globalInvocation: vec3u;\nvar<private> cs_localInvocation: vec3u;\nvar<private> cs_workGroup: vec3u;\n";
+    result.code += stage.getCode();
+    result.code += std::format(
+        "@compute @workgroup_size({}, {}, {}) fn computeMain(@builtin(global_invocation_id) globalInvocation: vec3u,\n"
+        "@builtin(local_invocation_id) localInvocation: vec3u, @builtin(workgroup_id) workGroup: vec3u) {{\n"
+        "cs_globalInvocation = globalInvocation;\ncs_localInvocation = localInvocation;\ncs_workGroup = workGroup;\ncs_main();\n}}\n",
+        stage.workGroupSize.at(0),
+        stage.workGroupSize.at(1),
+        stage.workGroupSize.at(2));
+    result.usesSampler = usesSampler && result.code.find("gpuSampler,") != std::string::npos;
     return result;
 }

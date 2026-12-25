@@ -169,18 +169,23 @@ add_subdirectory(source/Video)
 # WEBGPU_DIR/rendering replace those that create the device, the shaders and the frames.
 set(RENDERING_DIR ${CMAKE_SOURCE_DIR}/source/Rendering/Impl)
 add_library(RenderingImpl
+    ${RENDERING_DIR}/RayTracingComputePipeline.cpp
     ${RENDERING_DIR}/RayTracingLayout.cpp
+    ${RENDERING_DIR}/RayTracingResources.cpp
+    ${RENDERING_DIR}/RayTracingSteps.cpp
     ${RENDERING_DIR}/RenderGraph.cpp
     ${RENDERING_DIR}/RenderingFacadeImpl.cpp
     ${RENDERING_DIR}/RenderSteps.cpp
     ${RENDERING_DIR}/SimulationRenderer.cpp
     ${RENDERING_DIR}/TextureService.cpp
     ${RENDERING_DIR}/VulkanGeometryBuffers.cpp
+    ${WEBGPU_DIR}/rendering/GlslCompiler.cpp
     ${WEBGPU_DIR}/rendering/GlslToWgsl.cpp
     ${WEBGPU_DIR}/rendering/ImGuiRenderer.cpp
-    ${WEBGPU_DIR}/rendering/RayTracing.cpp
+    ${WEBGPU_DIR}/rendering/RayTracingAccelerationStructures.cpp
     ${WEBGPU_DIR}/rendering/Shader.cpp
     ${WEBGPU_DIR}/rendering/VulkanCommands.cpp
+    ${WEBGPU_DIR}/rendering/VulkanCompute.cpp
     ${WEBGPU_DIR}/rendering/VulkanContext.cpp
     ${WEBGPU_DIR}/rendering/VulkanFrameRenderer.cpp)
 target_include_directories(RenderingImpl BEFORE PUBLIC ${WEBGPU_DIR}/rendering)

@@ -590,6 +590,42 @@ float getErosion(Tissue tissue, Sphere cell, vec2 position)
 }
 )"
                                                 R"(
+#ifndef HARDWARE_RAY_TRACING
+// Finds the boxes that cover a position among the entries of its slot, see Shaders/RayTracingSceneGridCS.h
+struct SceneGridQuery
+{
+    vec2 position;  // Within the slot
+    uint entry;
+    uint end;
+    uint kind;
+    uint primitive;
+};
+
+SceneGridQuery createSceneGridQuery(vec2 position)
+{
+    vec2 gridPosition = max((position - frame.rect.xy) / frame.sceneGrid.x, vec2(0.0));
+    uvec2 slot = min(uvec2(gridPosition), frame.sceneGridSize.xy - 1u);
+    uint index = slot.y * frame.sceneGridSize.x + slot.x;
+    uint end = min(sceneGridStarts[index + 1u], frame.sceneGridSize.z);
+    return SceneGridQuery(gridPosition - vec2(slot), sceneGridStarts[index], end, 0u, 0u);
+}
+
+bool findNextBox(inout SceneGridQuery query)
+{
+    while (query.entry < query.end) {
+        uvec2 entry = sceneGridEntries[query.entry];
+        query.entry += 1u;
+        vec4 bounds = unpackUnorm4x8(entry.y);
+        if (all(greaterThanEqual(query.position, bounds.xy)) && all(lessThanEqual(query.position, bounds.zw))) {
+            query.kind = entry.x >> 30;
+            query.primitive = entry.x & 0x3fffffffu;
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 // The bounding boxes cover the range of each group, hence the ray finds all groups that reach the pixel. Each group reaches zero density
 // at the border of its bounding box, so that the tissue stays continuous.
 Tissue gatherTissue(vec2 position, out Neighborhood neighborhood, out Dendrites dendrites, out FoodLayer vesicles)
@@ -600,11 +636,18 @@ Tissue gatherTissue(vec2 position, out Neighborhood neighborhood, out Dendrites 
     vesicles = createFoodLayer();
     float totalDensity = 0.0;
     vec2 totalGradient = vec2(0.0);
+#ifdef HARDWARE_RAY_TRACING
     rayQueryEXT query;
     rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xffu, vec3(position, CameraHeight), 0.0, vec3(0.0, 0.0, -1.0), 2.0 * CameraHeight);
     while (rayQueryProceedEXT(query)) {
         uint kind = uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)) + 1u;
         uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+#else
+    SceneGridQuery query = createSceneGridQuery(position);
+    while (findNextBox(query)) {
+        uint kind = query.kind;
+        uint primitive = query.primitive;
+#endif
 
         // Each group starts with its own contribution, which enters the total, the cells of connections and triangles follow
         Tissue group = createTissue();

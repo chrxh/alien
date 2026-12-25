@@ -6,9 +6,10 @@ namespace Shaders
 {
     // Derives the objects from the geometry buffers and creates the bounding boxes of the groups that form the tissue: each cell alone, each
     // connection together with its two cells and each triangle together with its corners. With radiation sources, the spheres also add their
-    // occlusion to the gas grid, see Shaders/RayTracingOcclusionCS.h. The strands and the triangles do not: they overlap the spheres and each
-    // other, while the occlusion of the gas grid adds up as if the objects lay independently of each other. With them, the creatures would
-    // shade the far part of the beams several times as much as the ray query sees them shade the near part. The spheres alone come close to it.
+    // occlusion to the gas grid, see Shaders/RayTracingOcclusionCS.h. With ray queries, the strands and the triangles do not: they overlap the
+    // spheres and each other, while the occlusion of the gas grid adds up as if the objects lay independently of each other. With them, the
+    // creatures would shade the far part of the beams several times as much as the ray query sees them shade the near part. The spheres alone
+    // come close to it. Without ray queries, the whole beams are shaded by the gas grid, see getResolvedOcclusion.
     std::string_view const RayTracingPrepareCS = R"(
 // A cell being digested by an attacker pales and loses brightness
 const float DigestionPaling = 0.35;
@@ -71,12 +72,21 @@ bool isInSourceLightRange(vec2 lower, vec2 upper)
     return false;
 }
 
-// A NaN as minimum deactivates the bounding box. The boxes extend over all heights, since the rays run vertically. Shadows only need the
-// objects in the range of the sources.
+// A NaN as minimum deactivates the bounding box for the acceleration structure, a minimum above the maximum for the scene grid
+float getInactiveMinimum()
+{
+#ifdef HARDWARE_RAY_TRACING
+    return uintBitsToFloat(0x7fc00000u);
+#else
+    return 1e20;
+#endif
+}
+
+// The boxes extend over all heights, since the rays run vertically. Shadows only need the objects in the range of the sources.
 Aabb createAabb(vec2 lower, vec2 upper, bool enabled)
 {
     enabled = enabled && (!isSceneForShadowsOnly() || isInSourceLightRange(lower, upper));
-    return Aabb(enabled ? lower.x : uintBitsToFloat(0x7fc00000u), lower.y, -1.0, upper.x, upper.y, 2.0);
+    return Aabb(enabled ? lower.x : getInactiveMinimum(), lower.y, -1.0, upper.x, upper.y, 2.0);
 }
 
 float getCellExtent(Sphere sphere)
@@ -105,6 +115,39 @@ void addOcclusion(vec2 position, vec3 occlusion)
     }
 }
 
+#ifndef HARDWARE_RAY_TRACING
+// Without ray queries, the occlusion pyramid also holds the objects close to the nodes of the source light grid. Hence the strands and the
+// triangles close the gaps between the cells. While the nodes of the gas grid resolve the objects, their full absorption counts.
+vec3 getResolvedOcclusion(float perimeter, float area, vec3 absorption)
+{
+    if (perimeter < 1e-4 || area < 1e-6) {
+        return vec3(0.0);
+    }
+    float averagePathLength = min(Pi * area / perimeter, 0.5 * frame.gasGrid.z);
+    return area / averagePathLength * (1.0 - exp(-absorption * averagePathLength));
+}
+
+void addStrandOcclusion(Sphere a, Sphere b)
+{
+    float strandLength = length(b.centerRadius.xy - a.centerRadius.xy);
+    vec3 absorption = 0.5 * (getAbsorption(a) + getAbsorption(b));
+    vec3 occlusion = getResolvedOcclusion(2.0 * (strandLength + 2.0 * StrandHalfWidth), 2.0 * StrandHalfWidth * strandLength, absorption);
+    int numPoints = clamp(int(ceil(strandLength / (2.0 * frame.gasGrid.z))), 1, 4);
+    for (int i = 0; i < numPoints; ++i) {
+        addOcclusion(mix(a.centerRadius.xy, b.centerRadius.xy, (float(i) + 0.5) / float(numPoints)), occlusion / float(numPoints));
+    }
+}
+
+void addTriangleOcclusion(Sphere a, Sphere b, Sphere c)
+{
+    vec2 ab = b.centerRadius.xy - a.centerRadius.xy;
+    vec2 ac = c.centerRadius.xy - a.centerRadius.xy;
+    float perimeter = length(ab) + length(ac) + length(ac - ab);
+    vec3 absorption = (getAbsorption(a) + getAbsorption(b) + getAbsorption(c)) / 3.0;
+    addOcclusion(a.centerRadius.xy + (ab + ac) / 3.0, getResolvedOcclusion(perimeter, 0.5 * abs(ab.x * ac.y - ab.y * ac.x), absorption));
+}
+#endif
+
 void main()
 {
     uint index = gl_GlobalInvocationID.x;
@@ -117,7 +160,11 @@ void main()
         sphereAabbs[index] = createAabb(center - extent, center + extent, enabled);
         if (isSourceLightActive() && enabled) {
             float radius = sphere.centerRadius.w;
+#ifdef HARDWARE_RAY_TRACING
             addOcclusion(center, getOcclusion(2.0 * Pi * radius, Pi * radius * radius, getAbsorption(sphere)));
+#else
+            addOcclusion(center, getResolvedOcclusion(2.0 * Pi * radius, Pi * radius * radius, getAbsorption(sphere)));
+#endif
         }
     }
     if (index < frame.counts.y) {
@@ -132,11 +179,17 @@ void main()
         bool enabled = a.hueMaterial.w != Material_Inactive && b.hueMaterial.w != Material_Inactive;
         capsuleAabbs[index] =
             createAabb(min(a.centerRadius.xy, b.centerRadius.xy) - extent, max(a.centerRadius.xy, b.centerRadius.xy) + extent, enabled);
+#ifdef HARDWARE_RAY_TRACING
         if (isSourceLightActive()) {
             uint entry = getCapsuleShadowEntry(index);
             shadowCasters[entry] = vec4(a.centerRadius.xy, b.centerRadius.xy);
             shadowCasters[entry + 1u] = vec4(getAbsorption(a) + getAbsorption(b), 0.0);
         }
+#else
+        if (isSourceLightActive() && enabled) {
+            addStrandOcclusion(a, b);
+        }
+#endif
     }
     if (index < frame.counts.z) {
         uint sphereA;
@@ -152,12 +205,18 @@ void main()
         vec2 lower = min(min(a.centerRadius.xy, b.centerRadius.xy), c.centerRadius.xy);
         vec2 upper = max(max(a.centerRadius.xy, b.centerRadius.xy), c.centerRadius.xy);
         triangleAabbs[index] = createAabb(lower - extent, upper + extent, enabled);
+#ifdef HARDWARE_RAY_TRACING
         if (isSourceLightActive()) {
             uint entry = getTriangleShadowEntry(index);
             shadowCasters[entry] = vec4(a.centerRadius.xy, b.centerRadius.xy);
             shadowCasters[entry + 1u] = vec4(c.centerRadius.xy, 0.0, 0.0);
             shadowCasters[entry + 2u] = vec4(getAbsorption(a) + getAbsorption(b) + getAbsorption(c), 0.0);
         }
+#else
+        if (isSourceLightActive() && enabled) {
+            addTriangleOcclusion(a, b, c);
+        }
+#endif
     }
 }
 )";

@@ -48,3 +48,20 @@ struct WgslProgram
 
 // Supports the subset of GLSL that the shaders of the simulation use. Throws a std::runtime_error for anything else.
 WgslProgram translateGlslToWgsl(std::string_view vertexSource, std::string_view fragmentSource, std::string_view geometrySource);
+
+// Compute shader translated to a WGSL module with the entry point computeMain. The resources keep their bindings, those that the shader does
+// not use are missing.
+struct WgslComputeProgram
+{
+    static constexpr uint32_t SamplerBinding = 100;
+
+    // WebGPU cannot read an image that the shader writes. It reads a copy of the image from before the shader instead, whose binding has this
+    // offset.
+    static constexpr uint32_t ImageCopyBindingOffset = 200;
+
+    std::string code;
+    std::vector<uint32_t> bindings;
+    std::vector<uint32_t> imageCopyBindings;
+    bool usesSampler = false;
+};
+WgslComputeProgram translateGlslToWgsl(std::string_view computeSource);

@@ -182,7 +182,7 @@ bool VulkanContext::isMemorySharingSupported() const
     return _memorySharingSupported;
 }
 
-bool VulkanContext::isRayTracingSupported() const
+bool VulkanContext::isHardwareRayTracingSupported() const
 {
     return _rayTracingSupported;
 }

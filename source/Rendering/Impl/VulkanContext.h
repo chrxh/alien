@@ -128,7 +128,7 @@ public:
     bool isMemorySharingSupported() const;
 
     // Whether acceleration structures and ray queries are available, i.e. whether the GPU has ray tracing hardware
-    bool isRayTracingSupported() const;
+    bool isHardwareRayTracingSupported() const;
     VkDeviceSize getAccelerationStructureScratchAlignment() const;
 
     // Buffers with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT get memory that provides a device address

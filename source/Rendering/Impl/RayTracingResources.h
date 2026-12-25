@@ -24,8 +24,11 @@ enum class RayTracingResource
     GasIntermediate,
     GasLightClusters,
     OcclusionAccumulation,
+    SceneGridCounters,
+    SceneGridStarts,
+    SceneGridEntries,
 
-    // Top level acceleration structure
+    // Top level acceleration structure or the starts and the entries of the scene grid
     Scene,
 
     GasImage,
@@ -111,6 +114,8 @@ public:
 
     RayTracingLayout::GasGrid const& getGasGrid() const;
 
+    RayTracingLayout::SceneGrid const& getSceneGrid() const;
+
     // Layout of the shadow grid in the geometry buffers of the current frame
     ShadowGridLayout const& getShadowGrid() const;
 
@@ -119,7 +124,7 @@ public:
 private:
     _RayTracingResources();
 
-    // Buffers and acceleration structures for a maximum number of objects, connections and triangles
+    // Buffers and, with ray tracing hardware, acceleration structures for a maximum number of objects, connections and triangles
     struct SceneResources
     {
         uint64_t objectCapacity = 0;
@@ -137,8 +142,11 @@ private:
         VkAccelerationStructureKHR bottomLevel = VK_NULL_HANDLE;
         VkAccelerationStructureKHR topLevel = VK_NULL_HANDLE;
     };
-    static SceneResources createSceneResources(uint64_t objectCapacity, uint64_t capsuleCapacity, uint64_t triangleCapacity);
+    SceneResources createSceneResources(uint64_t objectCapacity, uint64_t capsuleCapacity, uint64_t triangleCapacity);
     static void destroySceneResources(SceneResources& resources, bool immediately);
+
+    static void createAccelerationStructures(SceneResources& resources);
+    static void destroyAccelerationStructure(VkAccelerationStructureKHR accelerationStructure);
 
     // Images of the view size, the anti-aliased images of the current and the previous frame alternate
     struct ViewResources
@@ -153,6 +161,7 @@ private:
     static void destroyViewResources(ViewResources& resources, bool immediately);
 
     void createFrameResources();
+    void reserveSceneGridEntries(uint64_t numBoxes);
 
     void updateFrameConstants(
         RenderView const& view,
@@ -168,12 +177,20 @@ private:
 
     int getPrevious() const;
 
+    bool _hardwareRayTracing = false;
     VkDescriptorSetLayout _descriptorSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout _pipelineLayout = VK_NULL_HANDLE;
     VkDescriptorSet _descriptorSet = VK_NULL_HANDLE;
     VulkanBuffer _frameConstants;
 
     SceneResources _scene;
+
+    // The scene grid replaces the acceleration structures without ray tracing hardware
+    VulkanBuffer _sceneGridCounters;
+    VulkanBuffer _sceneGridStarts;
+    VulkanBuffer _sceneGridEntries;
+    uint64_t _sceneGridEntryCapacity = 0;
+
     ViewResources _view;
     int _current = 0;
 

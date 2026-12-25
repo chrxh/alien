@@ -49,8 +49,8 @@ The group contains these parameters:
   - *Lineage + Customization* keeps the palette color but shifts the hue slightly per lineage.
   - *Lineage* and *Creature* give every lineage or every creature its own color. Like *Lineage + Customization*, they only affect the cells of creatures. Other objects keep their palette color.
 - **Glow** controls the bloom effect that makes bright objects shine.
-- **Hardware ray tracing** renders the world with [ray tracing](#ray-tracing) on GPUs that support it.
-- With hardware ray tracing, **Fluid illumination** sets how strongly the cells and the radiation sources light the fluids.
+- **Ray tracing** renders the world with [ray tracing](#ray-tracing).
+- With ray tracing, **Fluid illumination** sets how strongly the cells and the radiation sources light the fluids.
 - **Borderless rendering** repeats the world like tiles, which is useful for seamless patterns.
 - **Grid lines** draws a grid, which also appears in pictures and videos. **Mark reference domain** draws a frame around the world, but only on the screen.
 
@@ -79,7 +79,7 @@ A new layer stays until you delete it with **Delete selected layer/radiation sou
 
 ## Radiation sources as lights
 
-A radiation source is a place where energy particles appear, which creatures can eat. With hardware ray tracing, it also shines like a lamp. To add a radiation source:
+A radiation source is a place where energy particles appear, which creatures can eat. With ray tracing, it also shines like a lamp. To add a radiation source:
 
 1. In the **Simulation parameters** window, click **Add radiation source** in the tool bar, the plus sign with a sun. The new source is selected in the **Overview**.
 2. Click the crosshairs button next to **Position (x,y)** in the *Location* group and click into the world where the source should stay.
@@ -88,7 +88,7 @@ A radiation source is a place where energy particles appear, which creatures can
 
 A new source takes over a share of the energy that the world releases and emits it as energy particles. In a living world, this changes where food appears. At a **Relative strength** of 0, the source emits no particles but still shines.
 
-**Show radiation center** highlights the area of the source in its light color. Without hardware ray tracing, this highlight is all that you see of the light. The highlight also appears in pictures and videos, so switch it off if you only want the light.
+**Show radiation center** highlights the area of the source in its light color. Without ray tracing, this highlight is all that you see of the light. The highlight also appears in pictures and videos, so switch it off if you only want the light.
 
 How the light looks is described in [Light of radiation sources](#light-of-radiation-sources). The energy side of radiation sources is explained in [Energy](energy.md#radiation-sources). A source is deleted like a layer.
 
@@ -101,7 +101,7 @@ How the light looks is described in [Light of radiation sources](#light-of-radia
 3. Enter the **Width** and **Height** of the picture in pixels, for example 3840 and 2160. **Adopt view size** takes over the size of the view.
 4. Click **OK** and choose a name and a folder for the file.
 
-The picture shows the same width of the world as the view. Its height follows from the ratio of **Width** and **Height**, so another ratio shows more or less of the world above and below. Larger values give a sharper picture of the same scene. The graphics card limits the size, and ALIEN shows a message if the picture cannot be saved. With hardware ray tracing, the picture averages several frames for smoother edges.
+The picture shows the same width of the world as the view. Its height follows from the ratio of **Width** and **Height**, so another ratio shows more or less of the world above and below. Larger values give a sharper picture of the same scene. The graphics card limits the size, and ALIEN shows a message if the picture cannot be saved. With ray tracing, the picture averages several frames for smoother edges.
 
 > **Tip:** Grid lines, the highlighted areas of radiation sources and the labels of the **Cell info overlay** (**Alt+O**) also appear in pictures and videos. Switch off **Grid lines**, **Show radiation center** and the overlay if you want a clean picture.
 
@@ -126,7 +126,9 @@ By default, the current time-lapse and zoom appear in the lower right corner of 
 
 ## Ray tracing
 
-On a GPU with ray tracing hardware, ALIEN shows the creatures as living tissue under a microscope. Zoom in closely on a creature to see it. If its cells look like tissue with wavy walls, ray tracing is active. Otherwise the GPU does not support it, or the **Hardware ray tracing** parameter is off. This parameter is on by default and is saved with each simulation. Switching it off gives the normal view and needs less GPU time.
+With ray tracing, ALIEN shows the creatures as living tissue under a microscope. Zoom in closely on a creature to see it. If its cells look like tissue with wavy walls, ray tracing is active. Otherwise the **Ray tracing** parameter is off. This parameter is on by default and is saved with each simulation. Switching it off gives the normal view and needs less GPU time.
+
+ALIEN uses the ray tracing hardware of the GPU if there is one. Without it, the picture looks almost the same, but the shadows are slightly softer.
 
 For pictures and videos, these points matter most:
 

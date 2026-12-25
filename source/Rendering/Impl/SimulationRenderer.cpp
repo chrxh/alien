@@ -44,8 +44,10 @@ namespace
     auto constexpr SolidDetailZoomEnd = 40.0f;
 
     // Threads that share the work of a node of the irradiance grids, so that its light clusters and its rays to the radiation sources are
-    // handled in parallel, see Shaders/RayTracingGasIrradianceCS.h. They lie in one subgroup, see VulkanContext.cpp.
+    // handled in parallel, see Shaders/RayTracingGasIrradianceCS.h. They lie in one subgroup, see VulkanContext.cpp. Without ray tracing
+    // hardware, the subgroups may be smaller, and each node has one thread.
     auto constexpr ThreadsPerIrradianceNode = 16;
+    auto constexpr ThreadsPerIrradianceGroup = 64;
 
     // The animations of the food have periods of powers of two time steps. Their time remains an exact float.
     auto constexpr AnimationPeriod = uint64_t(1) << 16;
@@ -55,8 +57,10 @@ void SimulationRenderer::setup(ImFont* labelFont)
 {
     _geometryBuffers = _VulkanGeometryBuffers::create();
     createRasterGraph(labelFont);
-    if (VulkanContext::get().isRayTracingSupported()) {
+    try {
         createRayTracingGraph(labelFont);
+    } catch (std::exception const& exception) {
+        log(Priority::Important, std::string("ray tracing is not possible, the simulation is rasterized instead: ") + exception.what());
     }
 }
 
@@ -189,7 +193,7 @@ void SimulationRenderer::updateGeometry(RenderView const& view)
 
 bool SimulationRenderer::isRayTracingActive(SimulationParameters const& parameters) const
 {
-    return _rayTracingGraph && parameters.hardwareRayTracing.value;
+    return _rayTracingGraph && parameters.rayTracing.value;
 }
 
 RenderGraph const& SimulationRenderer::selectGraph(RenderView const& view, SimulationParameters const& parameters, bool forPicture)
@@ -820,11 +824,74 @@ namespace
         return result;
     }
 
+    // Without ray tracing hardware, the boxes of the objects are entered into the slots of the scene grid
+    std::vector<RenderStep> createSceneGridSteps(RayTracingResources const& resources)
+    {
+        using enum RayTracingResource;
+        using enum RayTracingAccess;
+
+        auto perBox = [](_RayTracingResources const&, NumRenderObjects const& numObjects) {
+            return IntVector2D{toInt(std::max({numObjects.objects, numObjects.lineIndices / 2, numObjects.triangleIndices / 3})), 1};
+        };
+        auto perRow = [](_RayTracingResources const& resources, NumRenderObjects const&) { return IntVector2D{resources.getSceneGrid().size.y, 1}; };
+        auto once = [](_RayTracingResources const&, NumRenderObjects const&) { return IntVector2D{1, 1}; };
+        auto createStep =
+            [&](std::string const& passes, IntVector2D const& workGroupSize, DispatchSizeFunc const& dispatchSize, RayTracingAccesses const& accesses) {
+                return _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(passes + std::string(Shaders::RayTracingSceneGridCS))
+                        .workGroupSize(workGroupSize)
+                        .dispatchSize(dispatchSize)
+                        .reusedInStillPicture(true)
+                        .requiresScene(true)
+                        .requiresTissue(true)
+                        .accesses(accesses));
+            };
+        return {
+            createStep(
+                "#define PER_BOX\n#define COUNT_ENTRIES\n",
+                {64, 1},
+                perBox,
+                {{SphereAabbs, Read}, {CapsuleAabbs, Read}, {TriangleAabbs, Read}, {SceneGridCounters, Clear}}),
+            createStep("#define SUM_ROWS\n", {64, 1}, perRow, {{SceneGridCounters, Read}, {SceneGridStarts, ReadWrite}}),
+            createStep("#define SUM_SLOTS\n", {1, 1}, once, {{SceneGridStarts, ReadWrite}}),
+            createStep("#define START_ENTRIES\n", {64, 1}, perRow, {{SceneGridCounters, ReadWrite}, {SceneGridStarts, ReadWrite}}),
+            createStep(
+                "#define PER_BOX\n#define WRITE_ENTRIES\n",
+                {64, 1},
+                perBox,
+                {{SphereAabbs, Read}, {CapsuleAabbs, Read}, {TriangleAabbs, Read}, {SceneGridCounters, ReadWrite}, {SceneGridEntries, ReadWrite}}),
+        };
+    }
+
     // The ray tracing steps compute into the shared resources, see RayTracingSteps.h
     RenderSequence createRayTracingSequence(RayTracingResources const& resources)
     {
         using enum RayTracingResource;
         using enum RayTracingAccess;
+
+        auto hardware = VulkanContext::get().isHardwareRayTracingSupported();
+        auto threadsPerIrradianceNode = hardware ? ThreadsPerIrradianceNode : 1;
+        IntVector2D irradianceWorkGroupSize{threadsPerIrradianceNode, ThreadsPerIrradianceGroup / threadsPerIrradianceNode};
+
+        RayTracingAccesses prepareAccesses{
+            {Spheres, ReadWrite},
+            {SphereAabbs, ReadWrite},
+            {CapsuleAabbs, ReadWrite},
+            {TriangleAabbs, ReadWrite},
+            {OcclusionAccumulation, Clear},
+        };
+        RayTracingAccesses sourceLightAccesses{
+            {GasImage, Read},
+            {ShadowGridImage, Read},
+            {OcclusionImage, Read},
+            {GasIrradiance, ReadWrite},
+        };
+        if (hardware) {
+            prepareAccesses.emplace_back(ShadowCasters, ReadWrite);
+            sourceLightAccesses.insert(sourceLightAccesses.end(), {{Scene, Read}, {Spheres, Read}, {ShadowCasters, Read}});
+        }
 
         std::vector<RenderStep> steps{
             _RayTracingFrameStep::create(resources),
@@ -837,67 +904,68 @@ namespace
                         return IntVector2D{toInt(std::max({numObjects.objects, numObjects.lineIndices / 2, numObjects.triangleIndices / 3})), 1};
                     })
                     .reusedInStillPicture(true)
-                    .accesses({
-                        {Spheres, ReadWrite},
-                        {SphereAabbs, ReadWrite},
-                        {CapsuleAabbs, ReadWrite},
-                        {TriangleAabbs, ReadWrite},
-                        {ShadowCasters, ReadWrite},
-                        {OcclusionAccumulation, Clear},
-                    })
+                    .accesses(prepareAccesses)
                     .requiresScene(true)),
-            _RayTracingSceneStep::create(resources),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::string(Shaders::RayTracingGasSplatCS))
-                    .workGroupSize({64, 1})
-                    .dispatchSize([](auto const&, NumRenderObjects const& numObjects) { return IntVector2D{toInt(numObjects.fluidParticles), 1}; })
-                    .reusedInStillPicture(true)
-                    .accesses({{GasAccumulation, Clear}})),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::string(Shaders::RayTracingGasLightsCS))
-                    .workGroupSize({64, 1})
-                    .dispatchSize(perObject)
-                    .reusedInStillPicture(true)
-                    .accesses({{GasAccumulation, ReadWrite}, {GasLightClusters, Clear}})),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::string(Shaders::RayTracingGasBlurCS))
-                    .workGroupSize({8, 8})
-                    .dispatchSize(perGasNode)
-                    .reusedInStillPicture(true)
-                    .accesses({{GasAccumulation, Read}, {GasIntermediate, ReadWrite}})),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::format("#define VERTICAL\n{}", Shaders::RayTracingGasBlurCS))
-                    .workGroupSize({8, 8})
-                    .dispatchSize(perGasNode)
-                    .reusedInStillPicture(true)
-                    .accesses({{GasIntermediate, Read}, {GasImage, ReadWrite}})),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::string(Shaders::RayTracingShadowGridCS))
-                    .workGroupSize({8, 8})
-                    .dispatchSize(perShadowGridNode)
-                    .reusedInStillPicture(true)
-                    .reusedInNextFrame(true)
-                    .accesses({{GasIntermediate, ReadWrite}})),
-            _RayTracingComputeStep::create(
-                resources,
-                ComputeStepParameters()
-                    .shader(std::format("#define VERTICAL\n{}", Shaders::RayTracingShadowGridCS))
-                    .workGroupSize({8, 8})
-                    .dispatchSize(perShadowGridNode)
-                    .reusedInStillPicture(true)
-                    .reusedInNextFrame(true)
-                    .accesses({{GasIntermediate, Read}, {ShadowGridImage, ReadWrite}})),
         };
+        if (hardware) {
+            steps.emplace_back(_RayTracingSceneStep::create(resources));
+        } else {
+            std::ranges::move(createSceneGridSteps(resources), std::back_inserter(steps));
+        }
+        steps.insert(
+            steps.end(),
+            {
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::string(Shaders::RayTracingGasSplatCS))
+                        .workGroupSize({64, 1})
+                        .dispatchSize([](auto const&, NumRenderObjects const& numObjects) { return IntVector2D{toInt(numObjects.fluidParticles), 1}; })
+                        .reusedInStillPicture(true)
+                        .accesses({{GasAccumulation, Clear}})),
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::string(Shaders::RayTracingGasLightsCS))
+                        .workGroupSize({64, 1})
+                        .dispatchSize(perObject)
+                        .reusedInStillPicture(true)
+                        .accesses({{GasAccumulation, ReadWrite}, {GasLightClusters, Clear}})),
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::string(Shaders::RayTracingGasBlurCS))
+                        .workGroupSize({8, 8})
+                        .dispatchSize(perGasNode)
+                        .reusedInStillPicture(true)
+                        .accesses({{GasAccumulation, Read}, {GasIntermediate, ReadWrite}})),
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::format("#define VERTICAL\n{}", Shaders::RayTracingGasBlurCS))
+                        .workGroupSize({8, 8})
+                        .dispatchSize(perGasNode)
+                        .reusedInStillPicture(true)
+                        .accesses({{GasIntermediate, Read}, {GasImage, ReadWrite}})),
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::string(Shaders::RayTracingShadowGridCS))
+                        .workGroupSize({8, 8})
+                        .dispatchSize(perShadowGridNode)
+                        .reusedInStillPicture(true)
+                        .reusedInNextFrame(true)
+                        .accesses({{GasIntermediate, ReadWrite}})),
+                _RayTracingComputeStep::create(
+                    resources,
+                    ComputeStepParameters()
+                        .shader(std::format("#define VERTICAL\n{}", Shaders::RayTracingShadowGridCS))
+                        .workGroupSize({8, 8})
+                        .dispatchSize(perShadowGridNode)
+                        .reusedInStillPicture(true)
+                        .reusedInNextFrame(true)
+                        .accesses({{GasIntermediate, Read}, {ShadowGridImage, ReadWrite}})),
+            });
         std::ranges::move(createOcclusionPyramidSteps(resources, true), std::back_inserter(steps));
         std::ranges::move(createOcclusionPyramidSteps(resources, false), std::back_inserter(steps));
         steps.insert(
@@ -909,10 +977,10 @@ namespace
                     resources,
                     ComputeStepParameters()
                         .shader(std::string(Shaders::RayTracingGasIrradianceCS))
-                        .workGroupSize({ThreadsPerIrradianceNode, 4})
-                        .dispatchSize([](_RayTracingResources const& resources, auto const&) {
+                        .workGroupSize(irradianceWorkGroupSize)
+                        .dispatchSize([threadsPerIrradianceNode](_RayTracingResources const& resources, auto const&) {
                             auto const& size = resources.getGasGrid().irradianceSize;
-                            return IntVector2D{size.x * ThreadsPerIrradianceNode, size.y};
+                            return IntVector2D{size.x * threadsPerIrradianceNode, size.y};
                         })
                         .reusedInStillPicture(true)
                         .reusedInNextFrame(true)
@@ -921,22 +989,14 @@ namespace
                     resources,
                     ComputeStepParameters()
                         .shader(std::format("#define SOURCE_LIGHT\n{}", Shaders::RayTracingGasIrradianceCS))
-                        .workGroupSize({ThreadsPerIrradianceNode, 4})
-                        .dispatchSize([](_RayTracingResources const& resources, auto const&) {
+                        .workGroupSize(irradianceWorkGroupSize)
+                        .dispatchSize([threadsPerIrradianceNode](_RayTracingResources const& resources, auto const&) {
                             auto const& size = resources.getGasGrid().sourceLightSize;
-                            return IntVector2D{size.x * ThreadsPerIrradianceNode, size.y};
+                            return IntVector2D{size.x * threadsPerIrradianceNode, size.y};
                         })
                         .reusedInStillPicture(true)
                         .reusedInNextFrame(true)
-                        .accesses({
-                            {Scene, Read},
-                            {Spheres, Read},
-                            {ShadowCasters, Read},
-                            {GasImage, Read},
-                            {ShadowGridImage, Read},
-                            {OcclusionImage, Read},
-                            {GasIrradiance, ReadWrite},
-                        })),
+                        .accesses(sourceLightAccesses)),
                 _RayTracingComputeStep::create(
                     resources,
                     ComputeStepParameters()

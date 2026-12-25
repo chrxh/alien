@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,6 +32,7 @@ struct VkImage_T
 struct VkImageView_T
 {
     wgpu::TextureView view;
+    wgpu::Texture texture;
 };
 
 struct VkSampler_T
@@ -40,6 +43,7 @@ struct VkSampler_T
 struct VkShaderModule_T
 {
     WgslProgram program;
+    WgslComputeProgram computeProgram;
     wgpu::ShaderModule module;
 };
 
@@ -56,12 +60,22 @@ struct VkPipelineLayout_T
 struct VkPipeline_T
 {
     wgpu::RenderPipeline pipeline;
+    wgpu::ComputePipeline computePipeline;
+    WgslComputeProgram computeProgram;
 };
 
-// Texture of the user interface
 struct VkDescriptorSet_T
 {
+    // Texture of the user interface
     wgpu::BindGroup bindGroup;
+
+    // Resources of the compute shaders by their binding
+    struct Resource
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkImageView imageView = VK_NULL_HANDLE;
+    };
+    std::map<uint32_t, Resource> resources;
 };
 
 struct VkCommandBuffer_T
@@ -105,6 +119,8 @@ struct VkCommandBuffer_T
     ShaderBinding shader;
     VkBuffer vertexBuffer = VK_NULL_HANDLE;
     VkBuffer indexBuffer = VK_NULL_HANDLE;
+    VkPipeline computePipeline = VK_NULL_HANDLE;
+    VkDescriptorSet computeDescriptorSet = VK_NULL_HANDLE;
     std::vector<Readback> readbacks;
 };
 

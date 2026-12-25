@@ -215,6 +215,24 @@ namespace
     }
 }
 
+namespace
+{
+    // The slots are about as large as the bounding boxes of the cells
+    auto constexpr MinSceneGridSlotSize = 1.0f;
+    auto constexpr MinSceneGridSlotSizeInPixels = 8.0f;
+
+    RayTracingLayout::SceneGrid calcSceneGrid(RenderView const& view)
+    {
+        auto extent = toRealVector2D(view.viewSize) / view.zoomFactor;
+        auto slotSize = std::max(
+            {MinSceneGridSlotSize,
+             MinSceneGridSlotSizeInPixels / view.zoomFactor,
+             std::max(extent.x, extent.y) / toFloat(RayTracingLayout::MaxSceneGridSlots)});
+        auto getNumSlots = [&](float length) { return std::clamp(toInt(std::ceil(length / slotSize)), 1, RayTracingLayout::MaxSceneGridSlots); };
+        return {.slotSize = slotSize, .size = {getNumSlots(extent.x), getNumSlots(extent.y)}};
+    }
+}
+
 RayTracingLayout RayTracingLayout::calc(RenderView const& view, SimulationParameters const& parameters, IntVector2D const& worldSize)
 {
     RayTracingLayout result;
@@ -226,6 +244,7 @@ RayTracingLayout RayTracingLayout::calc(RenderView const& view, SimulationParame
     result.sourceLights = getSourceLights(parameters, worldSize, litRegion);
     auto rayStarts = getEnlargedRect(litRegion, IrradianceSamplingReach * result.gasGrid.sourceLightNodeDistance);
     result.shadowGrid = calcShadowGrid(rayStarts, result.sourceLights, worldSize);
+    result.sceneGrid = calcSceneGrid(view);
     return result;
 }
 

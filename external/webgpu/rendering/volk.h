@@ -1,8 +1,9 @@
 #pragma once
 
-// The part of the Vulkan API that the renderer uses, implemented with WebGPU in VulkanCommands.cpp. The structures have the fields and the order
-// of the original ones. WebGPU tracks the use of the resources itself, so barriers and image layouts have no effect.
+// The part of the Vulkan API that the renderer uses, implemented with WebGPU. The structures have the fields and the order of the original
+// ones. WebGPU tracks the use of the resources itself, so barriers and image layouts have no effect.
 
+#include <cstddef>
 #include <cstdint>
 
 #define VK_NULL_HANDLE nullptr
@@ -50,6 +51,13 @@ enum VkStructureType
     VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
     VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
     VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+    VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+    VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+    VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+    VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+    VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+    VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+    VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
 };
 
 enum VkFormat
@@ -70,6 +78,7 @@ enum VkColorSpaceKHR
 enum VkImageLayout
 {
     VK_IMAGE_LAYOUT_UNDEFINED,
+    VK_IMAGE_LAYOUT_GENERAL,
     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -82,6 +91,20 @@ enum VkPrimitiveTopology
     VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
     VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
     VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+};
+
+enum VkPipelineBindPoint
+{
+    VK_PIPELINE_BIND_POINT_COMPUTE,
+};
+
+enum VkDescriptorType
+{
+    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+    VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
 };
 
 enum VkIndexType
@@ -125,19 +148,24 @@ using VkImageUsageFlags = VkFlags;
 inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_TRANSFER_SRC_BIT = 1;
 inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_TRANSFER_DST_BIT = 2;
 inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_SAMPLED_BIT = 4;
+inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_STORAGE_BIT = 8;
 inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT = 16;
 inline constexpr VkImageUsageFlags VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT = 32;
 
 using VkBufferUsageFlags = VkFlags;
 inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 1;
 inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_TRANSFER_DST_BIT = 2;
+inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT = 16;
 inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 32;
 inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 64;
 inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 128;
+inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT = 0;
+inline constexpr VkBufferUsageFlags VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR = 0;
 
 using VkMemoryPropertyFlags = VkFlags;
 using VkShaderStageFlags = VkFlags;
 using VkShaderStageFlagBits = VkFlags;
+inline constexpr VkShaderStageFlagBits VK_SHADER_STAGE_COMPUTE_BIT = 32;
 
 using VkPipelineStageFlags2 = uint64_t;
 inline constexpr VkPipelineStageFlags2 VK_PIPELINE_STAGE_2_NONE = 0;
@@ -158,6 +186,7 @@ inline constexpr VkAccessFlags2 VK_ACCESS_2_SHADER_STORAGE_READ_BIT = 0;
 
 inline constexpr uint32_t VK_QUEUE_FAMILY_IGNORED = ~0u;
 inline constexpr float VK_LOD_CLAMP_NONE = 32.0f;
+inline constexpr VkDeviceSize VK_WHOLE_SIZE = ~0ull;
 
 struct VkOffset2D
 {
@@ -218,18 +247,105 @@ struct VkPhysicalDeviceProperties
 struct VkPhysicalDeviceMemoryProperties
 {};
 
-// Only parts of the ray tracing, which WebGPU does not support
 struct VkDescriptorBufferInfo
-{};
+{
+    VkBuffer buffer;
+    VkDeviceSize offset;
+    VkDeviceSize range;
+};
 
 struct VkDescriptorImageInfo
-{};
+{
+    VkSampler sampler;
+    VkImageView imageView;
+    VkImageLayout imageLayout;
+};
 
 struct VkWriteDescriptorSet
-{};
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkDescriptorSet dstSet;
+    uint32_t dstBinding;
+    uint32_t dstArrayElement;
+    uint32_t descriptorCount;
+    VkDescriptorType descriptorType;
+    VkDescriptorImageInfo const* pImageInfo;
+    VkDescriptorBufferInfo const* pBufferInfo;
+};
 
 struct VkWriteDescriptorSetAccelerationStructureKHR
-{};
+{
+    VkStructureType sType;
+    void const* pNext;
+    uint32_t accelerationStructureCount;
+    VkAccelerationStructureKHR const* pAccelerationStructures;
+};
+
+struct VkDescriptorSetLayoutBinding
+{
+    uint32_t binding;
+    VkDescriptorType descriptorType;
+    uint32_t descriptorCount;
+    VkShaderStageFlags stageFlags;
+};
+
+struct VkDescriptorSetLayoutCreateInfo
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    uint32_t bindingCount;
+    VkDescriptorSetLayoutBinding const* pBindings;
+};
+
+struct VkPipelineLayoutCreateInfo
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    uint32_t setLayoutCount;
+    VkDescriptorSetLayout const* pSetLayouts;
+};
+
+// Contains GLSL instead of SPIR-V, see GlslCompiler.cpp
+struct VkShaderModuleCreateInfo
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    size_t codeSize;
+    uint32_t const* pCode;
+};
+
+struct VkPipelineShaderStageCreateInfo
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    VkShaderStageFlagBits stage;
+    VkShaderModule module;
+    char const* pName;
+};
+
+struct VkComputePipelineCreateInfo
+{
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    VkPipelineShaderStageCreateInfo stage;
+    VkPipelineLayout layout;
+};
+
+struct VkAabbPositionsKHR
+{
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+};
 
 struct VkImageSubresourceRange
 {
@@ -382,7 +498,39 @@ struct VkSamplerCreateInfo
 VkResult vkCreateSampler(VkDevice device, VkSamplerCreateInfo const* info, void const* allocator, VkSampler* sampler);
 void vkDestroySampler(VkDevice device, VkSampler sampler, void const* allocator);
 
+// The pipelines derive the layouts of their descriptor sets from the shaders
+VkResult
+vkCreateDescriptorSetLayout(VkDevice device, VkDescriptorSetLayoutCreateInfo const* info, void const* allocator, VkDescriptorSetLayout* descriptorSetLayout);
+void vkDestroyDescriptorSetLayout(VkDevice device, VkDescriptorSetLayout descriptorSetLayout, void const* allocator);
+VkResult vkCreatePipelineLayout(VkDevice device, VkPipelineLayoutCreateInfo const* info, void const* allocator, VkPipelineLayout* pipelineLayout);
+void vkDestroyPipelineLayout(VkDevice device, VkPipelineLayout pipelineLayout, void const* allocator);
+void vkUpdateDescriptorSets(VkDevice device, uint32_t numWrites, VkWriteDescriptorSet const* writes, uint32_t numCopies, void const* copies);
+
+VkResult vkCreateShaderModule(VkDevice device, VkShaderModuleCreateInfo const* info, void const* allocator, VkShaderModule* shaderModule);
+void vkDestroyShaderModule(VkDevice device, VkShaderModule shaderModule, void const* allocator);
+VkResult vkCreateComputePipelines(
+    VkDevice device,
+    void const* pipelineCache,
+    uint32_t numPipelines,
+    VkComputePipelineCreateInfo const* infos,
+    void const* allocator,
+    VkPipeline* pipelines);
+void vkDestroyPipeline(VkDevice device, VkPipeline pipeline, void const* allocator);
+
 inline void vkCmdPipelineBarrier2(VkCommandBuffer, VkDependencyInfo const*) {}
+
+void vkCmdFillBuffer(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, uint32_t data);
+void vkCmdBindPipeline(VkCommandBuffer commandBuffer, VkPipelineBindPoint bindPoint, VkPipeline pipeline);
+void vkCmdBindDescriptorSets(
+    VkCommandBuffer commandBuffer,
+    VkPipelineBindPoint bindPoint,
+    VkPipelineLayout layout,
+    uint32_t firstSet,
+    uint32_t numSets,
+    VkDescriptorSet const* descriptorSets,
+    uint32_t numDynamicOffsets,
+    uint32_t const* dynamicOffsets);
+void vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t numGroupsX, uint32_t numGroupsY, uint32_t numGroupsZ);
 
 void vkCmdBeginRendering(VkCommandBuffer commandBuffer, VkRenderingInfo const* info);
 void vkCmdEndRendering(VkCommandBuffer commandBuffer);
