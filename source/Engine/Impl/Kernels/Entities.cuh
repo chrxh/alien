@@ -513,9 +513,17 @@ struct Creature
 
     __device__ __inline__ void getLock()
     {
-        while (1 == atomicExch(&locked, 1)) {
+        while (!tryLock()) {
         }
-        __threadfence();
+    }
+
+    __device__ __inline__ bool tryLock()
+    {
+        auto result = 0 == atomicExch(&locked, 1);
+        if (result) {
+            __threadfence();
+        }
+        return result;
     }
 
     __device__ __inline__ void releaseLock()

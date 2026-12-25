@@ -27,7 +27,11 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergyInflowPerSpawnedSeedByColor, 0, sizeof(float) * MAX_COLORS));
 
     processMemory.init();
-    primaryNumberGen.init(1 << 25);    // Array size for random numbers (~ 134 MB)
+#ifdef USE_WEBGPU
+    primaryNumberGen.init(1 << 23);  // Array size for random numbers (~ 34 MB)
+#else
+    primaryNumberGen.init(1 << 25);  // Array size for random numbers (~ 134 MB)
+#endif
     secondaryNumberGen.init(1 << 20);  // Array size for random numbers (~ 4 MB)
 
     structuralOperations.init();
@@ -36,6 +40,9 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     }
     mutatedGenomes.init();
     energyParticlesNearSolids.init();
+#ifdef USE_WEBGPU
+    sensorScanResults.init();
+#endif
 }
 
 namespace
@@ -126,6 +133,9 @@ void SimulationData::free()
     }
     mutatedGenomes.free();
     energyParticlesNearSolids.free();
+#ifdef USE_WEBGPU
+    sensorScanResults.free();
+#endif
 }
 
 void SimulationData::resizeAuxiliaryData()
@@ -145,7 +155,11 @@ template <typename Entity>
 void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities)
 {
     if (sourceArray.shouldResize_host(additionalEntities)) {
-        auto newSize = (sourceArray.getCapacity_host() + additionalEntities) * Const::ArrayResizePercentage;
-        targetArray.resize(toUInt64(newSize));
+#ifdef USE_WEBGPU
+        auto currentSize = sourceArray.getNumEntries_host();
+#else
+        auto currentSize = sourceArray.getCapacity_host();
+#endif
+        targetArray.resize(calcArrayCapacity<Entity>(currentSize + additionalEntities));
     }
 }

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ALIEN tests</title>
+</head>
+<body>
+<pre id="output"></pre>
+<script>
+    // The program receives the arguments of the URL, for example ?argument=--gtest_filter=Suite.Test
+    const print = text => document.getElementById("output").append(text + "\n");
+    var Module = {
+        arguments: new URLSearchParams(location.search).getAll("argument"),
+        print,
+        printErr: print,
+        onAbort: reason => print(`Aborted: ${reason}`),
+    };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

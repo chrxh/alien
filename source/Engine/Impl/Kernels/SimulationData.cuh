@@ -43,6 +43,9 @@ struct SimulationData
     UnmanagedArray<StructuralOperation> structuralOperations;
     UnmanagedArray<CellTypeOperation> cellTypeOperations[CellType_Count];
     UnmanagedArray<int> energyParticlesNearSolids;  // Indices into entities.energies
+#ifdef USE_WEBGPU
+    UnmanagedArray<SensorScanResult> sensorScanResults;  // Same number of entries for each sensor
+#endif
 
     // For running gene graph kernels after mutations
     UnmanagedArray<Genome*> mutatedGenomes;

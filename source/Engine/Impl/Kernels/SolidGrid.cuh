@@ -49,7 +49,11 @@ public:
     // The position must be corrected
     __device__ __inline__ bool hasSolid(int2 const& pos) const { return _solids.isSet(pos); }
 
-    __device__ __inline__ bool hasSolid(int2 const& minPos, int2 const& maxPos) const { return _solids.isAnySet(minPos, maxPos); }
+    template <typename ExecFunc>
+    __device__ __inline__ void executeForEachSolidPosition(int2 const& minPos, int2 const& maxPos, ExecFunc const& execFunc) const
+    {
+        _solids.executeForEachSet(minPos, maxPos, execFunc);
+    }
 
     // Checks the positions in the bounding square of the circle
     __device__ __inline__ bool hasSolid(float2 const& pos, float radius) const

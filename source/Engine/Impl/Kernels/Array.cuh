@@ -7,10 +7,42 @@
 #include "Constants.cuh"
 #include "CudaMemoryManager.cuh"
 
-namespace Const
+#ifdef USE_WEBGPU
+// Browsers limit the memory of a program to a few GB, large arrays therefore reserve less
+uint64_t constexpr LargeArrayBytes = 256 * 1024 * 1024;
+#endif
+
+// An array is enlarged if it is filled to a greater extent. A timestep may double the content of a small array.
+template <typename T>
+__host__ __device__ __inline__ float getArrayFillPercentage(uint64_t capacity)
 {
-    constexpr float ArrayFillPercentage = 2.0f / 4.0f;
-    constexpr float ArrayResizePercentage = 3.0f;
+#ifdef USE_WEBGPU
+    if (capacity * sizeof(T) >= LargeArrayBytes) {
+        return 0.7f;
+    }
+#endif
+    return 2.0f / 4.0f;
+}
+
+template <typename T>
+__host__ __inline__ uint64_t calcArrayCapacity(uint64_t numEntries)
+{
+#ifdef USE_WEBGPU
+    auto result = toUInt64(numEntries * 2.5);
+    return result * sizeof(T) < LargeArrayBytes ? result : std::max(toUInt64(numEntries * 1.7), LargeArrayBytes / sizeof(T));
+#else
+    return toUInt64(numEntries * 3.0f);
+#endif
+}
+
+template <typename T>
+__device__ __inline__ T loadCounter(T const* counter)
+{
+#ifdef USE_WEBGPU
+    return static_cast<T>(gpu_loadCounter(counter));
+#else
+    return *counter;
+#endif
 }
 
 template <typename T>
@@ -43,7 +75,7 @@ public:
     __host__ __inline__ void init(uint64_t size)
     {
         T* data = nullptr;
-        CudaMemoryManager::getInstance().acquireMemory<T>(size, data);
+        CudaMemoryManager::getInstance().acquireEntityMemory<T>(size, data);
         CudaMemoryManager::getInstance().acquireMemory<T*>(1, _data);
         CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, _numEntries);
         CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, _numOrigEntries);
@@ -80,7 +112,7 @@ public:
             CudaMemoryManager::getInstance().freeMemory(data);
         }
         T* newData;
-        CudaMemoryManager::getInstance().acquireMemory<T>(newSize, newData);
+        CudaMemoryManager::getInstance().acquireEntityMemory<T>(newSize, newData);
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_data, &newData, sizeof(T*), cudaMemcpyHostToDevice));
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_capacity, &newSize, sizeof(uint64_t), cudaMemcpyHostToDevice));
     }
@@ -110,7 +142,8 @@ public:
 
     __host__ __inline__ bool shouldResize_host(uint64_t arraySizeInc) const
     {
-        return getNumEntries_host() + arraySizeInc > toUInt64(getCapacity_host() * Const::ArrayFillPercentage);
+        auto capacity = getCapacity_host();
+        return getNumEntries_host() + arraySizeInc > toUInt64(capacity * getArrayFillPercentage<T>(capacity));
     }
 
     // Methods for device
@@ -118,9 +151,9 @@ public:
 
     __device__ __inline__ uint64_t getCapacity() const { return *_capacity; }
 
-    __device__ __inline__ uint64_t getNumEntries() const { return *_numEntries; }
+    __device__ __inline__ uint64_t getNumEntries() const { return loadCounter(_numEntries); }
     __device__ __inline__ void setNumEntries(uint64_t value) const { *_numEntries = value; }
-    __device__ __inline__ uint64_t getNumOrigEntries() const { return *_numOrigEntries; }
+    __device__ __inline__ uint64_t getNumOrigEntries() const { return loadCounter(_numOrigEntries); }
     __device__ __inline__ uint64_t saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
 
     __device__ __inline__ void swapContent(Array& other)
@@ -166,7 +199,10 @@ public:
 
     __device__ __inline__ uint64_t decNumEntriesAndReturnOrigSize() { return alienAtomicAdd64(_numEntries, uint64_t(-1)); }
 
-    __device__ __inline__ bool shouldResize(uint64_t arraySizeInc) const { return getNumEntries() + arraySizeInc > getCapacity() * Const::ArrayFillPercentage; }
+    __device__ __inline__ bool shouldResize(uint64_t arraySizeInc) const
+    {
+        return getNumEntries() + arraySizeInc > getCapacity() * getArrayFillPercentage<T>(getCapacity());
+    }
 };
 
 class Heap : public Array<uint8_t>
@@ -249,8 +285,8 @@ public:
     }
     __device__ __inline__ int getSize() const { return *_size; }
     __device__ __inline__ int saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
-    __device__ __inline__ int getNumEntries() const { return *_numEntries; }
-    __device__ __inline__ int getNumOrigEntries() const { return *_numOrigEntries; }
+    __device__ __inline__ int getNumEntries() const { return loadCounter(_numEntries); }
+    __device__ __inline__ int getNumOrigEntries() const { return loadCounter(_numOrigEntries); }
 
     __device__ __inline__ T& at(int index) { return (*_data)[index]; }
     __device__ __inline__ T const& at(int index) const { return (*_data)[index]; }

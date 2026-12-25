@@ -43,6 +43,16 @@ void SimulationKernelsService::shutdown()
 
 namespace
 {
+    // Without graphs the kernels are launched one by one, which identifies the one that crashes. WebGPU does not offer graphs.
+    bool shouldUseGraphs()
+    {
+#ifdef USE_WEBGPU
+        return false;
+#else
+        return !GlobalSettings::get().isDebugMode();
+#endif
+    }
+
     LaunchConfig calcFluidLaunchConfig(KernelLaunchSettings const& settings)
     {
         auto const warpsPerBlock = settings.fluidWarpsPerBlock;
@@ -54,6 +64,26 @@ namespace
     {
         auto constexpr BlockSize = 128;
         return LaunchConfig{std::max(1, numBlocks / 16), BlockSize};
+    }
+
+    void launchFluidForceKernels(cudaStream_t stream, KernelLaunchSettings const& settings, int numBlocks, SimulationData const& data)
+    {
+        launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings), stream, data);
+#ifdef USE_WEBGPU
+        launchKernel(KERNEL(cudaNextTimestep_physics_fillDensityAndEnergyGrids), LaunchConfig{numBlocks, 64}, stream, data);
+#endif
+    }
+
+    void launchSensorKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
+    {
+#ifdef USE_WEBGPU
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_prepareScan), LaunchConfig{1, 1}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_scan), LaunchConfig{numBlocks, 64}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_publish), LaunchConfig{numBlocks, 64}, stream, data);
+#else
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor), LaunchConfig{numBlocks, 64}, stream, data);
+#endif
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_registerDetections), LaunchConfig{numBlocks, 64}, stream, data);
     }
 
     void launchGeneGraphKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
@@ -95,7 +125,7 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
 
-    launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
+    launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
 
     if (config.hasLayers) {
@@ -135,7 +165,7 @@ void SimulationKernelsService::launchTimestepKernels(
         launchKernel(KERNEL(cudaNextTimestep_constructor_prepareExternalEnergyInflow), LaunchConfig{1, 1}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_provideExternalEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_injector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor), LaunchConfig{numBlocks, 64}, _stream, data, statistics);  // Sensor must run before attackers
+        launchSensorKernels(_stream, numBlocks, data);  // Sensor must run before attackers
         launchKernel(KERNEL(cudaNextTimestep_cellType_attacker), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_depot), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_muscle), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
@@ -208,8 +238,7 @@ void SimulationKernelsService::launchTimestep(
     // Build configuration key for graph caching
     auto config = buildGraphConfig(settings, numBlocks, timestep, forceCellFunctionExecution);
 
-    // In debug mode, bypass CUDA Graphs to get precise kernel crash information
-    if (GlobalSettings::get().isDebugMode()) {
+    if (!shouldUseGraphs()) {
         KernelTracer::get().setTimestep(timestep);
         launchTimestepKernels(config, settings, data, statistics);
     } else {
@@ -264,7 +293,7 @@ void SimulationKernelsService::launchPreviewKernels(
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
+        launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
@@ -305,7 +334,7 @@ void SimulationKernelsService::launchPreviewKernels(
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
+        launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
@@ -387,8 +416,7 @@ void SimulationKernelsService::calcTimestepForPreview(
     // Build configuration key for graph caching
     auto config = buildPreviewGraphConfig(settings, data, timestep, forceCellFunctionExecution, detailSimulation);
 
-    // In debug mode, bypass CUDA Graphs to get precise kernel crash information
-    if (GlobalSettings::get().isDebugMode()) {
+    if (!shouldUseGraphs()) {
         KernelTracer::get().setTimestep(timestep);
         launchPreviewKernels(config, settings, data, statistics);
         CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));

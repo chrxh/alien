@@ -67,6 +67,9 @@ public:
     {
         auto index = toSlotIndex(key);
         for (int i = 0; i < Capacity; ++i) {
+            if (_entries[index].key == key) {
+                return index;
+            }
             auto origKey = atomicCAS(reinterpret_cast<unsigned long long*>(&_entries[index].key), EmptyKey, static_cast<unsigned long long>(key));
             if (origKey == EmptyKey) {
                 atomicAdd(_numUsedSlots, 1u);

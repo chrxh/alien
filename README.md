@@ -125,6 +125,7 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 | ------------------ | ----------------------------------- | ----------------------------------- |
 | **Windows**        | nightly build or build from sources | nightly build or build from sources |
 | **Linux**          | build from sources                  | build from sources                  |
+| **Browser**        | build from sources (experimental)   | build from sources (experimental)   |
 | **Cloud instance** | Docker image, CLI only              | not available                       |
 
 NVIDIA: compute capability 7.5 or higher, i.e. GeForce GTX 16 series, RTX 20 series or newer ([list of supported GPUs](https://en.wikipedia.org/wiki/CUDA#GPUs_supported)). AMD: RDNA2 or newer. Support for AMD GPUs is experimental, so ALIEN may run slowly or crash.
@@ -198,6 +199,18 @@ cmake --preset ninja -DCMAKE_CUDA_COMPILER=/opt/scale/bin/nvcc -DCMAKE_CUDA_ARCH
 cmake --build --preset ninja-release
 ```
 Replace `gfx1100` with the architecture of your GPU, which `rocminfo` shows.
+
+**Browser (WebGPU)**
+
+An experimental version of ALIEN runs in current versions of Chrome and Edge, which support WebGPU and JavaScript Promise Integration. It needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Ray tracing, video recording and the MCP server are not available.
+
+The build requires the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
+```
+cmake --preset web
+cmake --build --preset web
+python external/webgpu/serve.py
+```
+The last command makes ALIEN available at http://localhost:8080. At the start, the browser compiles the GPU kernels, which can take more than a minute. Simulations and settings are stored in the browser.
 
 ### Command-line interface
 

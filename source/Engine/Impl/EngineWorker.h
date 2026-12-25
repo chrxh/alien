@@ -155,6 +155,7 @@ private:
     // Sync
     std::atomic<bool> _syncSimulationWithRendering{false};
     std::atomic<int> _syncSimulationWithRenderingRatio{2};
+    std::atomic<bool> _calculatingTimesteps{false};
     std::atomic<int> _accessState{0};  // 0 = worker thread has access, 1 = require access from other thread, 2 = access granted to other thread
     std::atomic<bool> _isSimulationRunning{false};
     std::atomic<bool> _isPreviewRunning{false};

@@ -63,7 +63,11 @@
 namespace
 {
     auto constexpr EvolutionStatisticsUpdateInterval = 10;
+#ifdef USE_WEBGPU
+    auto constexpr MaxBatchDurationInMs = 12.0;  // Browsers need several milliseconds to deliver the result of a batch
+#else
     auto constexpr MaxBatchDurationInMs = 4.0;
+#endif
     auto constexpr TimestepsForDurationAverage = 30.0;
     ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000, 100};
     ArraySizesForTOs const PreviewCapacityTO{1000, 1000, 1000, 10000, 10000, 10000, 10000000};
@@ -283,6 +287,9 @@ void _SimulationCudaFacade::setSimulationData(TOs const& to)
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
     syncAndCheck();
+#ifdef USE_WEBGPU
+    _cudaTOProvider = std::make_shared<_CudaTOProvider>();  // Release the memory for the transfer
+#endif
 
     updateStatistics();
 }
@@ -758,6 +765,8 @@ namespace
     {
 #if defined(USE_HIP)
         return std::string("architecture ") + prop.gcnArchName;
+#elif defined(USE_WEBGPU)
+        return "WebGPU";
 #else
         return "compute capability " + std::to_string(prop.major) + "." + std::to_string(prop.minor);
 #endif
@@ -833,7 +842,7 @@ auto _SimulationCudaFacade::checkAndReturnGpuInfo() -> GpuInfo
     }
 #if defined(USE_HIP)
     checkGpuCodeForDevice(result.deviceNumber);
-#else
+#elif !defined(USE_WEBGPU)
     // The CUDA compute-capability heuristic (major*100+minor, gated at >= 705)
     // is meaningless for AMD GPUs, where prop.major/minor encode the gfx arch.
     if (selectedComputeCapability < 705) {
@@ -964,13 +973,13 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     }
     auto durationInMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTimepoint).count();
 
-    auto heapCleanupNecessary = result.heapSize > toUInt64(toDouble(result.heapCapacity) * Const::ArrayFillPercentage);
+    auto heapCleanupNecessary = result.heapSize > toUInt64(toDouble(result.heapCapacity) * getArrayFillPercentage<uint8_t>(result.heapCapacity));
     if (heapCleanupNecessary) {
         GarbageCollectorKernelsService::get().cleanupHeap(_settings.kernelLaunchSettings, simulationData);
         syncAndCheck();
     }
-    if (heapCleanupNecessary || result.numObjects > toUInt64(toDouble(result.objectCapacity) * Const::ArrayFillPercentage)
-        || result.numEnergyParticles > toUInt64(toDouble(result.energyParticleCapacity) * Const::ArrayFillPercentage)) {
+    if (heapCleanupNecessary || result.numObjects > toUInt64(toDouble(result.objectCapacity) * getArrayFillPercentage<Object*>(result.objectCapacity))
+        || result.numEnergyParticles > toUInt64(toDouble(result.energyParticleCapacity) * getArrayFillPercentage<Energy*>(result.energyParticleCapacity))) {
         resizeArraysIfNecessary();
     }
 
@@ -1007,12 +1016,13 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
 
     // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep.
     // A timestep with cell functions therefore ends the batch unless the heap is filled so little that it stays below
-    // Const::ArrayFillPercentage, and it starts a batch if the heap may already be filled up to Const::ArrayFillPercentage.
+    // the fill percentage of the array, and it starts a batch if the heap may already be filled up to this percentage.
+    auto maxHeapFill = getArrayFillPercentage<uint8_t>(_timestepResult->heapCapacity);
     auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
     auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
-    if (heapFill > Const::ArrayFillPercentage / 2) {
+    if (heapFill > maxHeapFill / 2) {
         result = std::min(result, std::max(1, timestepsUntilCellFunctions));
-    } else if (heapFill > Const::ArrayFillPercentage / 4) {
+    } else if (heapFill > maxHeapFill / 4) {
         result = std::min(result, timestepsUntilCellFunctions + 1);
     }
 
@@ -1110,7 +1120,7 @@ void _SimulationCudaFacade::reportProfilingContext()
     auto const numBlocks = std::max(1, _settings.kernelLaunchSettings.numBlocks);
     profiler.setReportEntry("objects per block", std::to_string(entities.objects.getNumEntries_host() / static_cast<uint64_t>(numBlocks)));
 
-#if !defined(USE_HIP)
+#if !defined(USE_HIP) && !defined(USE_WEBGPU)
     // The occupancy query would need a HIP counterpart; the kernels only misbehave on NVIDIA hardware anyway.
     // Blackwell keeps a single block resident per SM for the fluid kernels even though the budgets below allow far
     // more, which is what made them collapse there. The table shows what each block size buys on the machine at

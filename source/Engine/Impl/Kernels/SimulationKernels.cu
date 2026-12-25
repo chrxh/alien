@@ -65,6 +65,12 @@ __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data)
 {
     ObjectProcessor::calcFluidForces_reconnectCells_correctOverlap(data);
+#ifdef USE_WEBGPU  // Atomic operations on the grids would slow down the calculation of the forces considerably
+}
+
+__global__ void cudaNextTimestep_physics_fillDensityAndEnergyGrids(SimulationData data)
+{
+#endif
     ObjectProcessor::fillDensityGrid(data);
     EnergyProcessor::fillDensityGrid(data);
 
@@ -268,9 +274,31 @@ __global__ void cudaNextTimestep_cellType_muscle(SimulationData data, Simulation
     MuscleProcessor::process(data, statistics);
 }
 
-__global__ void cudaNextTimestep_cellType_sensor(SimulationData data, SimulationStatistics statistics)
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_sensor_prepareScan(SimulationData data)
 {
-    SensorProcessor::process(data, statistics);
+    SensorProcessor::prepareScan_oneThread(data);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_scan(SimulationData data)
+{
+    SensorProcessor::scan_system(data);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_publish(SimulationData data)
+{
+    SensorProcessor::publish_system(data);
+}
+#else
+__global__ void cudaNextTimestep_cellType_sensor(SimulationData data)
+{
+    SensorProcessor::process(data);
+}
+#endif
+
+__global__ void cudaNextTimestep_cellType_sensor_registerDetections(SimulationData data)
+{
+    SensorProcessor::registerDetections(data);
 }
 
 __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, SimulationStatistics statistics)

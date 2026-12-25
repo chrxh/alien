@@ -37,6 +37,28 @@
       "description": "The 'ninja-hip' preset with its own binary directory, for the same reason as 'ninja-agent': it keeps automated builds out of the tree an IDE has configured.",
       "inherits": "ninja-hip",
       "binaryDir": "${sourceDir}/build-agent-hip"
+    },
+    {
+      "name": "web",
+      "displayName": "Browser (WebAssembly / WebGPU)",
+      "description": "Builds ALIEN as a web application. The host code becomes a WebAssembly module and the kernels become WebGPU compute shaders. Requires Ninja, Python and the environment variable EMSDK, which points to the Emscripten SDK. CUDA is not needed.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-web",
+      "toolchainFile": "${sourceDir}/external/vcpkg/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_WEBGPU": "ON",
+        "VCPKG_TARGET_TRIPLET": "wasm32-emscripten",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/external/webgpu/triplets",
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+      }
+    },
+    {
+      "name": "web-agent",
+      "displayName": "Browser (WebAssembly / WebGPU, automated builds)",
+      "description": "The 'web' preset with its own binary directory, for the same reason as 'ninja-agent'.",
+      "inherits": "web",
+      "binaryDir": "${sourceDir}/build-agent-web"
     }
   ],
   "buildPresets": [
@@ -87,6 +109,16 @@
       "displayName": "Ninja (HIP / AMD, automated) - Debug",
       "configurePreset": "ninja-hip-agent",
       "configuration": "Debug"
+    },
+    {
+      "name": "web",
+      "displayName": "Browser",
+      "configurePreset": "web"
+    },
+    {
+      "name": "web-agent",
+      "displayName": "Browser (automated)",
+      "configurePreset": "web-agent"
     }
   ]
 }

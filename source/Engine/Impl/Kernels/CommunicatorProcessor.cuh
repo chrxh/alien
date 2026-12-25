@@ -186,17 +186,16 @@ CommunicatorProcessor::tryTransmitSignal(SimulationData& data, Object* senderObj
         sourceDistanceSignalOfReceiver = DistanceSignal::encode(pathLength);
     }
 
-    receiverObject->getLock();
-
-    auto& receiverSignals = receiverObject->typeData.cell.neuralActivity.signals;
-    auto isAccepted = DistanceSignal::isAtLeastAsClose(sourceDistanceSignalOfReceiver, receiverSignals[Channels::CommunicatorDistance]);
-    if (isAccepted) {
-        copyChannels(receiverSignals, senderObject->typeData.cell.neuralActivity.signals);
-        receiverSignals[Channels::CommunicatorAngle] =
-            ObjectConnectionProcessor::convertAbsoluteDirectionToAngleSignal(data, receiverObject, sourceDirectionFromReceiver);
-        receiverSignals[Channels::CommunicatorDistance] = sourceDistanceSignalOfReceiver;
-    }
-
-    receiverObject->releaseLock();
+    auto isAccepted = false;
+    executeLocked(*receiverObject, [&] {
+        auto& receiverSignals = receiverObject->typeData.cell.neuralActivity.signals;
+        isAccepted = DistanceSignal::isAtLeastAsClose(sourceDistanceSignalOfReceiver, receiverSignals[Channels::CommunicatorDistance]);
+        if (isAccepted) {
+            copyChannels(receiverSignals, senderObject->typeData.cell.neuralActivity.signals);
+            receiverSignals[Channels::CommunicatorAngle] =
+                ObjectConnectionProcessor::convertAbsoluteDirectionToAngleSignal(data, receiverObject, sourceDirectionFromReceiver);
+            receiverSignals[Channels::CommunicatorDistance] = sourceDistanceSignalOfReceiver;
+        }
+    });
     return isAccepted;
 }

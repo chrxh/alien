@@ -191,6 +191,9 @@ __global__ void cudaCollectGenomeAndEnergyStatistics(SimulationData data, Simula
 
 __global__ void cudaCompactLineageStatistics(SimulationStatistics statistics)
 {
+    if (threadIdx.x == 0 && blockIdx.x == 0) {
+        statistics.finishObjectStatistics();
+    }
     auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         statistics.compactLineageSlot(index);

@@ -20,6 +20,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_GENERATOR MATCHES "Multi-Config|Visual Stu
 endif()
 
 option(USE_HIP "Build the GPU engine with HIP for AMD GPUs instead of CUDA" OFF)
+option(USE_WEBGPU "Build ALIEN for the browser with Emscripten and WebGPU instead of CUDA" OFF)
 
 set(CMAKE_CXX_STANDARD 23)
 
@@ -41,7 +42,7 @@ if(USE_HIP)
   # -ffast-math is a GCC/clang gcc-driver flag; clang-cl uses /clang:-ffast-math.
   # Defer the flag until after project() where CMAKE_HIP_COMPILER_FRONTEND_VARIANT
   # is known (set below after enable_language(HIP)).
-else()
+elseif(NOT USE_WEBGPU)
   # Default CUDA target architectures
   # DIAGNOSTIC: 120 (Blackwell) added to check whether the hanging constructor kernel is an artifact of the PTX JIT
   # compilation that a compute_75-only build goes through on such a GPU. A Blackwell card now runs native SASS instead,
@@ -81,7 +82,7 @@ if(USE_HIP)
     # usually does not provide under that name.
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
   endif()
-else()
+elseif(NOT USE_WEBGPU)
   enable_language(CUDA)
 
   # Parallel per-architecture compilation, but only for compilation: CMAKE_CUDA_FLAGS would also reach the
@@ -199,6 +200,14 @@ if(USE_HIP)
     add_compile_definitions($<$<COMPILE_LANGUAGE:HIP>:NOMINMAX>)
 endif()
 
+if(USE_WEBGPU)
+    # The compat headers stand in for the CUDA toolkit headers
+    include_directories(BEFORE
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/webgpu/webgpu_compat
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/webgpu)
+    add_compile_definitions(USE_WEBGPU)
+endif()
+
 if(MSVC AND NOT USE_HIP)
     # Pure MSVC (cl.exe) CUDA build: suppress macro-redefinition warnings,
     # treat CXX warnings as errors, enable conforming preprocessor.
@@ -215,7 +224,7 @@ elseif(MSVC AND USE_HIP)
     # Suppress clang-cl "argument unused" warnings for flags added by subdirs
     # (e.g. /MP, /bigobj from target_compile_options in subdir CMakeLists).
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-command-line-argument>)
-elseif(NOT USE_HIP)
+elseif(NOT USE_HIP AND NOT USE_WEBGPU)
     # Linux GCC/clang++ CUDA build: treat warnings as errors.
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Werror>)
 endif()
@@ -236,7 +245,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     endif()
 endif()
 
-if(NOT USE_HIP)
+if(NOT USE_HIP AND NOT USE_WEBGPU)
     # Treat all NVCC (CUDA) warnings as errors
     add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--Werror=all-warnings>)
 endif()
@@ -264,6 +273,8 @@ function(alien_mark_hip_target target)
         # CMake 3.31 does not reliably inject -fgpu-rdc from the property for the
         # HIP language; add it to the .cu compiles explicitly.
         target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:HIP>:-fgpu-rdc>)
+    elseif(USE_WEBGPU)
+        alien_mark_webgpu_target(${target})
     endif()
 endfunction()
 
@@ -305,6 +316,11 @@ endfunction()
 # -g forces the host compiler to generate debug info that is serialized through
 # mspdbsrv, which noticeably slows down Release compilation for no runtime benefit.
 add_compile_options($<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Debug,RelWithDebInfo>>:-g>)
+
+if(USE_WEBGPU)
+    include(external/webgpu/WebGpu.cmake)
+    return()
+endif()
 
 add_executable(alien)
 add_executable(alien-cli)

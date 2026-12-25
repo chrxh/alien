@@ -465,17 +465,18 @@ void BrowserWindow::processResourceView()
 
 void BrowserWindow::processHeader()
 {
-    auto isLocal = isLocalWorkspace(_data->getCurrentWorkspaceId().workspaceType);
+    // Web applications cannot access the folders of the computer
+    auto showFolder = !Const::IsWebApplication && isLocalWorkspace(_data->getCurrentWorkspaceId().workspaceType);
     auto availableWidth = ImGui::GetContentRegionAvail().x;
     auto startPosX = ImGui::GetCursorPosX();
 
     // The filter ends at the right border in every workspace. A workspace of this computer shows its folder in front of it, for which the
     // filter gives way before the folder does.
-    auto minFolderWidth = isLocal ? _folderBarWidget->getMinFolderWidth() + scale(HeaderSpacing) : 0.0f;
+    auto minFolderWidth = showFolder ? _folderBarWidget->getMinFolderWidth() + scale(HeaderSpacing) : 0.0f;
     auto filterParameters = AlienGui::InputFilterParameters().width(std::clamp(scaleInverse(availableWidth - minFolderWidth), MinFilterWidth, FilterWidth));
     auto filterWidth = AlienGui::CalcInputFilterWidth(filterParameters);
     auto filterPosX = startPosX + std::max(0.0f, availableWidth - filterWidth);
-    if (isLocal) {
+    if (showFolder) {
         auto folderWidth = _folderBarWidget->processFolder(availableWidth - filterWidth - scale(HeaderSpacing));
         ImGui::SameLine(std::max(filterPosX, startPosX + folderWidth + scale(HeaderSpacing)));
     } else {

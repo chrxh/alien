@@ -47,7 +47,7 @@ private:
 
 __device__ __inline__ void NeuronProcessor::calcSignal(SimulationData& data, SimulationStatistics& statistics)
 {
-    DEVICE_CHECK(blockDim.x == BlockDim);
+    CHECK_BLOCK_SIZE(BlockDim);
 
     auto& objects = data.entities.objects;
     auto partition = calcBlockPartition(objects.getNumEntries());
@@ -151,34 +151,33 @@ __inline__ __device__ void NeuronProcessor::processCell(Object* object, bool ini
     __shared__ __align__(16) float sharedInput[NEURAL_NET_INPUTS];
 
     // Assemble the input vector: [accumulated signals from connected cells | own memory activities | telemetry data]
-    if (laneId < STANDARD_NEURONS_PER_CELL) {
-        float accumulatedInput = 0.0f;
-        for (int connIdx = 0; connIdx < numConnections; ++connIdx) {
-            auto const& connectedObject = object->connections[connIdx].object;
+    for (int inputIndex = laneId; inputIndex < NEURAL_NET_INPUTS; inputIndex += blockDim.x) {
+        if (inputIndex < STANDARD_NEURONS_PER_CELL) {
+            float accumulatedInput = 0.0f;
+            for (int connIdx = 0; connIdx < numConnections; ++connIdx) {
+                auto const& connectedObject = object->connections[connIdx].object;
 
-            if (connectedObject->type != ObjectType_Cell) {
-                continue;
+                if (connectedObject->type != ObjectType_Cell) {
+                    continue;
+                }
+                auto& connectedCell = connectedObject->typeData.cell;
+                if (connectedCell.cellState == CellState_UnderConstruction) {
+                    continue;
+                }
+                accumulatedInput += connectedCell.neuralActivity.signals[inputIndex] * cell.neuralNetwork->connectionWeights[connIdx];
             }
-            auto& connectedCell = connectedObject->typeData.cell;
-            if (connectedCell.cellState == CellState_UnderConstruction) {
-                continue;
-            }
-            accumulatedInput += connectedCell.neuralActivity.signals[laneId] * cell.neuralNetwork->connectionWeights[connIdx];
-        }
-        sharedInput[laneId] = accumulatedInput;
-    } else if (laneId < NEURAL_NET_INPUTS) {
-        if (laneId < NEURAL_NET_OUTPUTS) {
-            sharedInput[laneId] = cell.neuralActivity.memory[laneId - STANDARD_NEURONS_PER_CELL];
+            sharedInput[inputIndex] = accumulatedInput;
+        } else if (inputIndex < NEURAL_NET_OUTPUTS) {
+            sharedInput[inputIndex] = cell.neuralActivity.memory[inputIndex - STANDARD_NEURONS_PER_CELL];
         } else {
-            sharedInput[laneId] = calcTelemetryInput(object, laneId - NEURAL_NET_OUTPUTS);
+            sharedInput[inputIndex] = calcTelemetryInput(object, inputIndex - NEURAL_NET_OUTPUTS);
         }
     }
     block.sync();
 
     // Matrix-vector multiplication (12x16 weights * 16 input vector)
     // Each thread computes one output value
-    if (laneId < NEURAL_NET_OUTPUTS) {
-        int row = laneId;
+    for (int row = laneId; row < NEURAL_NET_OUTPUTS; row += blockDim.x) {
 
         // The first input acts as a gate for the memory outputs: they are only recalculated if it exceeds the trigger threshold
         bool isMemoryRow = row >= STANDARD_NEURONS_PER_CELL;

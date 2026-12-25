@@ -73,6 +73,25 @@ stale kernels linger and weak tests can pass against old code.
 the AMD build in `build-agent-hip` if it exists, into `installer\build\alien-setup.exe`.
 It needs Inno Setup 6.3 or newer.
 
+## Build for the browser
+
+The option `USE_WEBGPU` builds ALIEN as a web application. The host code becomes a WebAssembly
+module and `external/webgpu/wasm_to_wgsl.py` translates the kernels to WebGPU compute shaders.
+It needs the Emscripten SDK (environment variable `EMSDK`), Python and Ninja, but no CUDA:
+
+```
+cmake --preset web-agent
+cmake --build --preset web-agent
+python external/webgpu/serve.py build-agent-web 8080
+```
+
+The test suites except `VideoTests` are built as pages with the same name, for example
+`EngineTests.html`. Their arguments are passed in the URL:
+`EngineTests.html?argument=--gtest_filter=Suite.Test`.
+
+Each invocation of a WebGPU kernel is a CUDA block with one thread. Atomic operations slow down
+all accesses of a kernel to the same kind of memory, see `MEMORIES` in `wasm_to_wgsl.py`.
+
 ## Tests
 
 Executables under `build-agent\Release\` (`build-ninja\Release\` for a manual build):
@@ -166,6 +185,7 @@ source/Server/                    Python (FastAPI) server behind the cloud featu
 source/Video/                     Camera paths and their recording as videos
 source/Video/Tests/               Video unit tests
 external/                         Third-party dependencies incl. the pinned vcpkg submodule
+external/webgpu/                  CUDA, Vulkan and platform replacements of the browser version
 installer/                        Inno Setup script and build script of the Windows installer
 resources/                        Runtime assets
 ```

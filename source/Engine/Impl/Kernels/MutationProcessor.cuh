@@ -216,8 +216,7 @@ __inline__ __device__ void MutationProcessor::applyMutations_neurons(SimulationD
             auto& gene = genome->genes[geneIndex];
             for (int nodeIndex = 0; nodeIndex < gene.numNodes; ++nodeIndex) {
                 auto& node = gene.nodes[nodeIndex];
-                if (laneId < NEURAL_NET_OUTPUTS) {
-                    int neuronIndex = laneId;
+                for (int neuronIndex = laneId; neuronIndex < NEURAL_NET_OUTPUTS; neuronIndex += blockDim.x) {
                     if (data.primaryNumberGen.random() < rate.nodeProbability) {
                         if (rate.weightChangeSigma > 0) {
                             auto accumulatedWeightLocal = 0.0f;
@@ -266,9 +265,9 @@ __inline__ __device__ void MutationProcessor::applyMutations_connections(Simulat
             auto& gene = genome->genes[geneIndex];
             for (int nodeIndex = 0; nodeIndex < gene.numNodes; ++nodeIndex) {
                 auto& node = gene.nodes[nodeIndex];
-                if (laneId < MAX_OBJECT_CONNECTIONS) {
+                for (int connectionIndex = laneId; connectionIndex < MAX_OBJECT_CONNECTIONS; connectionIndex += blockDim.x) {
                     if (data.primaryNumberGen.random() < rate.nodeProbability) {
-                        auto& weight = node.neuralNetwork.connectionWeights[laneId];
+                        auto& weight = node.neuralNetwork.connectionWeights[connectionIndex];
                         auto delta = generateGaussian(data) * rate.valueChangeSigma;
                         float newValue = weight + delta;
                         newValue = max(Const::ConnectionWeight_Min, min(Const::ConnectionWeight_Max, newValue));

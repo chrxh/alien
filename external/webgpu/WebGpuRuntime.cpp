@@ -1,0 +1,1097 @@
+#include "WebGpuContext.h"
+#include "cuda_to_webgpu.h"
+#include "platform/Threads.h"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <boost/json.hpp>
+
+#include <emscripten.h>
+
+namespace
+{
+    char const* const KernelFile = "/kernels.json";
+
+    auto constexpr ReservedCounterBytes = 0x50000u;  // Trap flag and locks for 64-bit atomics, see wasm_to_wgsl.py
+    auto constexpr MaxCounterBytes = 4096u;          // Larger allocations are no counters
+    auto constexpr MemoryAlignment = 256u;
+    auto constexpr InitialMemoryBytes = 64ull * 1024 * 1024;
+    auto constexpr MaxReserveBytes = 64ull * 1024 * 1024;  // Larger buffers for downloads have exactly the needed size
+    auto constexpr UploadBufferBytes = 8u * 1024 * 1024;
+    auto constexpr ArgumentBufferBytes = 4u * 1024 * 1024;
+    auto constexpr ArgumentAlignment = 256u;
+    auto constexpr WorkgroupSize = 64u;
+    auto constexpr MaxWorkgroups = 65535u;
+    auto constexpr MinInvocationsPerBlock = 32u;
+    auto constexpr ArgsBlobWordsIndex = 31;
+
+    char const* const FillShader = R"(
+struct Parameters { base: u32, pitch: u32, width: u32, height: u32, value: u32, }
+@group(0) @binding(2) var<storage, read> parameters: Parameters;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let index = id.x + id.y * groups.x * 64u;
+    if index >= parameters.width * parameters.height { return; }
+    memory[parameters.base + (index / parameters.width) * parameters.pitch + index % parameters.width] = parameters.value;
+}
+)";
+
+    uint64_t alignUp(uint64_t value, uint64_t alignment)
+    {
+        return (value + alignment - 1) / alignment * alignment;
+    }
+
+    std::string toString(wgpu::StringView view)
+    {
+        return std::string(static_cast<std::string_view>(view));
+    }
+
+    // Part of the GPU heap with an own buffer, see MEMORIES in wasm_to_wgsl.py
+    struct Memory
+    {
+        std::string name;
+        uint32_t base = 0;
+        uint32_t binding = 0;
+        uint64_t maxSize = 0;
+        uint64_t size = 0;
+        wgpu::Buffer buffer;
+        wgpu::ComputePipeline fillPipeline;
+        std::map<uint64_t, uint64_t> freeRegions;  // Offset to size
+        std::unordered_map<uint64_t, uint64_t> allocations;
+    };
+
+    struct Kernel
+    {
+        std::string name;
+        std::string code;
+        wgpu::ComputePipeline pipeline;
+        std::optional<wgpu::Future> compilation;
+        bool failed = false;
+    };
+
+    class Runtime
+    {
+    public:
+        static Runtime& get()
+        {
+            static auto& instance = *new Runtime();  // Is not released for the same reason as WebGpuContext
+            return instance;
+        }
+
+        void init();
+
+        cudaError_t allocate(void** pointer, uint64_t size, webgpu::MemoryUsage usage);
+        cudaError_t free(void* pointer);
+        cudaError_t upload(uint32_t target, void const* source, size_t size);
+        cudaError_t download(void* target, uint32_t source, size_t size);
+        cudaError_t fill(uint32_t target, size_t pitch, int value, size_t width, size_t height);
+        cudaError_t copyToSymbol(std::string const& symbol, void const* source, size_t size);
+        cudaError_t map(void** pointer, wgpu::Buffer const& target, size_t size);
+        void copyMappedBuffers();
+        void dispatch(char const* name, int gridSize, int blockSize, webgpu::KernelArguments const& arguments);
+        void flush();
+
+        void startCompilation(Kernel& kernel);
+        bool prepareKernels(std::string const& namePrefix);
+
+        cudaError_t takeError()
+        {
+            auto result = _error;
+            _error = cudaSuccess;
+            return result;
+        }
+
+    private:
+        void checkCompilation(Kernel const& kernel) const;
+        wgpu::ComputePipeline const& getPipeline(Kernel& kernel);
+        wgpu::ComputePipelineDescriptor createPipelineDescriptor(wgpu::ShaderModule const& module);
+        wgpu::ShaderModule createShaderModule(std::string const& name, std::string const& code);
+        wgpu::Buffer tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label);
+        bool grow(Memory& memory, uint64_t requiredSize);
+        Memory& getMemory(uint32_t address);
+        Memory& getMemory(webgpu::MemoryUsage usage) { return _memories.at(static_cast<int>(usage)); }
+        void updateBindGroup();
+        wgpu::CommandEncoder& getEncoder();
+        wgpu::ComputePassEncoder& getComputePass();
+        void endComputePass();
+        uint32_t writeArguments(void const* data, uint32_t size);
+        void markAsModified(uint32_t address);
+
+        bool _initialized = false;
+        cudaError_t _error = cudaSuccess;
+
+        uint32_t _constBase = 0;
+        uint32_t _argsBase = 0;
+        uint32_t _argsBlobOffset = 0;
+        std::unordered_map<std::string, uint32_t> _symbols;
+        std::unordered_map<std::string, Kernel> _kernels;
+        std::unordered_set<std::string> _preparedKernels;
+        int _numCompilingKernels = 0;
+
+        std::vector<Memory> _memories;  // In the order of webgpu::MemoryUsage, sorted by the address
+
+        struct MappedBuffer
+        {
+            wgpu::Buffer target;
+            uint64_t size = 0;
+            bool modified = false;
+        };
+        std::unordered_map<uint32_t, MappedBuffer> _mappedBuffers;
+
+        wgpu::Buffer _constants;
+        wgpu::Buffer _upload;
+        uint64_t _uploadPosition = 0;
+        wgpu::Buffer _arguments;
+        std::vector<uint8_t> _pendingArguments;  // Uploaded by the next flush
+        wgpu::Buffer _readback;
+
+        wgpu::BindGroupLayout _bindGroupLayout;
+        wgpu::PipelineLayout _pipelineLayout;
+        wgpu::BindGroup _bindGroup;
+
+        wgpu::CommandEncoder _encoder;
+        wgpu::ComputePassEncoder _computePass;
+    };
+}
+
+/************************************************************************/
+/* Context                                                              */
+/************************************************************************/
+WebGpuContext& WebGpuContext::get()
+{
+    // The WebGPU library does not support that its objects are released when the program ends
+    static auto& instance = *new WebGpuContext();
+    return instance;
+}
+
+void WebGpuContext::init()
+{
+    if (_device) {
+        return;
+    }
+    // clang-format off
+    auto isSupported = EM_ASM_INT({ return typeof navigator !== 'undefined' && !!navigator.gpu; });
+    // clang-format on
+    if (!isSupported) {
+        throw std::runtime_error("This browser does not support WebGPU.");
+    }
+    wgpu::InstanceFeatureName features[] = {wgpu::InstanceFeatureName::TimedWaitAny};
+    wgpu::InstanceDescriptor instanceDescriptor;
+    instanceDescriptor.requiredFeatureCount = 1;
+    instanceDescriptor.requiredFeatures = features;
+    _instance = wgpu::CreateInstance(&instanceDescriptor);
+
+    wgpu::RequestAdapterOptions adapterOptions;
+    adapterOptions.powerPreference = wgpu::PowerPreference::HighPerformance;
+    wait(_instance.RequestAdapter(
+        &adapterOptions, wgpu::CallbackMode::WaitAnyOnly, [this](wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView message) {
+            if (status == wgpu::RequestAdapterStatus::Success) {
+                _adapter = std::move(adapter);
+            } else {
+                _error = toString(message);
+            }
+        }));
+    if (!_adapter) {
+        throw std::runtime_error("No GPU is available for WebGPU. " + takeError());
+    }
+
+    wgpu::Limits supportedLimits;
+    _adapter.GetLimits(&supportedLimits);
+    _limits.maxBufferSize = supportedLimits.maxBufferSize;
+    _limits.maxStorageBufferBindingSize = supportedLimits.maxStorageBufferBindingSize;
+    _limits.maxTextureDimension2D = supportedLimits.maxTextureDimension2D;
+
+    wgpu::AdapterInfo info;
+    _adapter.GetInfo(&info);
+    _deviceName = toString(info.description);
+    if (_deviceName.empty()) {
+        _deviceName = toString(info.vendor) + " " + toString(info.architecture);
+    }
+
+    wgpu::DeviceDescriptor deviceDescriptor;
+    deviceDescriptor.requiredLimits = &_limits;
+    deviceDescriptor.SetDeviceLostCallback(
+        wgpu::CallbackMode::AllowSpontaneous, [this](wgpu::Device const&, wgpu::DeviceLostReason reason, wgpu::StringView message) {
+            _deviceLost = true;
+            if (reason != wgpu::DeviceLostReason::Destroyed) {
+                std::fprintf(stderr, "WebGPU device lost: %s\n", toString(message).c_str());
+            }
+        });
+    deviceDescriptor.SetUncapturedErrorCallback([](wgpu::Device const&, wgpu::ErrorType, wgpu::StringView message) {
+        auto& error = WebGpuContext::get()._error;
+        if (error.empty()) {
+            error = toString(message);
+            std::fprintf(stderr, "WebGPU error: %s\n", error.c_str());
+        }
+    });
+    wait(_adapter.RequestDevice(
+        &deviceDescriptor, wgpu::CallbackMode::WaitAnyOnly, [this](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
+            if (status == wgpu::RequestDeviceStatus::Success) {
+                _device = std::move(device);
+            } else {
+                _error = toString(message);
+            }
+        }));
+    if (!_device) {
+        throw std::runtime_error("The GPU could not be initialized. " + takeError());
+    }
+    _device.GetLimits(&_limits);
+    _queue = _device.GetQueue();
+
+    // The page remains open after the end of the program, its GPU memory is not needed any more
+    std::atexit([] { get()._device.Destroy(); });
+}
+
+wgpu::Instance const& WebGpuContext::getInstance()
+{
+    init();
+    return _instance;
+}
+
+wgpu::Device const& WebGpuContext::getDevice()
+{
+    init();
+    return _device;
+}
+
+wgpu::Queue const& WebGpuContext::getQueue()
+{
+    init();
+    return _queue;
+}
+
+std::string const& WebGpuContext::getDeviceName()
+{
+    init();
+    return _deviceName;
+}
+
+wgpu::Limits const& WebGpuContext::getLimits()
+{
+    init();
+    return _limits;
+}
+
+void WebGpuContext::wait(wgpu::Future future)
+{
+    webgpu::suspend([&] { _instance.WaitAny(future, UINT64_MAX); });
+}
+
+std::string WebGpuContext::takeError()
+{
+    auto result = std::move(_error);
+    _error.clear();
+    return result;
+}
+
+/************************************************************************/
+/* Runtime                                                              */
+/************************************************************************/
+void Runtime::init()
+{
+    if (_initialized) {
+        return;
+    }
+    auto& context = WebGpuContext::get();
+    auto const& device = context.getDevice();
+
+    // Kernels
+    auto file = std::fopen(KernelFile, "rb");
+    if (!file) {
+        throw std::runtime_error("The GPU kernels are missing.");
+    }
+    std::fseek(file, 0, SEEK_END);
+    std::string content(std::ftell(file), '\0');
+    std::rewind(file);
+    std::fread(content.data(), 1, content.size(), file);
+    std::fclose(file);
+    auto const json = boost::json::parse(content).as_object();
+    auto toAddress = [](boost::json::value const& value) { return value.to_number<uint32_t>(); };
+    _constBase = toAddress(json.at("constBase"));
+    _argsBase = toAddress(json.at("argsBase"));
+    _argsBlobOffset = toAddress(json.at("argsBlobOffset"));
+    for (auto const& [name, address] : json.at("symbols").as_object()) {
+        _symbols.emplace(std::string(name), toAddress(address));
+    }
+    auto const& functions = json.at("functions").as_object();
+    for (auto const& [name, description] : json.at("kernels").as_object()) {
+        Kernel kernel;
+        kernel.name = name;
+        auto append = [&](boost::json::value const& code) {
+            auto const& string = code.as_string();
+            kernel.code.append(string.data(), string.size()).append("\n");
+        };
+        auto const& memory = json.at("memory").at(description.at("memory").as_string());
+        append(memory.at("bindings"));
+        for (auto const& declaration : description.at("library").as_array()) {
+            append(json.at("library").at(declaration.as_string()));
+        }
+        for (auto const& declaration : description.at("memoryLibrary").as_array()) {
+            append(memory.at("library").at(declaration.as_string()));
+        }
+        for (auto const& function : description.at("functions").as_array()) {
+            append(functions.at(std::to_string(toAddress(function))));
+        }
+        append(description.at("entry"));
+        _kernels.emplace(kernel.name, std::move(kernel));
+    }
+
+    // Buffers
+    auto createBuffer = [&](uint64_t size, wgpu::BufferUsage usage, char const* label) {
+        wgpu::BufferDescriptor descriptor;
+        descriptor.size = size;
+        descriptor.usage = usage;
+        descriptor.label = label;
+        return device.CreateBuffer(&descriptor);
+    };
+    _upload = createBuffer(UploadBufferBytes, wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::CopySrc, "upload");
+    _arguments = createBuffer(ArgumentBufferBytes, wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::Storage, "arguments");
+
+    auto const& encodedConstants = json.at("constants").as_string();
+    std::vector<uint8_t> constants;
+    uint32_t bits = 0;
+    int numBits = 0;
+    for (auto character : encodedConstants) {
+        static std::string const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        auto value = Alphabet.find(character);
+        if (value == std::string::npos) {
+            break;
+        }
+        bits = bits << 6 | static_cast<uint32_t>(value);
+        numBits += 6;
+        if (numBits >= 8) {
+            numBits -= 8;
+            constants.emplace_back(static_cast<uint8_t>(bits >> numBits));
+        }
+    }
+    constants.resize(alignUp(constants.size(), 4));
+    _constants = createBuffer(constants.size(), wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::Storage, "constants");
+    context.getQueue().WriteBuffer(_constants, 0, constants.data(), constants.size());
+
+    // Layout
+    auto const& memories = json.at("memories").as_array();
+    for (size_t i = 0; i < memories.size(); ++i) {
+        auto const& description = memories.at(i);
+        Memory memory;
+        memory.name = description.at("name").as_string();
+        memory.base = toAddress(description.at("base"));
+        memory.binding = toAddress(description.at("binding"));
+        auto end = i + 1 < memories.size() ? toAddress(memories.at(i + 1).at("base")) : uint64_t(0xffffffff);
+        memory.maxSize = std::min({context.getLimits().maxBufferSize, context.getLimits().maxStorageBufferBindingSize, end - memory.base}) / 4096 * 4096;
+        _memories.emplace_back(std::move(memory));
+    }
+    std::vector<wgpu::BindGroupLayoutEntry> entries(2 + _memories.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        entries.at(i).binding = i < 2 ? i + 1 : _memories.at(i - 2).binding;
+        entries.at(i).visibility = wgpu::ShaderStage::Compute;
+        entries.at(i).buffer.type = i < 2 ? wgpu::BufferBindingType::ReadOnlyStorage : wgpu::BufferBindingType::Storage;
+        entries.at(i).buffer.hasDynamicOffset = entries.at(i).binding == 2;
+    }
+    wgpu::BindGroupLayoutDescriptor layoutDescriptor;
+    layoutDescriptor.entryCount = entries.size();
+    layoutDescriptor.entries = entries.data();
+    _bindGroupLayout = device.CreateBindGroupLayout(&layoutDescriptor);
+    wgpu::PipelineLayoutDescriptor pipelineLayoutDescriptor;
+    pipelineLayoutDescriptor.bindGroupLayoutCount = 1;
+    pipelineLayoutDescriptor.bindGroupLayouts = &_bindGroupLayout;
+    _pipelineLayout = device.CreatePipelineLayout(&pipelineLayoutDescriptor);
+
+    _initialized = true;
+    for (auto& memory : _memories) {
+        auto binding = "@group(0) @binding(" + std::to_string(memory.binding) + ") var<storage, read_write> memory: array<u32>;\n";
+        auto fillDescriptor = createPipelineDescriptor(createShaderModule("fill " + memory.name, binding + FillShader));
+        memory.fillPipeline = device.CreateComputePipeline(&fillDescriptor);
+        if (!grow(memory, std::min(InitialMemoryBytes, memory.maxSize))) {
+            throw std::runtime_error("Not enough GPU memory available.");
+        }
+    }
+}
+
+wgpu::ShaderModule Runtime::createShaderModule(std::string const& name, std::string const& code)
+{
+    wgpu::ShaderSourceWGSL source;
+    source.code = wgpu::StringView(code.data(), code.size());
+    wgpu::ShaderModuleDescriptor descriptor;
+    descriptor.nextInChain = &source;
+    descriptor.label = wgpu::StringView(name.data(), name.size());
+    return WebGpuContext::get().getDevice().CreateShaderModule(&descriptor);
+}
+
+wgpu::ComputePipelineDescriptor Runtime::createPipelineDescriptor(wgpu::ShaderModule const& module)
+{
+    wgpu::ComputePipelineDescriptor result;
+    result.layout = _pipelineLayout;
+    result.compute.module = module;
+    result.compute.entryPoint = "main";
+    return result;
+}
+
+namespace
+{
+    void reportNumCompilingKernels(int value)
+    {
+        // clang-format off
+        EM_ASM({ Module["onKernelsCompiling"]?.($0); }, value);
+        // clang-format on
+    }
+}
+
+void Runtime::startCompilation(Kernel& kernel)
+{
+    if (kernel.compilation) {
+        return;
+    }
+    auto descriptor = createPipelineDescriptor(createShaderModule(kernel.name, kernel.code));
+    reportNumCompilingKernels(++_numCompilingKernels);
+    auto callback = [this, &kernel](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
+        reportNumCompilingKernels(--_numCompilingKernels);
+        if (status == wgpu::CreatePipelineAsyncStatus::Success) {
+            kernel.pipeline = std::move(pipeline);
+        } else {
+            kernel.failed = true;
+            std::fprintf(stderr, "Kernel %s: %s\n", kernel.name.c_str(), toString(message).c_str());
+        }
+    };
+    kernel.compilation = WebGpuContext::get().getDevice().CreateComputePipelineAsync(&descriptor, wgpu::CallbackMode::AllowSpontaneous, callback);
+}
+
+void Runtime::checkCompilation(Kernel const& kernel) const
+{
+    if (kernel.failed) {
+        throw std::runtime_error("The GPU kernel " + kernel.name + " could not be compiled.");
+    }
+}
+
+wgpu::ComputePipeline const& Runtime::getPipeline(Kernel& kernel)
+{
+    if (!kernel.compilation) {
+        // The other kernels of the group are needed next and compile in parallel
+        auto separator = kernel.name.find('_');
+        separator == std::string::npos ? startCompilation(kernel) : static_cast<void>(prepareKernels(kernel.name.substr(0, separator + 1)));
+    }
+    if (!kernel.pipeline) {
+        WebGpuContext::get().wait(*kernel.compilation);
+    }
+    checkCompilation(kernel);
+    return kernel.pipeline;
+}
+
+bool Runtime::prepareKernels(std::string const& namePrefix)
+{
+    if (_preparedKernels.contains(namePrefix)) {
+        return true;
+    }
+    init();
+    auto result = true;
+    for (auto& [name, kernel] : _kernels) {
+        if (name.starts_with(namePrefix)) {
+            startCompilation(kernel);
+            checkCompilation(kernel);
+            result &= static_cast<bool>(kernel.pipeline);
+        }
+    }
+    if (result) {
+        _preparedKernels.insert(namePrefix);
+    }
+    return result;
+}
+
+wgpu::Buffer Runtime::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
+{
+    auto& context = WebGpuContext::get();
+    auto const& device = context.getDevice();
+    device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
+    wgpu::BufferDescriptor descriptor;
+    descriptor.size = size;
+    descriptor.usage = usage;
+    descriptor.label = wgpu::StringView(label.data(), label.size());
+    auto result = device.CreateBuffer(&descriptor);
+    context.wait(device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly, [&](wgpu::PopErrorScopeStatus, wgpu::ErrorType type, wgpu::StringView) {
+        if (type != wgpu::ErrorType::NoError) {
+            result = nullptr;
+        }
+    }));
+    return result;
+}
+
+bool Runtime::grow(Memory& memory, uint64_t requiredSize)
+{
+    if (requiredSize > memory.maxSize) {
+        return false;
+    }
+    auto constexpr Usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst;
+    auto newSize = std::min(std::max(requiredSize, memory.size * 2), memory.maxSize);
+    auto newBuffer = tryToCreateBuffer(newSize, Usage, memory.name);
+    if (!newBuffer) {
+        newSize = requiredSize;
+        newBuffer = tryToCreateBuffer(newSize, Usage, memory.name);
+    }
+    if (!newBuffer) {
+        return false;
+    }
+
+    if (memory.buffer) {
+        endComputePass();
+        getEncoder().CopyBufferToBuffer(memory.buffer, 0, newBuffer, 0, memory.size);
+        flush();
+        memory.buffer.Destroy();
+    }
+    auto isNewCounterMemory = memory.size == 0 && &memory == &getMemory(webgpu::MemoryUsage::Counter);
+    auto oldSize = isNewCounterMemory ? ReservedCounterBytes : memory.size;
+    memory.buffer = newBuffer;
+    memory.size = newSize;
+    updateBindGroup();
+
+    // Append the new region
+    if (!memory.freeRegions.empty()) {
+        auto& [offset, size] = *memory.freeRegions.rbegin();
+        if (offset + size == oldSize) {
+            size += newSize - oldSize;
+            return true;
+        }
+    }
+    memory.freeRegions.emplace(oldSize, newSize - oldSize);
+    return true;
+}
+
+Memory& Runtime::getMemory(uint32_t address)
+{
+    auto index = 0;
+    for (int i = 1; i < static_cast<int>(_memories.size()); ++i) {
+        if (address >= _memories.at(i).base) {
+            index = i;
+        }
+    }
+    return _memories.at(index);
+}
+
+void Runtime::updateBindGroup()
+{
+    std::vector<wgpu::BindGroupEntry> entries(2);
+    entries.at(0).binding = 1;
+    entries.at(0).buffer = _constants;
+    entries.at(1).binding = 2;
+    entries.at(1).buffer = _arguments;
+    entries.at(1).size = webgpu::KernelArguments::MaxBytes + 256;
+    for (auto const& memory : _memories) {
+        if (!memory.buffer) {
+            return;
+        }
+        wgpu::BindGroupEntry entry;
+        entry.binding = memory.binding;
+        entry.buffer = memory.buffer;
+        entries.emplace_back(entry);
+    }
+    wgpu::BindGroupDescriptor descriptor;
+    descriptor.layout = _bindGroupLayout;
+    descriptor.entryCount = entries.size();
+    descriptor.entries = entries.data();
+    _bindGroup = WebGpuContext::get().getDevice().CreateBindGroup(&descriptor);
+}
+
+wgpu::CommandEncoder& Runtime::getEncoder()
+{
+    if (!_encoder) {
+        _encoder = WebGpuContext::get().getDevice().CreateCommandEncoder();
+    }
+    return _encoder;
+}
+
+wgpu::ComputePassEncoder& Runtime::getComputePass()
+{
+    if (!_computePass) {
+        _computePass = getEncoder().BeginComputePass();
+    }
+    return _computePass;
+}
+
+void Runtime::endComputePass()
+{
+    if (_computePass) {
+        _computePass.End();
+        _computePass = nullptr;
+    }
+}
+
+void Runtime::flush()
+{
+    if (!_encoder) {
+        return;
+    }
+    endComputePass();
+    if (!_pendingArguments.empty()) {
+        WebGpuContext::get().getQueue().WriteBuffer(_arguments, 0, _pendingArguments.data(), _pendingArguments.size());
+        _pendingArguments.clear();
+    }
+    auto commands = _encoder.Finish();
+    _encoder = nullptr;
+    WebGpuContext::get().getQueue().Submit(1, &commands);
+    _uploadPosition = 0;
+}
+
+cudaError_t Runtime::allocate(void** pointer, uint64_t size, webgpu::MemoryUsage usage)
+{
+    init();
+    if (usage == webgpu::MemoryUsage::Counter && size > MaxCounterBytes) {
+        usage = webgpu::MemoryUsage::Grid;
+    }
+    auto& memory = getMemory(usage);
+    auto& freeRegions = memory.freeRegions;
+    auto alignedSize = alignUp(std::max(size, uint64_t(1)), MemoryAlignment);
+    while (true) {
+        for (auto it = freeRegions.begin(); it != freeRegions.end(); ++it) {
+            auto [offset, regionSize] = *it;
+            if (regionSize < alignedSize) {
+                continue;
+            }
+            freeRegions.erase(it);
+            if (regionSize > alignedSize) {
+                freeRegions.emplace(offset + alignedSize, regionSize - alignedSize);
+            }
+            memory.allocations.emplace(offset, alignedSize);
+            *pointer = reinterpret_cast<void*>(static_cast<uintptr_t>(memory.base + offset));
+            return cudaSuccess;
+        }
+        if (!grow(memory, memory.size + alignedSize)) {
+            return cudaErrorMemoryAllocation;
+        }
+    }
+}
+
+cudaError_t Runtime::free(void* pointer)
+{
+    if (!pointer) {
+        return cudaSuccess;
+    }
+    uint32_t address = reinterpret_cast<uintptr_t>(pointer);
+    auto& memory = getMemory(address);
+    auto& freeRegions = memory.freeRegions;
+    auto findResult = memory.allocations.find(address - memory.base);
+    if (findResult == memory.allocations.end()) {
+        return cudaErrorIllegalAddress;
+    }
+    auto [offset, size] = *findResult;
+    memory.allocations.erase(findResult);
+    _mappedBuffers.erase(address);
+
+    // Merge with the neighbors
+    auto next = freeRegions.lower_bound(offset);
+    if (next != freeRegions.end() && offset + size == next->first) {
+        size += next->second;
+        next = freeRegions.erase(next);
+    }
+    if (next != freeRegions.begin()) {
+        auto previous = std::prev(next);
+        if (previous->first + previous->second == offset) {
+            previous->second += size;
+            return cudaSuccess;
+        }
+    }
+    freeRegions.emplace(offset, size);
+    return cudaSuccess;
+}
+
+cudaError_t Runtime::upload(uint32_t target, void const* source, size_t size)
+{
+    init();
+    if (size == 0) {
+        return cudaSuccess;
+    }
+    auto& memory = getMemory(target);
+    uint64_t offset = target - memory.base;
+    if (offset % 4 != 0 || offset + size > memory.size) {
+        return cudaErrorIllegalAddress;
+    }
+    auto const& queue = WebGpuContext::get().getQueue();
+
+    // The size must be a multiple of 4
+    auto alignedSize = size / 4 * 4;
+    std::array<uint8_t, 4> tail = {};
+    std::memcpy(tail.data(), static_cast<uint8_t const*>(source) + alignedSize, size - alignedSize);
+
+    // Writes of the queue overtake recorded commands, therefore small amounts are copied in order
+    auto stagingSize = alignUp(size, 4);
+    if (_encoder && stagingSize > UploadBufferBytes / 4) {
+        flush();
+    }
+    if (!_encoder) {
+        if (alignedSize > 0) {
+            queue.WriteBuffer(memory.buffer, offset, source, alignedSize);
+        }
+        if (alignedSize < size) {
+            queue.WriteBuffer(memory.buffer, offset + alignedSize, tail.data(), 4);
+        }
+        return cudaSuccess;
+    }
+    if (_uploadPosition + stagingSize > UploadBufferBytes) {
+        flush();
+        return upload(target, source, size);
+    }
+    if (alignedSize > 0) {
+        queue.WriteBuffer(_upload, _uploadPosition, source, alignedSize);
+    }
+    if (alignedSize < size) {
+        queue.WriteBuffer(_upload, _uploadPosition + alignedSize, tail.data(), 4);
+    }
+    endComputePass();
+    getEncoder().CopyBufferToBuffer(_upload, _uploadPosition, memory.buffer, offset, stagingSize);
+    _uploadPosition += stagingSize;
+    return cudaSuccess;
+}
+
+cudaError_t Runtime::download(void* target, uint32_t source, size_t size)
+{
+    init();
+    if (size == 0) {
+        return cudaSuccess;
+    }
+    auto& memory = getMemory(source);
+    uint64_t offset = source - memory.base;
+    if (offset + size > memory.size) {
+        return cudaErrorIllegalAddress;
+    }
+    auto& context = WebGpuContext::get();
+    auto alignedOffset = offset / 4 * 4;
+    auto alignedSize = alignUp(offset + size - alignedOffset, 4);
+
+    // The first counter is the trap flag, which is always read back as well
+    auto requiredSize = alignedSize + 8;
+    if (!_readback || _readback.GetSize() < requiredSize) {
+        if (_readback) {
+            _readback.Destroy();
+        }
+        auto bufferSize = requiredSize < MaxReserveBytes ? std::bit_ceil(std::max(requiredSize, uint64_t(64 * 1024))) : requiredSize;
+        _readback = tryToCreateBuffer(bufferSize, wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst, "readback");
+        if (!_readback) {
+            return cudaErrorMemoryAllocation;
+        }
+    }
+    endComputePass();
+    auto& encoder = getEncoder();
+    auto const& counters = getMemory(webgpu::MemoryUsage::Counter).buffer;
+    encoder.CopyBufferToBuffer(counters, 0, _readback, 0, 4);
+    encoder.CopyBufferToBuffer(memory.buffer, alignedOffset, _readback, 8, alignedSize);
+    flush();
+
+    auto success = false;
+    context.wait(_readback.MapAsync(wgpu::MapMode::Read, 0, requiredSize, wgpu::CallbackMode::WaitAnyOnly, [&](wgpu::MapAsyncStatus status, wgpu::StringView) {
+        success = status == wgpu::MapAsyncStatus::Success;
+    }));
+    if (!success) {
+        return _error = cudaErrorLaunchFailure;
+    }
+    auto trapped = uint32_t{0};
+    _readback.ReadMappedRange(0, &trapped, sizeof(trapped));
+    if (offset == alignedOffset && size == alignedSize) {
+        _readback.ReadMappedRange(8, target, size);
+    } else {
+        std::vector<uint8_t> data(alignedSize);
+        _readback.ReadMappedRange(8, data.data(), alignedSize);
+        std::memcpy(target, data.data() + (offset - alignedOffset), size);
+    }
+    _readback.Unmap();
+    if (trapped != 0) {
+        uint32_t zero = 0;
+        context.getQueue().WriteBuffer(counters, 0, &zero, sizeof(zero));
+        return _error = cudaErrorLaunchFailure;
+    }
+    return cudaSuccess;
+}
+
+cudaError_t Runtime::fill(uint32_t target, size_t pitch, int value, size_t width, size_t height)
+{
+    init();
+    auto numBytes = static_cast<uint64_t>(width) * height;
+    if (numBytes == 0) {
+        return cudaSuccess;
+    }
+    markAsModified(target);
+    auto& memory = getMemory(target);
+    uint64_t offset = target - memory.base;
+    if (offset % 4 != 0 || pitch % 4 != 0) {
+        return cudaErrorIllegalAddress;
+    }
+    if (height == 1 && (value & 0xff) == 0) {
+        endComputePass();
+        getEncoder().ClearBuffer(memory.buffer, offset, alignUp(width, 4));
+        return cudaSuccess;
+    }
+    uint32_t widthInWords = static_cast<uint32_t>(alignUp(width, 4) / 4);
+    std::array<uint32_t, 5> parameters = {
+        static_cast<uint32_t>(offset / 4), static_cast<uint32_t>(pitch / 4), widthInWords, static_cast<uint32_t>(height), (value & 0xffu) * 0x01010101u};
+    auto argumentOffset = writeArguments(parameters.data(), sizeof(parameters));
+    auto numWorkgroups = alignUp(static_cast<uint64_t>(widthInWords) * height, 64) / 64;
+    auto numRows = (numWorkgroups + MaxWorkgroups - 1) / MaxWorkgroups;
+    auto& pass = getComputePass();
+    pass.SetPipeline(memory.fillPipeline);
+    pass.SetBindGroup(0, _bindGroup, 1, &argumentOffset);
+    pass.DispatchWorkgroups(static_cast<uint32_t>((numWorkgroups + numRows - 1) / numRows), static_cast<uint32_t>(numRows));
+    return cudaSuccess;
+}
+
+cudaError_t Runtime::copyToSymbol(std::string const& symbol, void const* source, size_t size)
+{
+    init();
+    // Commands recorded so far still need the old value
+    flush();
+    WebGpuContext::get().getQueue().WriteBuffer(_constants, _symbols.at(symbol) - _constBase, source, alignUp(size, 4));
+    return cudaSuccess;
+}
+
+cudaError_t Runtime::map(void** pointer, wgpu::Buffer const& target, size_t size)
+{
+    if (auto result = allocate(pointer, size, webgpu::MemoryUsage::Grid); result != cudaSuccess) {
+        return result;
+    }
+    _mappedBuffers.emplace(reinterpret_cast<uintptr_t>(*pointer), MappedBuffer{.target = target, .size = alignUp(size, 4)});
+    return cudaSuccess;
+}
+
+void Runtime::markAsModified(uint32_t address)
+{
+    if (auto findResult = _mappedBuffers.find(address); findResult != _mappedBuffers.end()) {
+        findResult->second.modified = true;
+    }
+}
+
+void Runtime::copyMappedBuffers()
+{
+    for (auto& [address, buffer] : _mappedBuffers) {
+        if (buffer.modified) {
+            endComputePass();
+            auto& memory = getMemory(address);
+            getEncoder().CopyBufferToBuffer(memory.buffer, address - memory.base, buffer.target, 0, buffer.size);
+            buffer.modified = false;
+        }
+    }
+}
+
+uint32_t Runtime::writeArguments(void const* data, uint32_t size)
+{
+    // The binding always covers the maximum size
+    if (_pendingArguments.size() + webgpu::KernelArguments::MaxBytes + 256 > ArgumentBufferBytes) {
+        flush();
+    }
+    auto result = static_cast<uint32_t>(_pendingArguments.size());
+    _pendingArguments.resize(result + alignUp(size, ArgumentAlignment));
+    std::memcpy(_pendingArguments.data() + result, data, size);
+    return result;
+}
+
+void Runtime::dispatch(char const* name, int gridSize, int blockSize, webgpu::KernelArguments const& arguments)
+{
+    init();
+    auto findResult = _kernels.find(name);
+    if (findResult == _kernels.end()) {
+        throw std::runtime_error(std::string("Unknown GPU kernel: ") + name);
+    }
+
+    // Kernels with one block are sequential. The others spread their entities over the invocations, of which more are useful than CUDA threads
+    // because the threads of a CUDA block may share the work on one entity.
+    auto numInvocations = gridSize == 1
+        ? 1u
+        : std::min(static_cast<uint32_t>(gridSize) * std::max(static_cast<uint32_t>(blockSize), MinInvocationsPerBlock), MaxWorkgroups * WorkgroupSize);
+    auto numWorkgroups = (numInvocations + WorkgroupSize - 1) / WorkgroupSize;
+    auto const& pipeline = getPipeline(findResult->second);
+
+    alignas(16) std::array<uint8_t, 128 + webgpu::KernelArguments::MaxBytes> data = {};
+    auto words = reinterpret_cast<uint32_t*>(data.data());
+    words[0] = numInvocations;
+    std::memcpy(words + 1, arguments.getParameters(), sizeof(uint32_t) * arguments.getNumParameters());
+    for (int i = 0; i < arguments.getNumParameters(); ++i) {
+        if (arguments.isStructure(i)) {
+            words[1 + i] += _argsBase + _argsBlobOffset;
+        } else {
+            markAsModified(words[1 + i]);
+        }
+    }
+    words[ArgsBlobWordsIndex] = (arguments.getNumBytes() + 3) / 4;
+    std::memcpy(data.data() + _argsBlobOffset, arguments.getBytes(), arguments.getNumBytes());
+    auto argumentOffset = writeArguments(data.data(), _argsBlobOffset + arguments.getNumBytes());
+
+    auto& pass = getComputePass();
+    pass.SetPipeline(pipeline);
+    pass.SetBindGroup(0, _bindGroup, 1, &argumentOffset);
+    pass.DispatchWorkgroups(numWorkgroups);
+}
+
+/************************************************************************/
+/* CUDA API                                                             */
+/************************************************************************/
+namespace
+{
+    uint32_t toAddress(void const* pointer)
+    {
+        return reinterpret_cast<uintptr_t>(pointer);
+    }
+}
+
+void webgpu::KernelArguments::addStructure(void const* data, int size)
+{
+    auto position = static_cast<int>(alignUp(_numBytes, 16));
+    if (position + size > MaxBytes || _numParameters >= MaxParameters) {
+        throw std::runtime_error("The arguments of a GPU kernel are too large.");
+    }
+    std::memcpy(_bytes + position, data, size);
+    _structureMask |= 1u << _numParameters;
+    _parameters[_numParameters++] = position;
+    _numBytes = position + size;
+}
+
+void webgpu::dispatch(char const* kernelName, int gridSize, int blockSize, KernelArguments const& arguments)
+{
+    Runtime::get().dispatch(kernelName, gridSize, blockSize, arguments);
+}
+
+cudaError_t webgpu::allocate(void** pointer, uint64_t size, MemoryUsage usage)
+{
+    return Runtime::get().allocate(pointer, size, usage);
+}
+
+// In contrast to cudaDeviceSynchronize, which only submits the kernels
+cudaError_t webgpu::waitForKernels()
+{
+    auto& context = WebGpuContext::get();
+    cudaDeviceSynchronize();
+    context.wait(context.getQueue().OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {}));
+    return cudaGetLastError();
+}
+
+cudaError_t webgpu::copyToSymbol(char const* symbol, void const* source, size_t size)
+{
+    return Runtime::get().copyToSymbol(symbol, source, size);
+}
+
+bool webgpu::prepareKernels(std::string const& namePrefix)
+{
+    return Runtime::get().prepareKernels(namePrefix);
+}
+
+void webgpu::flush()
+{
+    Runtime::get().flush();
+}
+
+char const* cudaGetErrorString(cudaError_t error)
+{
+    switch (error) {
+    case cudaSuccess:
+        return "no error";
+    case cudaErrorMemoryAllocation:
+        return "out of memory";
+    case cudaErrorIllegalAddress:
+        return "illegal address";
+    case cudaErrorLaunchFailure:
+        return "kernel aborted";
+    default:
+        return "unknown error";
+    }
+}
+
+cudaError_t cudaGetLastError()
+{
+    if (WebGpuContext::get().isDeviceLost()) {
+        return cudaErrorLaunchFailure;
+    }
+    if (!WebGpuContext::get().takeError().empty()) {
+        return cudaErrorLaunchFailure;
+    }
+    return Runtime::get().takeError();
+}
+
+cudaError_t cudaGetDeviceCount(int* count)
+{
+    WebGpuContext::get().init();
+    *count = 1;
+    return cudaSuccess;
+}
+
+cudaError_t cudaGetDeviceProperties(cudaDeviceProp* properties, int)
+{
+    *properties = {};
+    auto& context = WebGpuContext::get();
+    std::snprintf(properties->name, sizeof(properties->name), "%s", context.getDeviceName().c_str());
+    properties->multiProcessorCount = 32;  // Not available in WebGPU
+    properties->totalGlobalMem = static_cast<size_t>(std::min<uint64_t>(context.getLimits().maxStorageBufferBindingSize, SIZE_MAX));
+    return cudaSuccess;
+}
+
+cudaError_t cudaSetDevice(int)
+{
+    Runtime::get().init();
+    return cudaSuccess;
+}
+
+cudaError_t cudaDeviceSynchronize()
+{
+    Runtime::get().copyMappedBuffers();
+    Runtime::get().flush();
+    return cudaSuccess;
+}
+
+cudaError_t cudaStreamSynchronize(cudaStream_t)
+{
+    return cudaDeviceSynchronize();
+}
+
+cudaError_t cudaDeviceReset()
+{
+    Runtime::get().flush();
+    return cudaSuccess;
+}
+
+cudaError_t cudaMemGetInfo(size_t* free, size_t* total)
+{
+    *total = static_cast<size_t>(std::min<uint64_t>(WebGpuContext::get().getLimits().maxStorageBufferBindingSize, SIZE_MAX));
+    *free = *total;
+    return cudaSuccess;
+}
+
+cudaError_t cudaFree(void* pointer)
+{
+    return Runtime::get().free(pointer);
+}
+
+cudaError_t cudaMemcpy(void* target, void const* source, size_t size, cudaMemcpyKind kind)
+{
+    switch (kind) {
+    case cudaMemcpyHostToDevice:
+        return Runtime::get().upload(toAddress(target), source, size);
+    case cudaMemcpyDeviceToHost:
+        return Runtime::get().download(target, toAddress(source), size);
+    }
+    return cudaErrorIllegalAddress;
+}
+
+cudaError_t cudaMemset(void* target, int value, size_t size)
+{
+    return Runtime::get().fill(toAddress(target), alignUp(size, 4), value, size, 1);
+}
+
+cudaError_t cudaMemset2D(void* target, size_t pitch, int value, size_t width, size_t height)
+{
+    return Runtime::get().fill(toAddress(target), pitch, value, width, height);
+}
+
+cudaError_t cudaImportExternalMemory(cudaExternalMemory_t* memory, cudaExternalMemoryHandleDesc const* description)
+{
+    *memory = reinterpret_cast<void*>(description->handle.fd);
+    return cudaSuccess;
+}
+
+cudaError_t cudaExternalMemoryGetMappedBuffer(void** pointer, cudaExternalMemory_t memory, cudaExternalMemoryBufferDesc const* description)
+{
+    return Runtime::get().map(pointer, wgpu::Buffer(static_cast<WGPUBuffer>(memory)), description->size);
+}
+
+cudaError_t cudaDestroyExternalMemory(cudaExternalMemory_t)
+{
+    return cudaSuccess;
+}

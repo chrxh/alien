@@ -1,0 +1,119 @@
+#pragma once
+
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include <volk.h>
+#include <webgpu/webgpu_cpp.h>
+
+#include "GlslToWgsl.h"
+
+// Objects behind the Vulkan handles
+
+struct VkBuffer_T
+{
+    // Buffer on the GPU with the current data. Buffers in host memory get it when it is needed.
+    wgpu::Buffer const& getUploadedBuffer();
+
+    wgpu::Buffer buffer;
+    bool hostVisible = false;
+    std::vector<uint8_t> hostData;
+    std::vector<uint8_t> uploadedData;
+};
+
+struct VkImage_T
+{
+    wgpu::Texture texture;
+};
+
+struct VkImageView_T
+{
+    wgpu::TextureView view;
+};
+
+struct VkSampler_T
+{
+    wgpu::Sampler sampler;
+};
+
+struct VkShaderModule_T
+{
+    WgslProgram program;
+    wgpu::ShaderModule module;
+};
+
+struct VkDescriptorSetLayout_T
+{
+    wgpu::BindGroupLayout layout;
+};
+
+struct VkPipelineLayout_T
+{
+    wgpu::PipelineLayout layout;
+};
+
+struct VkPipeline_T
+{
+    wgpu::RenderPipeline pipeline;
+};
+
+// Texture of the user interface
+struct VkDescriptorSet_T
+{
+    wgpu::BindGroup bindGroup;
+};
+
+struct VkCommandBuffer_T
+{
+    VkCommandBuffer_T();
+
+    void beginRendering(wgpu::RenderPassDescriptor const& descriptor);
+    void endRendering();
+    void draw(uint32_t numVertices, bool indexed);
+
+    // Submits the commands of the simulation engine and the ones recorded here
+    void submit();
+
+    // Waits for the copies into buffers in host memory
+    void finishReadbacks();
+
+    // Everything the next draw call uses besides the buffers
+    struct ShaderBinding
+    {
+        VkShaderModule module = VK_NULL_HANDLE;
+        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        std::vector<uint8_t> uniformData;
+        std::vector<VkImageView> textures;
+    };
+
+    struct Readback
+    {
+        wgpu::Buffer source;
+        VkBuffer target = VK_NULL_HANDLE;
+        uint32_t rowSize = 0;
+        uint32_t rowPitch = 0;
+        uint32_t numRows = 1;
+    };
+    Readback& addReadback(VkBuffer target, uint32_t rowSize, uint32_t rowPitch, uint32_t numRows);
+
+    wgpu::CommandEncoder encoder;
+    wgpu::RenderPassEncoder renderPass;
+    VkExtent2D renderExtent = {};
+    VkViewport viewport = {};
+    ShaderBinding shader;
+    VkBuffer vertexBuffer = VK_NULL_HANDLE;
+    VkBuffer indexBuffer = VK_NULL_HANDLE;
+    std::vector<Readback> readbacks;
+};
+
+namespace webgpu
+{
+    wgpu::TextureFormat toTextureFormat(VkFormat format);
+
+    wgpu::ShaderModule createShaderModule(std::string const& code);
+
+    // Fills the target of the render pass with a texture
+    void drawTexture(wgpu::RenderPassEncoder const& renderPass, wgpu::TextureFormat targetFormat, wgpu::TextureView const& texture, bool flipped);
+}

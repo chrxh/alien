@@ -59,6 +59,10 @@ public:
             int2 posInt = {floorInt(object->pos.x), floorInt(object->pos.y)};
             _world.correctPosition(posInt);
             auto slot = posInt.x + posInt.y * _size.x;
+#ifdef USE_WEBGPU
+            // Atomic operations on the records would slow down all accesses of the kernel to them
+            record.nextObjectIndex = atomicExch(&_mapHead[slot], globalIndex);
+#else
             int slotIndex = atomicCAS(&_mapHead[slot], -1, globalIndex);
             for (int level = 0; level < 10; ++level) {
                 if (slotIndex < 0) {
@@ -66,6 +70,7 @@ public:
                 }
                 slotIndex = atomicCAS(&records[slotIndex].nextObjectIndex, -1, globalIndex);
             }
+#endif
 
             entrySubarray[index] = slot;
         }

@@ -94,6 +94,25 @@ public:
         return false;
     }
 
+    // Calls execFunc for all set positions of the area. The passed positions are relative to the area and may lie outside of the world.
+    template <typename ExecFunc>
+    __device__ __inline__ void executeForEachSet(int2 const& minPos, int2 const& maxPos, ExecFunc const& execFunc) const
+    {
+        auto area = getArea(minPos, maxPos);
+        for (int tileY = area.firstTile.y; tileY <= area.lastTile.y; ++tileY) {
+            for (int tileX = area.firstTile.x; tileX <= area.lastTile.x; ++tileX) {
+                int2 tile{tileX, tileY};
+                auto bits = _tiles[getTileIndex(tile)] & getAreaMask(area, tile);
+                while (bits != 0) {
+                    auto bitIndex = __ffsll(static_cast<unsigned long long>(bits)) - 1;
+                    bits &= bits - 1;
+                    int2 pos{tileX * TileSize + bitIndex % TileSize, tileY * TileSize + bitIndex / TileSize};
+                    execFunc(int2{minPos.x + pos.x - area.start.x, minPos.y + pos.y - area.start.y});
+                }
+            }
+        }
+    }
+
 private:
     struct Area
     {

@@ -5,6 +5,10 @@
 #include <cuda/helper_cuda.h>
 #include "Macros.cuh"
 
+#ifndef USE_WEBGPU
+#define cudaMallocEntities cudaMalloc
+#endif
+
 class CudaMemoryManager
 {
 public:
@@ -27,8 +31,15 @@ public:
     void acquireMemory(uint64_t arraySize, T*& result)
     {
         CHECK_FOR_DEVICE_ERRORS(cudaMalloc(&result, sizeof(T) * arraySize));
-        _bytes += sizeof(T) * arraySize;
-        _pointerToSizeMap.emplace(reinterpret_cast<void*>(result), arraySize);
+        registerMemory(arraySize, result);
+    }
+
+    // For memory that kernels only access by pointers from the GPU memory
+    template <typename T>
+    void acquireEntityMemory(uint64_t arraySize, T*& result)
+    {
+        CHECK_FOR_DEVICE_ERRORS(cudaMallocEntities(&result, sizeof(T) * arraySize));
+        registerMemory(arraySize, result);
     }
 
     template <typename T>
@@ -54,6 +65,13 @@ public:
 private:
     CudaMemoryManager() {}
     ~CudaMemoryManager() {}
+
+    template <typename T>
+    void registerMemory(uint64_t arraySize, T* memory)
+    {
+        _bytes += sizeof(T) * arraySize;
+        _pointerToSizeMap.emplace(reinterpret_cast<void*>(memory), arraySize);
+    }
 
     uint64_t _bytes = 0;
     std::map<void*, uint64_t> _pointerToSizeMap;

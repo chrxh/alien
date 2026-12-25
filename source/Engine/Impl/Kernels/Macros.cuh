@@ -97,6 +97,13 @@ void checkAndThrowError(T result)
         ABORT(); \
     }
 
+// Some algorithms require one thread per row. A WebGPU block has a single thread that processes all rows.
+#ifdef USE_WEBGPU
+#define CHECK_BLOCK_SIZE(size)
+#else
+#define CHECK_BLOCK_SIZE(size) DEVICE_CHECK(blockDim.x == (size))
+#endif
+
 #define DEVICE_THROW_NOT_IMPLEMENTED() \
     printf("Not implemented error. File: %s, Line: %d\n", __FILE__, __LINE__); \
     ABORT();

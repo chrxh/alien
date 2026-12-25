@@ -535,9 +535,11 @@ void MainLoopController::processMenubar()
             .selected(SimulationParametersMainWindow::get().isOn())
             .closeMenuWhenItemClicked(false),
         [&] { SimulationParametersMainWindow::get().setOn(!SimulationParametersMainWindow::get().isOn()); });
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters().name("MCP server").keyAlt(true).key(ImGuiKey_5).selected(McpWindow::get().isOn()).closeMenuWhenItemClicked(false),
-        [&] { McpWindow::get().setOn(!McpWindow::get().isOn()); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters().name("MCP server").keyAlt(true).key(ImGuiKey_5).selected(McpWindow::get().isOn()).closeMenuWhenItemClicked(false),
+            [&] { McpWindow::get().setOn(!McpWindow::get().isOn()); });
+    }
     AlienGui::MenuItem(
         AlienGui::MenuItemParameters().name("Log").keyAlt(true).key(ImGuiKey_6).selected(LogWindow::get().isOn()).closeMenuWhenItemClicked(false),
         [&] { LogWindow::get().setOn(!LogWindow::get().isOn()); });
@@ -654,22 +656,26 @@ void MainLoopController::processMenubar()
             .selected(SimulationView::get().isRenderSimulation())
             .closeMenuWhenItemClicked(false),
         [&] { SimulationView::get().setRenderSimulation(!SimulationView::get().isRenderSimulation()); });
-    AlienGui::MenuSeparator();
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters()
-            .name("Console mode")
-            .keyAlt(true)
-            .key(ImGuiKey_C)
-            .disabled(_programState != ProgramState::OperatingMode || RecorderController::get().isRecording()),
-        [&] { ConsoleModeController::get().activate(); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuSeparator();
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters()
+                .name("Console mode")
+                .keyAlt(true)
+                .key(ImGuiKey_C)
+                .disabled(_programState != ProgramState::OperatingMode || RecorderController::get().isRecording()),
+            [&] { ConsoleModeController::get().activate(); });
+    }
     AlienGui::EndMenu();
 
     AlienGui::BeginMenu(" " ICON_FA_TOOLS "  Tools ", _toolsMenuOpened);
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Mass operations").keyAlt(true).key(ImGuiKey_H), [&] { MassEditDialog::get().open(); });
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Image converter").keyAlt(true).key(ImGuiKey_Y), [&] { ImageToPatternDialog::get().show(); });
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
-        [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
+            [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
+    }
     AlienGui::EndMenu();
 
     AlienGui::BeginMenu(" " ICON_FA_COG "  Settings ", _settingsMenuOpened, false);

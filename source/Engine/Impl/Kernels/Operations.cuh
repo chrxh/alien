@@ -43,3 +43,12 @@ struct CellTypeOperation
 {
     Object* object;
 };
+
+#ifdef USE_WEBGPU
+// Packed matches found by one thread of a sensor
+struct SensorScanResult
+{
+    uint64_t lookupResult;
+    uint64_t nearRangeResult;
+};
+#endif

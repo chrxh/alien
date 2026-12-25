@@ -28,7 +28,7 @@ public:
     __inline__ __device__ static void provideExternalEnergyForSources(SimulationData& data);
 
 private:
-    static auto constexpr SolidScanGroupSize = 8;
+    static auto constexpr SolidScanGroupSize = WARP_SIZE / 4 > 0 ? WARP_SIZE / 4 : 1;
     using SolidScanGroup = cg::thread_block_tile<SolidScanGroupSize>;
 
     struct ConnectionHit

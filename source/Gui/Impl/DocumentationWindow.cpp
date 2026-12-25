@@ -53,7 +53,6 @@ void DocumentationWindow::initIntern()
 
 void DocumentationWindow::shutdownIntern()
 {
-    _on = _showAfterStartup;
     GlobalSettings::get().setValue("windows.documentation.navigation width", _navigationWidth);
     if (!_chapters.empty()) {
         GlobalSettings::get().setValue("windows.documentation.chapter", _chapters.at(_currentChapterIndex).filename);

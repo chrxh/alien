@@ -20,6 +20,12 @@
 #include <Engine/Impl/Kernels/TOProvider.cuh>
 #include <Engine/Impl/Kernels/TOs.cuh>
 
+#ifdef USE_WEBGPU
+#include <thread>
+
+#include <webgpu/WebGpuContext.h>
+#endif
+
 #include "DescConverterService.h"
 
 #include "SimulationCudaFacade.cuh"
@@ -27,6 +33,16 @@
 namespace
 {
     std::chrono::milliseconds const FrameTimeout(500);
+
+    // Browsers compile the kernels for up to a minute, the worker thread remains accessible in the meantime
+    bool areKernelsCompiled()
+    {
+#ifdef USE_WEBGPU
+        return webgpu::prepareKernels("cudaNextTimestep_");
+#else
+        return true;
+#endif
+    }
 }
 
 void EngineWorker::newSimulation(uint64_t timestep, SettingsForSimulation const& settings)
@@ -407,7 +423,8 @@ void EngineWorker::runThreadLoop()
 
         while (!_isShutdown.load()) {
 
-            if (!_syncSimulationWithRendering && _accessState == 0) {
+            if (!_syncSimulationWithRendering && _accessState == 0 && (!_isSimulationRunning || areKernelsCompiled())) {
+                _calculatingTimesteps = true;
                 auto numTimesteps = 0;
                 if (_isSimulationRunning.load()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
@@ -415,6 +432,7 @@ void EngineWorker::runThreadLoop()
                 }
                 measureTPS(numTimesteps);
                 slowdownTPS();
+                _calculatingTimesteps = false;
             }
 
             processJobs();
@@ -422,6 +440,13 @@ void EngineWorker::runThreadLoop()
             if (_accessState == 1) {
                 _accessState = 2;
             }
+#ifdef USE_WEBGPU
+            if (_isSimulationRunning || _accessState != 0) {
+                std::this_thread::yield();
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+#endif
         }
     } catch (AlienException const& e) {
         std::unique_lock<std::mutex> uniqueLock(_exceptionData.mutex);
@@ -644,6 +669,9 @@ void EngineWorker::waitAndAllowAccess(std::chrono::microseconds const& duration)
         if (_accessState == 1) {
             _accessState = 2;
         }
+#ifdef USE_WEBGPU
+        std::this_thread::yield();
+#endif
     }
 }
 
@@ -697,6 +725,13 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
 
     worker->_accessState = 1;
 
+#ifdef USE_WEBGPU
+    // The threads take turns in a browser, so that a worker thread between two time steps does not need to grant the access
+    if (!worker->_calculatingTimesteps) {
+        worker->_accessState = 2;
+    }
+#endif
+
     auto startTimepoint = std::chrono::steady_clock::now();
     while (worker->_accessState == 1) {
         auto timePassed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
@@ -711,6 +746,9 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
                 throw std::runtime_error("GPU worker thread is not reachable.");
             }
         }
+#ifdef USE_WEBGPU
+        std::this_thread::yield();
+#endif
     }
 }
 

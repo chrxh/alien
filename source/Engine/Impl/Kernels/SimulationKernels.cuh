@@ -7,6 +7,9 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview);
 __global__ void cudaNextTimestep_physics_init(SimulationData data);
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data);
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_physics_fillDensityAndEnergyGrids(SimulationData data);
+#endif
 __global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(SimulationData data);
@@ -37,7 +40,14 @@ __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, Simulati
 __global__ void cudaNextTimestep_cellType_defender(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_depot(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_muscle(SimulationData data, SimulationStatistics statistics);
-__global__ void cudaNextTimestep_cellType_sensor(SimulationData data, SimulationStatistics statistics);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_sensor_prepareScan(SimulationData data);
+__global__ void cudaNextTimestep_cellType_sensor_scan(SimulationData data);
+__global__ void cudaNextTimestep_cellType_sensor_publish(SimulationData data);
+#else
+__global__ void cudaNextTimestep_cellType_sensor(SimulationData data);
+#endif
+__global__ void cudaNextTimestep_cellType_sensor_registerDetections(SimulationData data);
 __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_detonator(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_digestor(SimulationData data, SimulationStatistics statistics);

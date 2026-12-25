@@ -163,8 +163,9 @@ PictureData SimulationRenderer::renderPictureInternal(RenderView const& view)
 
     PictureData result{.resolution = resolution, .pixels = std::vector<uint8_t>(static_cast<size_t>(resolution.x) * resolution.y * PictureData::NumChannels)};
     auto rgbaPixels = std::span(static_cast<uint8_t const*>(readbackBuffer.mapped), static_cast<size_t>(resolution.x) * resolution.y * 4);
-    for (auto const& [rgba, rgb] : std::views::zip(rgbaPixels | std::views::chunk(4), result.pixels | std::views::chunk(PictureData::NumChannels))) {
-        std::ranges::copy(rgba | std::views::take(PictureData::NumChannels), rgb.begin());
+    auto rgb = result.pixels.begin();
+    for (auto rgba = rgbaPixels.begin(); rgba != rgbaPixels.end(); rgba += 4) {
+        rgb = std::copy_n(rgba, PictureData::NumChannels, rgb);
     }
 
     // The render graph provides the rows bottom-up as OpenGL did
