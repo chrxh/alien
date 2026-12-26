@@ -27,6 +27,7 @@ CHROME_CANDIDATES = [
 CHROME_ARGUMENTS = [
     "--headless=new",
     "--enable-unsafe-webgpu",
+    "--disable-gpu-compositing",  # Otherwise WebGPU is not available in services because they have no screen
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -122,6 +123,13 @@ def main():
     server = Server(("127.0.0.1", 0), lambda *args: Handler(*args, directory=arguments.directory))
     with tempfile.TemporaryDirectory(prefix="alien-tests-", ignore_cleanup_errors=True) as profiles, server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        if os.name == "nt":
+            # Chrome installs a pending update at its start and restarts itself, which would look like a closed browser
+            subprocess.run(
+                [*command, f"--user-data-dir={os.path.join(profiles, 'update')}", "--dump-dom", "about:blank"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         browsers = []
         try:
             for page in range(arguments.pages):
