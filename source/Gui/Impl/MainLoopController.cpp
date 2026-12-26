@@ -184,7 +184,7 @@ void MainLoopController::processLoadingScreen()
     drawLoadingScreen();
 
     // The loading screen would freeze if it waited for the kernels
-    if (_SimulationFacade::get()->getKernelCompilationProgress() == 1.0f) {
+    if (_SimulationFacade::get()->areDisplayKernelsCompiled()) {
         _autosaveProcessor->process();
         _searchProcessor->process();
         _downloadProcessor->process();

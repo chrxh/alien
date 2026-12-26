@@ -142,6 +142,7 @@ public:
 private:
     void processJobs();
 
+    bool isReadyForTimesteps() const;  // The user interface would freeze if it waited for kernels that are still being compiled
     void syncSimulationWithRenderingIfDesired();
     void waitAndAllowAccess(std::chrono::microseconds const& duration);
     void measureTPS(uint64_t numTimesteps = 1);

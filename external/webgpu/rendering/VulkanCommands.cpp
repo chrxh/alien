@@ -173,10 +173,8 @@ void VkCommandBuffer_T::finishReadbacks()
     for (auto const& readback : readbacks) {
         auto size = static_cast<size_t>(readback.rowPitch) * readback.numRows;
         auto successful = false;
-        WebGpuContext::get().wait(readback.source.MapAsync(
-            wgpu::MapMode::Read, 0, size, wgpu::CallbackMode::WaitAnyOnly, [&successful](wgpu::MapAsyncStatus status, wgpu::StringView) {
-                successful = status == wgpu::MapAsyncStatus::Success;
-            }));
+        auto& context = WebGpuContext::get();
+        context.wait(context.mapForReading(readback.source, size, [&successful](bool success) { successful = success; }));
         if (!successful) {
             throw std::runtime_error("The rendered data could not be read back from the GPU.");
         }

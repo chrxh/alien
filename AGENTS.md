@@ -92,7 +92,8 @@ The test suites except `VideoTests` are built as pages with the same name, for e
 Each invocation of a WebGPU kernel is a CUDA block with one thread. Atomic operations slow down
 all accesses of a kernel to the same kind of memory, see `MEMORIES` in `wasm_to_wgsl.py`. For this
 reason, and because browsers need long to compile large kernels, some kernels are split for the browser.
-ALIEN starts there when all kernels are compiled, so the slowest one determines the waiting time.
+ALIEN starts there when the kernels for loading and showing simulations are compiled, see `getGroup` in
+`WebGpuRuntime.cpp`. The other ones follow in the background, in Firefox one after another.
 
 ## Tests
 

@@ -71,6 +71,7 @@ void VulkanFrameRenderer::shutdown()
     if (_window == nullptr) {
         return;
     }
+    webgpu::stopKernelCompilation();
     ImGui_ImplVulkan_Shutdown();
     _scene.reset();
     VulkanContext::get().destroyBuffer(_captureBuffer);

@@ -22,6 +22,8 @@
 
 #ifdef USE_WEBGPU
 #include <thread>
+
+#include <WebGpuContext.h>
 #endif
 
 #include "DescConverterService.h"
@@ -245,6 +247,9 @@ int EngineWorker::injectGenomeToSelectedCreatures(GenomeDesc const& genome)
 
 void EngineWorker::calcTimesteps(uint64_t timesteps)
 {
+    if (!isReadyForTimesteps()) {
+        return;
+    }
     EngineWorkerGuard access(this);
 
     _simulationCudaFacade->calcTimesteps(timesteps, true);
@@ -414,7 +419,7 @@ void EngineWorker::runThreadLoop()
             if (!_syncSimulationWithRendering && _accessState == 0) {
                 _calculatingTimesteps = true;
                 auto numTimesteps = 0;
-                if (_isSimulationRunning.load()) {
+                if (_isSimulationRunning.load() && isReadyForTimesteps()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
                     numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps);
                 }
@@ -434,7 +439,7 @@ void EngineWorker::runThreadLoop()
                 _accessState = 2;
             }
 #ifdef USE_WEBGPU
-            if (_isSimulationRunning || _accessState != 0) {
+            if ((_isSimulationRunning && isReadyForTimesteps()) || _accessState != 0) {
                 std::this_thread::yield();
             } else {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -509,6 +514,9 @@ void EngineWorker::setPreviewData(ContentDesc const& description)
 
 void EngineWorker::calcTimestepsForPreview(std::chrono::milliseconds const& duration, bool detailSimulation)
 {
+    if (!isReadyForTimesteps()) {
+        return;
+    }
     EngineWorkerGuard access(this);
 
     _simulationCudaFacade->calcTimestepsForPreview(duration, detailSimulation);
@@ -645,9 +653,18 @@ void EngineWorker::processJobs()
     }
 }
 
+bool EngineWorker::isReadyForTimesteps() const
+{
+#ifdef USE_WEBGPU
+    return webgpu::isKernelGroupReady(webgpu::KernelGroup::Simulation);
+#else
+    return true;
+#endif
+}
+
 void EngineWorker::syncSimulationWithRenderingIfDesired()
 {
-    if (_syncSimulationWithRendering && _isSimulationRunning) {
+    if (_syncSimulationWithRendering && _isSimulationRunning && isReadyForTimesteps()) {
         for (int i = 0; i < _syncSimulationWithRenderingRatio; ++i) {
             calcTimesteps(1);
             slowdownTPS();

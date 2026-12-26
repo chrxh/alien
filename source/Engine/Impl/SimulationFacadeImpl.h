@@ -27,6 +27,7 @@ public:
     std::string getGpuName() const override;
     GpuUuid getGpuUuid() const override;
     float getKernelCompilationProgress() const override;
+    bool areDisplayKernelsCompiled() const override;
 
     bool isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const override;
     void tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request) override;

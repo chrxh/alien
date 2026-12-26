@@ -4,15 +4,43 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
+#include <numeric>
 
 #include <boost/json.hpp>
 
 #include <emscripten.h>
+
+// clang-format off
+// Firefox checks only every 100 ms and after each submission whether the GPU has finished its work. Therefore, empty submissions
+// follow as long as results are missing.
+EM_JS(void, queue_add_missing_results, (WGPUQueue queue, int number), {
+    if (!globalThis.alienMissingResults) {
+        const missingResults = { number: 0, isPolling: false };
+        // Timers that start each other are delayed by at least 4 ms, those that are started by a message are not
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => setTimeout(() => {
+            missingResults.isPolling = missingResults.number > 0;
+            if (missingResults.isPolling) {
+                WebGPU.getJsObject(queue).submit([]);
+                channel.port2.postMessage(0);
+            }
+        }, 1);
+        missingResults.startPolling = () => channel.port2.postMessage(0);
+        globalThis.alienMissingResults = missingResults;
+    }
+    alienMissingResults.number += number;
+    if (alienMissingResults.number > 0 && !alienMissingResults.isPolling) {
+        alienMissingResults.isPolling = true;
+        alienMissingResults.startPolling();
+    }
+});
+// clang-format on
 
 namespace
 {
@@ -31,6 +59,9 @@ namespace
     auto constexpr WorkgroupSize = 64u;
     auto constexpr MaxWorkgroups = 65535u;
     auto constexpr MinInvocationsPerBlock = 32u;
+    auto constexpr MaxParallelCompilations = 12;  // More of them delay the pictures and are not faster
+    auto constexpr MinIdleMilliseconds = 5;
+    auto constexpr MaxPauseMilliseconds = 1000;
     auto constexpr LaunchNumberIndex = 29;
     auto constexpr ArgsBlobWordsIndex = 31;
 
@@ -44,6 +75,24 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     memory[parameters.base + (index / parameters.width) * parameters.pitch + index % parameters.width] = parameters.value;
 }
 )";
+
+    // A kernel in the wrong group only results in a short waiting time
+    webgpu::KernelGroup getGroup(std::string const& kernelName)
+    {
+        auto containsAny = [&](std::initializer_list<char const*> const& words) {
+            return std::ranges::any_of(words, [&](char const* word) { return kernelName.contains(word); });
+        };
+        if (kernelName.starts_with("cudaTest")) {
+            return webgpu::KernelGroup::Test;
+        }
+        if (containsAny({"NextTimestep", "ApplyForceFields", "CleanupGrids", "LineageAccumulator", "Reconnection", "Cluster", "TakeUp", "Uptake"})) {
+            return webgpu::KernelGroup::Simulation;
+        }
+        if (!kernelName.contains("Extract") && containsAny({"Select", "Inspect", "Change", "Create", "Stick", "DEBUG"})) {
+            return webgpu::KernelGroup::Editing;
+        }
+        return webgpu::KernelGroup::Display;
+    }
 
     uint64_t alignUp(uint64_t value, uint64_t alignment)
     {
@@ -72,9 +121,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     struct Kernel
     {
         std::string name;
+        webgpu::KernelGroup group = webgpu::KernelGroup::Display;
         std::string code;
         wgpu::ComputePipeline pipeline;
         std::optional<wgpu::Future> compilation;
+        bool scheduled = false;  // Counts for the progress
         bool failed = false;
     };
 
@@ -102,9 +153,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         void dispatch(char const* name, int gridSize, int blockSize, webgpu::KernelArguments const& arguments);
         void flush();
 
-        void startCompilation(Kernel& kernel);
         void startCompilation();
+        void stopCompilation();
         float getCompilationProgress() const;
+        bool isReady(webgpu::KernelGroup group) const { return _missingCode.at(static_cast<int>(group)) == 0; }
 
         cudaError_t takeError()
         {
@@ -114,6 +166,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         }
 
     private:
+        void startCompilation(Kernel& kernel);
+        void startWaitingCompilations();
         void checkCompilation(Kernel const& kernel) const;
         wgpu::ComputePipeline const& getPipeline(Kernel& kernel);
         wgpu::ComputePipelineDescriptor createPipelineDescriptor(wgpu::ShaderModule const& module);
@@ -138,8 +192,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         uint32_t _argsBlobOffset = 0;
         std::unordered_map<std::string, uint32_t> _symbols;
         std::unordered_map<std::string, Kernel> _kernels;
-        int _numCompilations = 0;
-        int _numCompiledKernels = 0;
+        std::deque<Kernel*> _waitingKernels;
+        int _numRunningCompilations = 0;
+        double _lastCompilationTime = 0;
+        bool _isCompilationPostponed = false;
+        std::array<size_t, 4> _missingCode = {};  // Size of the scheduled code that is not compiled yet for each kernel group
+        size_t _scheduledCode = 0;
 
         std::vector<Memory> _memories;  // In the order of webgpu::MemoryUsage, sorted by the address
 
@@ -220,6 +278,8 @@ void WebGpuContext::init()
         throw std::runtime_error("No GPU is available for WebGPU. " + takeError());
     }
 
+    _isFirefox = EM_ASM_INT({ return navigator.userAgent.includes('Firefox'); });
+
     wgpu::Limits supportedLimits;
     _adapter.GetLimits(&supportedLimits);
     _limits.maxBufferSize = supportedLimits.maxBufferSize;
@@ -264,7 +324,14 @@ void WebGpuContext::init()
     _queue = _device.GetQueue();
 
     // The page remains open after the end of the program, its GPU memory is not needed any more
-    std::atexit([] { get()._device.Destroy(); });
+    std::atexit([] {
+        EM_ASM({
+            if (globalThis.alienMissingResults) {
+                alienMissingResults.number = 0;
+            }
+        });
+        get()._device.Destroy();
+    });
 }
 
 wgpu::Instance const& WebGpuContext::getInstance()
@@ -300,6 +367,27 @@ wgpu::Limits const& WebGpuContext::getLimits()
 void WebGpuContext::wait(wgpu::Future future)
 {
     webgpu::suspend([&] { _instance.WaitAny(future, UINT64_MAX); });
+}
+
+double WebGpuContext::getIdleMilliseconds() const
+{
+    return _numMissingResults > 0 ? 0 : emscripten_get_now() - _lastResultTime;
+}
+
+wgpu::Future WebGpuContext::mapForReading(wgpu::Buffer const& buffer, size_t size, std::function<void(bool)> const& callback)
+{
+    ++_numMissingResults;
+    if (_isFirefox) {
+        queue_add_missing_results(_queue.Get(), 1);
+    }
+    return buffer.MapAsync(wgpu::MapMode::Read, 0, size, wgpu::CallbackMode::AllowSpontaneous, [this, callback](wgpu::MapAsyncStatus status, wgpu::StringView) {
+        --_numMissingResults;
+        _lastResultTime = emscripten_get_now();
+        if (_isFirefox) {
+            queue_add_missing_results(_queue.Get(), -1);
+        }
+        callback(status == wgpu::MapAsyncStatus::Success);
+    });
 }
 
 std::string WebGpuContext::takeError()
@@ -342,6 +430,7 @@ void Runtime::init()
     for (auto const& [name, description] : json.at("kernels").as_object()) {
         Kernel kernel;
         kernel.name = name;
+        kernel.group = getGroup(kernel.name);
         auto append = [&](boost::json::value const& code) {
             auto const& string = code.as_string();
             kernel.code.append(string.data(), string.size()).append("\n");
@@ -457,17 +546,49 @@ void Runtime::startCompilation(Kernel& kernel)
         return;
     }
     auto descriptor = createPipelineDescriptor(createShaderModule(kernel.name, kernel.code));
-    ++_numCompilations;
+    ++_numRunningCompilations;
     auto callback = [this, &kernel](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
+        --_numRunningCompilations;
+        _lastCompilationTime = emscripten_get_now();
         if (status == wgpu::CreatePipelineAsyncStatus::Success) {
             kernel.pipeline = std::move(pipeline);
-            ++_numCompiledKernels;
+            if (kernel.scheduled) {
+                _missingCode.at(static_cast<int>(kernel.group)) -= kernel.code.size();
+            }
         } else {
             kernel.failed = true;
             std::fprintf(stderr, "Kernel %s: %s\n", kernel.name.c_str(), toString(message).c_str());
         }
+        startWaitingCompilations();
     };
     kernel.compilation = WebGpuContext::get().getDevice().CreateComputePipelineAsync(&descriptor, wgpu::CallbackMode::AllowSpontaneous, callback);
+}
+
+void Runtime::startWaitingCompilations()
+{
+    auto const& context = WebGpuContext::get();
+    auto maxRunningCompilations = context.isCompilingInParallel() ? MaxParallelCompilations : 1;
+    while (!_waitingKernels.empty() && _numRunningCompilations < maxRunningCompilations) {
+
+        // Loading and saving a simulation needs many results of the GPU in succession
+        if (!context.isCompilingInParallel() && context.getIdleMilliseconds() < MinIdleMilliseconds
+            && emscripten_get_now() - _lastCompilationTime < MaxPauseMilliseconds) {
+            if (!_isCompilationPostponed) {
+                _isCompilationPostponed = true;
+                auto callback = [](void* runtime) {
+                    static_cast<Runtime*>(runtime)->_isCompilationPostponed = false;
+                    static_cast<Runtime*>(runtime)->startWaitingCompilations();
+                };
+                emscripten_async_call(callback, this, MinIdleMilliseconds);
+            }
+            return;
+        }
+        auto& kernel = *_waitingKernels.front();
+        _waitingKernels.pop_front();
+        if (!kernel.compilation) {
+            startCompilation(kernel);
+        }
+    }
 }
 
 void Runtime::checkCompilation(Kernel const& kernel) const
@@ -479,15 +600,16 @@ void Runtime::checkCompilation(Kernel const& kernel) const
 
 wgpu::ComputePipeline const& Runtime::getPipeline(Kernel& kernel)
 {
-    if (!kernel.compilation) {
-        // The other kernels of the group are needed next and compile in parallel
-        auto group = kernel.name.substr(0, kernel.name.find('_'));
+    if (!kernel.compilation && _waitingKernels.empty()) {
+        // The other kernels with this prefix are needed next and compile in parallel
+        auto prefix = kernel.name.substr(0, kernel.name.find('_'));
         for (auto& [name, otherKernel] : _kernels) {
-            if (name.substr(0, name.find('_')) == group) {
+            if (name.substr(0, name.find('_')) == prefix) {
                 startCompilation(otherKernel);
             }
         }
     }
+    startCompilation(kernel);
     if (!kernel.pipeline) {
         WebGpuContext::get().wait(*kernel.compilation);
     }
@@ -498,11 +620,28 @@ wgpu::ComputePipeline const& Runtime::getPipeline(Kernel& kernel)
 void Runtime::startCompilation()
 {
     init();
+    auto isCompilingInParallel = WebGpuContext::get().isCompilingInParallel();
+    auto lastGroup = isCompilingInParallel ? webgpu::KernelGroup::Editing : webgpu::KernelGroup::Simulation;
     for (auto& [name, kernel] : _kernels) {
-        if (!name.starts_with("cudaTest")) {
-            startCompilation(kernel);
+        if (kernel.group <= lastGroup && !kernel.compilation) {
+            kernel.scheduled = true;
+            _missingCode.at(static_cast<int>(kernel.group)) += kernel.code.size();
+            _scheduledCode += kernel.code.size();
+            _waitingKernels.emplace_back(&kernel);
         }
     }
+
+    // Large kernels determine the time of a parallel compilation, small ones let the user interface react soon otherwise
+    std::ranges::sort(_waitingKernels, {}, [&](Kernel const* kernel) {
+        auto size = static_cast<int64_t>(kernel->code.size());
+        return std::pair(kernel->group, isCompilingInParallel ? -size : size);
+    });
+    startWaitingCompilations();
+}
+
+void Runtime::stopCompilation()
+{
+    _waitingKernels.clear();
 }
 
 float Runtime::getCompilationProgress() const
@@ -510,7 +649,8 @@ float Runtime::getCompilationProgress() const
     for (auto const& [name, kernel] : _kernels) {
         checkCompilation(kernel);
     }
-    return _numCompilations == 0 ? 1.0f : static_cast<float>(_numCompiledKernels) / static_cast<float>(_numCompilations);
+    auto missingCode = std::accumulate(_missingCode.begin(), _missingCode.end(), size_t(0));
+    return missingCode == 0 ? 1.0f : 1.0f - static_cast<float>(missingCode) / static_cast<float>(_scheduledCode);
 }
 
 wgpu::Buffer Runtime::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
@@ -815,11 +955,10 @@ std::shared_ptr<webgpu::DownloadState> Runtime::startDownload(std::vector<webgpu
         position += alignUp(size, 4);
     }
     flush();
-    result->future = result->buffer.MapAsync(
-        wgpu::MapMode::Read, 0, result->size, wgpu::CallbackMode::AllowSpontaneous, [result](wgpu::MapAsyncStatus status, wgpu::StringView) {
-            result->finished = true;
-            result->success = status == wgpu::MapAsyncStatus::Success;
-        });
+    result->future = WebGpuContext::get().mapForReading(result->buffer, result->size, [result](bool success) {
+        result->finished = true;
+        result->success = success;
+    });
     return result;
 }
 
@@ -1058,9 +1197,19 @@ void webgpu::startKernelCompilation()
     Runtime::get().startCompilation();
 }
 
+void webgpu::stopKernelCompilation()
+{
+    Runtime::get().stopCompilation();
+}
+
 float webgpu::getKernelCompilationProgress()
 {
     return Runtime::get().getCompilationProgress();
+}
+
+bool webgpu::isKernelGroupReady(KernelGroup group)
+{
+    return Runtime::get().isReady(group);
 }
 
 void webgpu::flush()

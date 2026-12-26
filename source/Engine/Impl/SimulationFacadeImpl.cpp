@@ -77,6 +77,15 @@ float _SimulationFacadeImpl::getKernelCompilationProgress() const
 #endif
 }
 
+bool _SimulationFacadeImpl::areDisplayKernelsCompiled() const
+{
+#ifdef USE_WEBGPU
+    return webgpu::isKernelGroupReady(webgpu::KernelGroup::Display);
+#else
+    return true;
+#endif
+}
+
 bool _SimulationFacadeImpl::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const
 {
     return _worker.isRenderingInteropWorking(geometryBuffers);
