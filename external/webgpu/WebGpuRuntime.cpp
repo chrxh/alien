@@ -139,6 +139,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         }
 
         void init();
+        cudaError_t reset();
 
         cudaError_t allocate(void** pointer, uint64_t size, webgpu::MemoryUsage usage);
         cudaError_t free(void* pointer);
@@ -515,10 +516,37 @@ void Runtime::init()
         auto binding = "@group(0) @binding(" + std::to_string(memory.binding) + ") var<storage, read_write> memory: array<u32>;\n";
         auto fillDescriptor = createPipelineDescriptor(createShaderModule("fill " + memory.name, binding + FillShader));
         memory.fillPipeline = device.CreateComputePipeline(&fillDescriptor);
+    }
+    if (reset() != cudaSuccess) {
+        throw std::runtime_error("Not enough GPU memory available.");
+    }
+}
+
+// Releases all allocations
+cudaError_t Runtime::reset()
+{
+    flush();
+    _error = cudaSuccess;
+    _mappedBuffers.clear();
+    for (auto& buffer : _unusedReadbackBuffers) {
+        buffer.Destroy();
+    }
+    _unusedReadbackBuffers.clear();
+    for (auto& memory : _memories) {
+        if (memory.buffer) {
+            memory.buffer.Destroy();
+            memory.buffer = nullptr;
+        }
+        memory.size = 0;
+        memory.freeRegions.clear();
+        memory.allocations.clear();
+    }
+    for (auto& memory : _memories) {
         if (!grow(memory, std::min(InitialMemoryBytes, memory.maxSize))) {
-            throw std::runtime_error("Not enough GPU memory available.");
+            return cudaErrorMemoryAllocation;
         }
     }
+    return cudaSuccess;
 }
 
 wgpu::ShaderModule Runtime::createShaderModule(std::string const& name, std::string const& code)
@@ -1281,8 +1309,7 @@ cudaError_t cudaStreamSynchronize(cudaStream_t)
 
 cudaError_t cudaDeviceReset()
 {
-    Runtime::get().flush();
-    return cudaSuccess;
+    return Runtime::get().reset();
 }
 
 cudaError_t cudaMemGetInfo(size_t* free, size_t* total)

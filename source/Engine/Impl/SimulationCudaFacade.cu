@@ -759,6 +759,11 @@ void _SimulationCudaFacade::initCuda()
     }
 
     cudaGetLastError();  // Reset error code
+#ifdef USE_WEBGPU
+    if (CudaContextState::get().isInvalid()) {
+        cudaDeviceReset();  // Releases the memory of the failed simulation
+    }
+#endif
     CudaContextState::get().reset();
 
     log(Priority::Important, "device " + std::to_string(_gpuInfo.deviceNumber) + " selected");

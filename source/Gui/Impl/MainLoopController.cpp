@@ -259,6 +259,7 @@ void MainLoopController::scheduleDownloadingStartupSimulation(NetworkResourceRaw
 
 void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc)
 {
+    _SimulationFacade::get()->closeSimulation();
     _SimulationFacade::get()->newSimulation(simulationDesc._timestep, simulationDesc._worldSize, simulationDesc._simulationParameters);
     _SimulationFacade::get()->setSimulationData(simulationDesc._mainData);
     _SimulationFacade::get()->setStatisticsHistory(simulationDesc._statistics);

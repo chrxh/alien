@@ -16,6 +16,7 @@ inline void check(T result, char const* func, char const* file, int line)
 
 #define checkCudaErrors(val) check((val), #val, __FILE__, __LINE__)
 
+// The memory is kept after an error, so that a simulation can continue if for example only its saving has failed
 #ifndef DEVICE_RESET
-#define DEVICE_RESET cudaDeviceReset();
+#define DEVICE_RESET
 #endif
