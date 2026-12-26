@@ -58,7 +58,7 @@ The **Browser** window (Alt+B) connects ALIEN with the ALIEN server, where users
 
 ## Command line interface
 
-ALIEN includes a second program, *alien-cli* (on Windows *alien-cli.exe* for NVIDIA and *alien-cli-amd.exe* for AMD), which runs a simulation without any window. It is useful for long experiments, for automation and on computers without a monitor, such as rented cloud servers with a GPU.
+ALIEN includes a second program, *alien-cli* (on Windows *alien-cli.exe*), which runs a simulation without any window. It is useful for long experiments, for automation and on computers without a monitor, such as rented cloud servers with a GPU.
 
 On Windows, the installer puts *alien-cli* into the ALIEN folder, by default *AppData\Local\Programs\ALIEN* in your user folder, and does not add this folder to the search path for programs. The File Explorer hides *AppData* by default, so type *%LOCALAPPDATA%\Programs\ALIEN* into its address bar to open the folder. Then open a terminal there, for example with **Open in Terminal** in the context menu of an empty area of the folder, and enter the commands in it. In PowerShell, which Windows Terminal uses by default, write *.\alien-cli* instead of *alien-cli*.
 

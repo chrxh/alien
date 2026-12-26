@@ -29,10 +29,10 @@ and bodies, code comments, identifiers. Keep commit messages short and imperativ
 - `external/vcpkg` is a pinned submodule — never modify or commit it. If it shows as
   modified, restore with `git restore external/vcpkg`. Never `git add external/vcpkg`.
 - Do not cancel long-running builds or tests; they can take several minutes.
-- `build-ninja` / `build-ninja-hip` belong to the IDE. Never configure into them,
-  build into them or delete them — Visual Studio may be open on this folder and
-  only recovers by deleting `.vs` and restarting. Agents build into `build-agent`
-  (see below); a clean rebuild means deleting `build-agent`.
+- `build-ninja` belongs to the IDE. Never configure into it, build into it or delete
+  it — Visual Studio may be open on this folder and only recovers by deleting `.vs`
+  and restarting. Agents build into `build-agent` (see below); a clean rebuild means
+  deleting `build-agent`.
 
 ## Build (Windows)
 
@@ -69,9 +69,8 @@ stale kernels linger and weak tests can pass against old code.
 
 ## Installer (Windows)
 
-`installer\build-installer.bat agent` packages the Release build of the agent tree, plus
-the AMD build in `build-agent-hip` if it exists, into `installer\build\alien-setup.exe`.
-It needs Inno Setup 6.3 or newer.
+`installer\build-installer.bat agent` packages the Release build of the agent tree into
+`installer\build\alien-setup.exe`. It needs Inno Setup 6.3 or newer.
 
 ## Build for the browser
 

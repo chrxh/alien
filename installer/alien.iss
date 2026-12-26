@@ -1,5 +1,5 @@
 ; Windows installer of ALIEN, built by build-installer.bat. Opened directly in Inno Setup,
-; the script packages the IDE build trees of build-windows-ninja.bat.
+; the script packages the IDE build tree of build-windows-ninja.bat.
 
 #if Ver < EncodeVer(6, 3, 0)
   #error Inno Setup 6.3 or newer is required.
@@ -7,20 +7,13 @@
 
 #define RootDir ExtractFileDir(RemoveBackslashUnlessRoot(SourcePath))
 
-#ifndef NvidiaDir
-  #define NvidiaDir RootDir + "\build-ninja\Release"
+#ifndef BuildDir
+  #define BuildDir RootDir + "\build-ninja\Release"
 #endif
-#ifndef AmdDir
-  #define AmdDir RootDir + "\build-ninja-hip\Release"
-#endif
-#define NvidiaDir RemoveBackslashUnlessRoot(NvidiaDir)
-#define AmdDir RemoveBackslashUnlessRoot(AmdDir)
+#define BuildDir RemoveBackslashUnlessRoot(BuildDir)
 
-#if !FileExists(NvidiaDir + "\alien.exe")
-  #error alien.exe was not found in the NVIDIA build directory. Build ALIEN first.
-#endif
-#if FileExists(AmdDir + "\alien.exe")
-  #define WithAmd
+#if !FileExists(BuildDir + "\alien.exe")
+  #error alien.exe was not found in the build directory. Build ALIEN first.
 #endif
 
 #define AppVersion ""
@@ -68,37 +61,34 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Tasks]
-#ifdef WithAmd
-Name: nvidia; Description: "NVIDIA, GeForce GTX 16 series, RTX 20 series or newer"; GroupDescription: "Graphics card:"; Flags: exclusive
-Name: amd; Description: "AMD, Radeon RX 6000 series or newer (experimental, may be slow or crash)"; GroupDescription: "Graphics card:"; Flags: exclusive unchecked
-#endif
 Name: startmenuicon; Description: "Create a &Start menu entry"; GroupDescription: "Shortcuts:"
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "Shortcuts:"; Flags: unchecked
+
+; Files of the former AMD version
+[InstallDelete]
+Type: files; Name: "{app}\alien-amd.exe"
+Type: files; Name: "{app}\alien-cli-amd.exe"
+Type: files; Name: "{app}\amdhip64*.dll"
 
 ; ALIEN cannot create savepoints before this folder exists.
 [Dirs]
 Name: "{app}\resources\autosave"
 
 [Files]
-Source: "{#NvidiaDir}\alien.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#NvidiaDir}\alien-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#NvidiaDir}\*.dll"; Excludes: "gtest*.dll,gmock*.dll,amdhip64*.dll"; DestDir: "{app}"; Flags: ignoreversion
-#ifdef WithAmd
-Source: "{#AmdDir}\alien.exe"; DestDir: "{app}"; DestName: "alien-amd.exe"; Flags: ignoreversion
-Source: "{#AmdDir}\alien-cli.exe"; DestDir: "{app}"; DestName: "alien-cli-amd.exe"; Flags: ignoreversion
-Source: "{#AmdDir}\amdhip64*.dll"; DestDir: "{app}"; Flags: ignoreversion
-#endif
+Source: "{#BuildDir}\alien.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BuildDir}\alien-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BuildDir}\*.dll"; Excludes: "gtest*.dll,gmock*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RootDir}\resources\*"; Excludes: "\autosave"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RootDir}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 ; ALIEN looks for its resources in the working directory.
 [Icons]
-Name: "{group}\ALIEN"; Filename: "{app}\{code:GuiExe}"; WorkingDir: "{app}"; Tasks: startmenuicon
+Name: "{group}\ALIEN"; Filename: "{app}\alien.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
 Name: "{group}\{cm:UninstallProgram,ALIEN}"; Filename: "{uninstallexe}"; Tasks: startmenuicon
-Name: "{autodesktop}\ALIEN"; Filename: "{app}\{code:GuiExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\ALIEN"; Filename: "{app}\alien.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{code:GuiExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,ALIEN}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\alien.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,ALIEN}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\log.txt"
@@ -106,65 +96,6 @@ Type: files; Name: "{app}\profile.txt"
 Type: files; Name: "{app}\trace.txt"
 
 [Code]
-#ifdef WithAmd
-const
-  NvidiaPciVendorId = '10DE';
-  AmdPciVendorId = '1002';
-
-var
-  PreselectAmd: Boolean;
-
-function CountGpus(const Wmi: Variant; const PciVendorId: String): Integer;
-begin
-  Result := Wmi.ExecQuery('SELECT Name FROM Win32_VideoController WHERE PNPDeviceID LIKE "%VEN_' + PciVendorId + '%"').Count;
-end;
-
-function HasAmdButNoNvidiaGpu: Boolean;
-var
-  Locator, Wmi: Variant;
-begin
-  try
-    Locator := CreateOleObject('WbemScripting.SWbemLocator');
-    Wmi := Locator.ConnectServer('.', 'root\CIMV2');
-    Result := (CountGpus(Wmi, NvidiaPciVendorId) = 0) and (CountGpus(Wmi, AmdPciVendorId) > 0);
-  except
-    Result := False;
-  end;
-end;
-
-function GpuTaskGivenOnCommandLine: Boolean;
-var
-  Tasks: String;
-begin
-  Tasks := Lowercase(ExpandConstant('{param:TASKS}') + ',' + ExpandConstant('{param:MERGETASKS}'));
-  Result := (Pos('nvidia', Tasks) > 0) or (Pos('amd', Tasks) > 0);
-end;
-
-procedure InitializeWizard;
-begin
-  PreselectAmd := (WizardForm.PrevAppDir = '') and not GpuTaskGivenOnCommandLine and HasAmdButNoNvidiaGpu;
-end;
-
-// The task list is filled only after the folder page, also in silent installs, which pass through the pages as well.
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if (CurPageID = wpSelectTasks) and PreselectAmd then
-  begin
-    PreselectAmd := False;
-    WizardSelectTasks('!nvidia,amd');
-  end;
-end;
-#endif
-
-function GuiExe(Param: String): String;
-begin
-  Result := 'alien.exe';
-#ifdef WithAmd
-  if WizardIsTaskSelected('amd') then
-    Result := 'alien-amd.exe';
-#endif
-end;
-
 function ContainsNonAsciiCharacters(const Text: String): Boolean;
 var
   I: Integer;

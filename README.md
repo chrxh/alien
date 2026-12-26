@@ -38,7 +38,7 @@ The development is driven by the desire to better understand the conditions for 
 
 ### Physics on the GPU
 - Particle-based simulation of soft and rigid bodies, fluids, adhesion, fracture and damage
-- Millions of particles in real time, written entirely in CUDA and also available for AMD GPUs
+- Millions of particles in real time, written entirely in CUDA
 - Rendering and post-processing via Vulkan with CUDA-Vulkan interoperability
 - Ray tracing: living tissue, glowing nebulae, and shafts of light and shadow
 - Real-time interaction with the running simulation
@@ -121,18 +121,18 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 
 ### Supported platforms
 
-|                    | NVIDIA GPU (CUDA)                   | AMD GPU (HIP or SCALE)              |
+|                    | NVIDIA GPU                          | Other GPUs                          |
 | ------------------ | ----------------------------------- | ----------------------------------- |
-| **Windows**        | nightly build or build from sources | nightly build or build from sources |
-| **Linux**          | build from sources                  | build from sources                  |
+| **Windows**        | nightly build or build from sources | not available                       |
+| **Linux**          | build from sources                  | not available                       |
 | **Browser**        | build from sources (experimental)   | build from sources (experimental)   |
 | **Cloud instance** | Docker image, CLI only              | not available                       |
 
-NVIDIA: compute capability 7.5 or higher, i.e. GeForce GTX 16 series, RTX 20 series or newer ([list of supported GPUs](https://en.wikipedia.org/wiki/CUDA#GPUs_supported)). AMD: RDNA2 or newer. Support for AMD GPUs is experimental, so ALIEN may run slowly or crash.
+Except for the browser version, ALIEN requires compute capability 7.5 or higher, i.e. GeForce GTX 16 series, RTX 20 series or newer ([list of supported GPUs](https://en.wikipedia.org/wiki/CUDA#GPUs_supported)).
 
 ### Windows: nightly build
 
-Download and run https://alien-project.org/files/alien-setup.exe, which is built every night from the `develop` branch. It installs ALIEN for the current user without administrator rights, asks for the graphics card (NVIDIA, or AMD as an experimental option) and creates a Start menu entry and, if desired, a desktop shortcut. ALIEN is uninstalled under *Settings > Apps* or with *Uninstall ALIEN* in the Start menu.
+Download and run https://alien-project.org/files/alien-setup.exe, which is built every night from the `develop` branch. It installs ALIEN for the current user without administrator rights and creates a Start menu entry and, if desired, a desktop shortcut. ALIEN is uninstalled under *Settings > Apps* or with *Uninstall ALIEN* in the Start menu.
 
 If the program crashes for an unknown reason, please refer to the [troubleshooting](#-troubleshooting) section below.
 
@@ -164,14 +164,14 @@ git clone --recursive https://github.com/chrxh/alien.git
 The `--recursive` parameter is necessary to check out the vcpkg submodule as well. Submodules are not updated by a plain `git pull`, so use `git pull --recurse-submodules` instead.
 
 **Prerequisites**
-- [CUDA Toolkit 11.2+](https://developer.nvidia.com/cuda-downloads) for NVIDIA GPUs, or [ROCm 7.2+](https://rocm.docs.amd.com/) providing HIP for AMD GPUs
+- [CUDA Toolkit 11.2+](https://developer.nvidia.com/cuda-downloads)
 - Windows: [Visual Studio](https://visualstudio.microsoft.com/vs/) with the "Desktop development with C++" and "C++ CMake tools for Windows" components (the latter ships Ninja). The MSVC environment must be active while building.
 - Linux: GCC, ninja-build, pkg-config and the X11 development libraries:
   ```
   sudo apt-get install ninja-build libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev libglu-dev libxcb1-dev pkg-config
   ```
 
-**NVIDIA GPUs (CUDA)**
+**Windows and Linux (CUDA)**
 
 On Windows, just run `build-windows-ninja.bat` from the repository root. It sets up the MSVC environment and locates Ninja and CMake from your Visual Studio installation automatically.
 
@@ -181,24 +181,6 @@ cmake --preset ninja
 cmake --build --preset ninja-release
 ```
 The executable is written to `build-ninja/Release/` (`alien.exe` on Windows, `alien` on Linux) and has to be started from there, otherwise it will not find the resource folder.
-
-**AMD GPUs (HIP)**
-
-On Windows, run `build-windows-ninja.bat HIP`. On Linux:
-```
-cmake --preset ninja-hip -DCMAKE_HIP_ARCHITECTURES="gfx10-3-generic;gfx11-generic;gfx12-generic" -DCMAKE_PREFIX_PATH=/opt/rocm
-cmake --build --preset ninja-hip-release
-```
-The executable is written to `build-ninja-hip/Release/`. The architecture list covers RDNA2, RDNA3 and RDNA4. If `rocminfo` also shows an older AMD GPU, for example the integrated Vega graphics of many Ryzen processors, add its gfx name to the list. Adjust `/opt/rocm` if ROCm is installed elsewhere.
-
-**AMD GPUs (SCALE)**
-
-Alternatively, the unchanged CUDA sources can be compiled for AMD GPUs with [SCALE](https://docs.scale-lang.com) (Linux), whose `nvcc` is a drop-in replacement for the NVIDIA one:
-```
-cmake --preset ninja -DCMAKE_CUDA_COMPILER=/opt/scale/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=gfx1100
-cmake --build --preset ninja-release
-```
-Replace `gfx1100` with the architecture of your GPU, which `rocminfo` shows.
 
 **Browser (WebGPU)**
 
@@ -214,7 +196,7 @@ The last command makes ALIEN available at http://localhost:8080. After the start
 
 ### Command-line interface
 
-Besides the graphical program, ALIEN includes `alien-cli` (on Windows `alien-cli.exe` for NVIDIA and `alien-cli-amd.exe` for AMD), which runs simulations without a window. It is useful for long experiments, performance measurements and the automated evaluation of simulations with different parameters. For example,
+Besides the graphical program, ALIEN includes `alien-cli` (on Windows `alien-cli.exe`), which runs simulations without a window. It is useful for long experiments, performance measurements and the automated evaluation of simulations with different parameters. For example,
 ```
 alien-cli -i example.sim -o output.sim -t 1000
 ```
@@ -233,7 +215,7 @@ The same chapters can also be read here on GitHub in [resources/docs](resources/
 ## 🔎 Troubleshooting
 
 If ALIEN does not start or crashes, please make sure that:
-1) You have a supported graphics card: an NVIDIA GPU with compute capability 7.5 or higher (for example GeForce GTX 16 or RTX 20 series) or an AMD GPU of the RDNA2 generation or newer.
+1) You have a supported graphics card: an NVIDIA GPU with compute capability 7.5 or higher (for example GeForce GTX 16 or RTX 20 series).
 2) You have the latest graphics driver installed. It has to support Vulkan 1.3.
 3) The name of the installation directory (including the parent directories) contains no non-English characters. On Windows, the user name should not contain such characters either.
 4) ALIEN has write access to its own directory.

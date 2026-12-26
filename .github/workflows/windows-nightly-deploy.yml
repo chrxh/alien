@@ -16,9 +16,6 @@ env:
   BUILD_TYPE: Release
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   MCP_AUTH_TOKEN: ${{ secrets.MCP_AUTH_TOKEN }}
-  # AMD build: the generic targets each cover a whole GPU family and all of them
-  # go into one fat binary, so a single alien-amd.exe runs on RDNA2, RDNA3 and RDNA4.
-  HIP_ARCHS: gfx10-3-generic;gfx11-generic;gfx12-generic
   # The runner shares its machine with other work. With one job per core the
   # compilers exhaust the commit limit (C3859 "Failed to create virtual memory for PCH").
   BUILD_JOBS: 16
@@ -49,19 +46,6 @@ jobs:
           throw "Tag $env:TAG does not match ProgramVersion $version in source/Base/Resources.cpp"
         }
 
-    # Fail before the (lengthy) CUDA build rather than after it.
-    - name: Check ROCm/HIP prerequisites
-      shell: pwsh
-      run: |
-        if (-not $env:HIP_PATH) {
-          throw "HIP_PATH is not set. Install the AMD HIP SDK for Windows on the runner."
-        }
-        # external/hip/hip_link_win.py wraps the HIP link step on Windows.
-        if (-not (Get-Command python -ErrorAction SilentlyContinue) -and
-            -not (Get-Command python3 -ErrorAction SilentlyContinue)) {
-          throw "No Python interpreter on PATH; it is required by external/hip/hip_link_win.py."
-        }
-
     - name: Unshallow vcpkg submodule
       shell: pwsh
       run: |
@@ -73,15 +57,9 @@ jobs:
       shell: pwsh
       run: .github/scripts/bootstrap-vcpkg.ps1
 
-    - name: Build for NVIDIA GPUs (Ninja, CUDA)
+    - name: Build (Ninja, CUDA)
       shell: cmd
       run: build-windows-ninja.bat ${{ env.BUILD_TYPE }} ${{ env.BUILD_JOBS }}
-
-    - name: Build for AMD GPUs (Ninja, HIP)
-      shell: cmd
-      env:
-        ALIEN_HIP_ARCH: ${{ env.HIP_ARCHS }}
-      run: build-windows-ninja.bat ${{ env.BUILD_TYPE }} HIP ${{ env.BUILD_JOBS }}
 
     - name: Package deployment
       shell: pwsh
@@ -90,19 +68,10 @@ jobs:
         # are already laid out next to the build output by the CMake POST_BUILD
         # steps, so the Release dir is the complete deployment payload.
         $payload = "build-ninja/${{ env.BUILD_TYPE }}"
-        $amdPayload = "build-ninja-hip/${{ env.BUILD_TYPE }}"
-
-        # The AMD build produces the same executables from the same sources, only
-        # compiled for AMD GPUs, so they join the payload under distinct names and
-        # share the resources and the vcpkg runtime DLLs. Their GPU runtime
-        # (amdhip64_*.dll) is the counterpart of the CUDA one and has to come along.
-        Copy-Item "$amdPayload/alien.exe" "$payload/alien-amd.exe" -Force
-        Copy-Item "$amdPayload/alien-cli.exe" "$payload/alien-cli-amd.exe" -Force
-        Copy-Item "$amdPayload/amdhip64*.dll" $payload -Force
 
         # Guard against shipping an archive that only runs on a machine which has
         # the CUDA toolkit or the Visual C++ redistributable installed.
-        $required = @("alien.exe", "alien-cli.exe", "alien-amd.exe", "alien-cli-amd.exe", "cudart64_*.dll", "amdhip64*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "resources")
+        $required = @("alien.exe", "alien-cli.exe", "cudart64_*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "resources")
         $missing = $required | Where-Object { -not (Get-ChildItem -Path "$payload/$_" -ErrorAction SilentlyContinue) }
         if ($missing) { throw "Deployment payload is incomplete, missing: $($missing -join ', ')" }
 
@@ -127,7 +96,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "FTP upload failed (curl exit $LASTEXITCODE)" }
 
     # Built after the zip upload, so that the zip is still published on a runner
-    # without Inno Setup. It packages build-ninja and build-ninja-hip.
+    # without Inno Setup. It packages build-ninja.
     - name: Build installer (Inno Setup)
       shell: cmd
       run: installer\build-installer.bat

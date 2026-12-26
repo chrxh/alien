@@ -768,33 +768,12 @@ namespace
 {
     std::string getArchitectureDescription(cudaDeviceProp const& prop)
     {
-#if defined(USE_HIP)
-        return std::string("architecture ") + prop.gcnArchName;
-#elif defined(USE_WEBGPU)
+#if defined(USE_WEBGPU)
         return "WebGPU";
 #else
         return "compute capability " + std::to_string(prop.major) + "." + std::to_string(prop.minor);
 #endif
     }
-
-#if defined(USE_HIP)
-    void checkGpuCodeForDevice(int deviceNumber)
-    {
-        cudaDeviceProp prop;
-        CHECK_FOR_DEVICE_ERRORS(cudaGetDeviceProperties(&prop, deviceNumber));
-        CHECK_FOR_DEVICE_ERRORS(cudaSetDevice(deviceNumber));
-
-        cudaFuncAttributes attributes;
-        auto result = cudaFuncGetAttributes(&attributes, reinterpret_cast<void const*>(cudaNextTimestep_physics_calcFluidForces));
-        if (result == cudaErrorNoKernelImageForDevice || result == cudaErrorInvalidDeviceFunction || result == cudaErrorInvalidPtx) {
-            throw std::runtime_error(
-                "The GPU code of this build could not be loaded for " + std::string(prop.name) + " (" + getArchitectureDescription(prop) + "). "
-                + "A build from the sources needs the architectures of all AMD GPUs of this computer in CMAKE_HIP_ARCHITECTURES, integrated ones included. "
-                + "Error code: " + std::to_string(result));
-        }
-        CHECK_FOR_DEVICE_ERRORS(result);
-    }
-#endif
 }
 
 auto _SimulationCudaFacade::checkAndReturnGpuInfo() -> GpuInfo
@@ -845,11 +824,7 @@ auto _SimulationCudaFacade::checkAndReturnGpuInfo() -> GpuInfo
             std::memcpy(result.gpuUuid.data(), &prop.uuid, result.gpuUuid.size());
         }
     }
-#if defined(USE_HIP)
-    checkGpuCodeForDevice(result.deviceNumber);
-#elif !defined(USE_WEBGPU)
-    // The CUDA compute-capability heuristic (major*100+minor, gated at >= 705)
-    // is meaningless for AMD GPUs, where prop.major/minor encode the gfx arch.
+#if !defined(USE_WEBGPU)
     if (selectedComputeCapability < 705) {
         throw std::runtime_error("No CUDA device with compute capability of 7.5 or higher found.");
     }
@@ -1313,8 +1288,7 @@ void _SimulationCudaFacade::reportProfilingContext()
     auto const numBlocks = std::max(1, _settings.kernelLaunchSettings.numBlocks);
     profiler.setReportEntry("objects per block", std::to_string(entities.objects.getNumEntries_host() / static_cast<uint64_t>(numBlocks)));
 
-#if !defined(USE_HIP) && !defined(USE_WEBGPU)
-    // The occupancy query would need a HIP counterpart; the kernels only misbehave on NVIDIA hardware anyway.
+#if !defined(USE_WEBGPU)
     // Blackwell keeps a single block resident per SM for the fluid kernels even though the budgets below allow far
     // more, which is what made them collapse there. The table shows what each block size buys on the machine at
     // hand and therefore why KernelLaunchSettingsService picked the entry reported as "fluid warps per block".

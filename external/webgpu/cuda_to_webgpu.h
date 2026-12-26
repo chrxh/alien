@@ -285,11 +285,8 @@ enum cudaError
     cudaErrorMemoryAllocation = 2,
     cudaErrorInitializationError = 3,
     cudaErrorInsufficientDriver = 35,
-    cudaErrorNoKernelImageForDevice = 209,
-    cudaErrorInvalidPtx = 218,
     cudaErrorUnsupportedPtxVersion = 222,
     cudaErrorOperatingSystem = 304,
-    cudaErrorInvalidDeviceFunction = 98,
     cudaErrorIllegalAddress = 700,
     cudaErrorLaunchFailure = 719,
 };

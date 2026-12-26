@@ -6,17 +6,17 @@ Solutions for the most common problems. Terms such as flashback or head cell are
 
 Please make sure that:
 
-1. You have a supported graphics card. For NVIDIA, this is a GPU with compute capability 7.5 or higher, for example from the GeForce GTX 16 series, the RTX 20 series or newer. For AMD, it is a GPU of the RDNA2 generation or newer, for example from the Radeon RX 6000 series. Support for AMD GPUs is experimental, so ALIEN may run slowly or crash on them. On Windows, *alien.exe* is for NVIDIA and *alien-amd.exe* for AMD.
+1. You have a supported graphics card. This is an NVIDIA GPU with compute capability 7.5 or higher, for example from the GeForce GTX 16 series, the RTX 20 series or newer.
 2. The latest graphics driver is installed.
 3. The installation folder and its parent folders contain no non-English characters. On Windows, the user name should not contain such characters either.
 4. ALIEN has write access to its own folder.
 5. ALIEN is started from its own folder, for example with the Start menu entry or with a double click on the program file. Otherwise it does not find its *resources* folder and closes right away.
 6. With several graphics cards, the primary monitor is connected to the card that ALIEN uses. ALIEN computes on a dedicated card and prefers the one with the highest compute capability. It also renders on this card if the card can show the window, which is the case when the primary monitor is connected to it. Otherwise ALIEN renders on another card, which slows it down.
-7. On computers with integrated and dedicated graphics, ALIEN runs on the dedicated card. On Windows, you can set this in the *Graphics settings* by adding *alien.exe*, or *alien-amd.exe* for an AMD card, and choosing *High performance*.
+7. On computers with integrated and dedicated graphics, ALIEN runs on the dedicated card. On Windows, you can set this in the *Graphics settings* by adding *alien.exe* and choosing *High performance*.
 
 If the problem persists, enable **Settings > Debug mode**, reproduce the problem and attach *log.txt* and *trace.txt* from the ALIEN folder to a GitHub issue. ALIEN replaces *log.txt* at every start, so copy the file before you start ALIEN again.
 
-ALIEN switches **Debug mode** off again at the next start. If ALIEN crashes before you can use the menu, start it with the option -d to switch on debug mode from the beginning. To do this, open a command prompt in the ALIEN folder and enter `alien.exe -d`, or `alien-amd.exe -d` for AMD.
+ALIEN switches **Debug mode** off again at the next start. If ALIEN crashes before you can use the menu, start it with the option -d to switch on debug mode from the beginning. To do this, open a command prompt in the ALIEN folder and enter `alien.exe -d`.
 
 ## Nothing moves
 
