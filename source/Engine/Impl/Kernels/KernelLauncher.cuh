@@ -29,18 +29,29 @@ struct LaunchConfig
 template <typename Kernel, typename... Args>
 void launchKernel(char const* name, Kernel kernel, LaunchConfig const& config, cudaStream_t stream, Args const&... args)
 {
-    if (!GlobalSettings::get().isDebugMode()) {
+    auto launch = [&] {
+#ifdef USE_WEBGPU
+        webgpu::launch(name, kernel, config.gridSize, config.blockSize, args...);
+#else
         kernel<<<config.gridSize, config.blockSize, 0, stream>>>(args...);
+#endif
+    };
+    if (!GlobalSettings::get().isDebugMode()) {
+        launch();
         return;
     }
     KernelTracer::get().traceBegin(name);
     auto const start = std::chrono::steady_clock::now();
-    kernel<<<config.gridSize, config.blockSize, 0, stream>>>(args...);
+    launch();
+#ifdef USE_WEBGPU
+    CHECK_FOR_DEVICE_ERRORS(webgpu::waitForKernels());
+#else
     if (stream != nullptr) {
         CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(stream));
     } else {
         CHECK_FOR_DEVICE_ERRORS(cudaDeviceSynchronize());
     }
+#endif
     auto const duration = std::chrono::steady_clock::now() - start;
     KernelProfiler::get().record(name, duration, config.gridSize, config.blockSize);
     KernelTracer::get().traceEnd(duration);

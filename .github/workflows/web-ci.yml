@@ -1,0 +1,101 @@
+name: web-build-and-tests
+
+# Builds the web version and runs its tests in headless Chrome. The EngineTests occupy the GPU for
+# several minutes, so they only run at night or if the workflow is started by hand. They need the
+# Windows runner because Chrome finds no GPU on the Linux runner.
+
+on:
+  push:
+    branches: [ develop ]
+  pull_request:
+    branches: [ develop ]
+  schedule:
+    - cron: '0 0 * * *'
+      timezone: 'Europe/Berlin'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  web-build-and-tests:
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 120
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        clean: false
+        fetch-depth: 0
+
+    - name: Unshallow vcpkg submodule
+      run: |
+        cd external/vcpkg
+        git fetch --unshallow || true
+
+    - name: Install packages
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends ninja-build
+        if ! command -v google-chrome; then
+          wget -qO "$RUNNER_TEMP/google-chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
+        fi
+
+    # Remains on the runner between the runs like the build tree, which belongs to one version of the SDK
+    - name: Install Emscripten SDK
+      run: |
+        EMSDK="$RUNNER_TOOL_CACHE/emsdk-$EMSDK_VERSION"
+        if [ ! -d "$EMSDK" ]; then
+          rm -rf build-web
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$EMSDK"
+        fi
+        "$EMSDK/emsdk" install "$EMSDK_VERSION"
+        "$EMSDK/emsdk" activate "$EMSDK_VERSION"
+        echo "EMSDK=$EMSDK" >> "$GITHUB_ENV"
+
+    - name: Bootstrap vcpkg
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: .github/scripts/bootstrap-vcpkg.sh
+
+    - name: Configure CMake
+      run: cmake --preset web
+
+    - name: Build
+      run: cmake --build --preset web -j $(( $(nproc) / 2 ))
+
+    - name: Run tests
+      run: |
+        for suite in BaseTests DataTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests; do
+          python3 external/webgpu/run_tests.py build-web "$suite"
+        done
+
+    - uses: actions/upload-artifact@v7
+      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      with:
+        name: web-engine-tests
+        path: |
+          build-web/EngineTests.*
+          external/webgpu/run_tests.py
+        retention-days: 1
+
+  web-engine-tests:
+    needs: web-build-and-tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 120
+
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: web-engine-tests
+        path: web-engine-tests
+
+    - name: Run EngineTests
+      shell: pwsh
+      run: python web-engine-tests/external/webgpu/run_tests.py web-engine-tests/build-web EngineTests --pages 6 --hardware

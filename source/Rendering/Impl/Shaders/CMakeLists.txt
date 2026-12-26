@@ -57,6 +57,7 @@ add_library(Shaders INTERFACE
     RayTracingPrepareCS.h
     RayTracingPresentFS.h
     RayTracingPresentVS.h
+    RayTracingSceneGridCS.h
     RayTracingShadowGridCS.h
     RayTracingTissueCS.h
     SelectedConnectionFS.h

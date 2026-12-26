@@ -250,10 +250,11 @@ def test_history_is_empty_without_snapshots(app_client):
     assert _history(app_client) == []
 
 
-def test_history_is_readable_from_other_origins(app_client):
-    resp = app_client.get("/getactivesimulatorhistory", headers={"Origin": "null"})
+def test_responses_are_readable_from_other_origins(app_client):
+    for path in ("/getactivesimulatorhistory", "/downloadcontent?id=1"):
+        resp = app_client.get(path, headers={"Origin": "https://example.org"})
 
-    assert resp.headers["access-control-allow-origin"] == "*"
+        assert resp.headers["access-control-allow-origin"] == "*"
 
 
 def test_snapshots_store_the_active_simulator_count(app_client, monkeypatch):

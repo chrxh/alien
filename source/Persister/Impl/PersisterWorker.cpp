@@ -260,6 +260,18 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, SaveSi
     }
 }
 
+namespace
+{
+    void initSimulation(SimulationDesc const& simulation)
+    {
+        _SimulationFacade::get()->closeSimulation();
+        _SimulationFacade::get()->newSimulation(simulation._timestep, simulation._worldSize, simulation._simulationParameters);
+        _SimulationFacade::get()->setSimulationData(simulation._mainData);
+        _SimulationFacade::get()->setStatisticsHistory(simulation._statistics);
+        _SimulationFacade::get()->setRealTime(simulation._realTime);
+    }
+}
+
 auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSimulationRequest const& request) -> PersisterRequestResultOrError
 {
     UnlockGuard unlockGuard(lock);
@@ -274,11 +286,7 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
         }
         if (requestData.initSimulation) {
             try {
-                _SimulationFacade::get()->closeSimulation();
-                _SimulationFacade::get()->newSimulation(deserializedData._timestep, deserializedData._worldSize, deserializedData._simulationParameters);
-                _SimulationFacade::get()->setSimulationData(deserializedData._mainData);
-                _SimulationFacade::get()->setStatisticsHistory(deserializedData._statistics);
-                _SimulationFacade::get()->setRealTime(deserializedData._realTime);
+                initSimulation(deserializedData);
             } catch (CudaMemoryAllocationException const& exception) {
                 return std::make_shared<_PersisterRequestError>(
                     request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{exception.what()});
@@ -382,6 +390,14 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
             log(Priority::Important, "browser: get resource with id=" + requestData.resourceId + " from simulation cache");
             std::swap(deserializedSimulation, *cachedSimulation);
             NetworkService::get().incDownloadCounter(requestData.resourceId);
+        }
+        if (requestData.initSimulation) {
+            try {
+                initSimulation(deserializedSimulation);
+            } catch (std::exception const& exception) {
+                return std::make_shared<_PersisterRequestError>(
+                    request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{exception.what()});
+            }
         }
         resultData.resourceData.emplace<SimulationDesc>(std::move(deserializedSimulation));
     } else {

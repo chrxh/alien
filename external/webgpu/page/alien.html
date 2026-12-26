@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALIEN</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #00001a; color: #c8d0e0; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+    #status { position: fixed; inset: 0; box-sizing: border-box; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; text-align: center; background: #00001a; }
+    #status[hidden], #loading[hidden], #consent[hidden], #notice[hidden] { display: none; }
+    #loading { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    #consent { max-width: 620px; text-align: left; line-height: 1.5; }
+    #consent h1 { margin: 0; font-size: 26px; color: #ffffff; }
+    #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
+    #consent h2 { margin: 20px 0 4px; font-size: 17px; color: #50d0c0; }
+    #consent p { margin: 0 0 8px; }
+    #consent ul { margin: 8px 0; padding-left: 20px; font-size: 14px; }
+    #consent details { margin-bottom: 12px; }
+    #consent summary { cursor: pointer; }
+    #consent a { color: #80c0ff; }
+    #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
+    #consent button { flex: 1; min-width: 180px; }
+    #status progress { width: min(320px, 80vw); }
+    #status pre { max-width: 90vw; max-height: 40vh; overflow: auto; text-align: left; font-size: 12px; }
+    #status button { padding: 8px 20px; font: inherit; }
+    #notice { position: fixed; left: 50%; top: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-radius: 6px; background: #502020f0; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="status">
+    <div id="loading"><div id="activity">Loading ALIEN</div><progress id="progress"></progress></div>
+    <div id="consent" hidden>
+        <h1>ALIEN in the browser <small>Experimental</small></h1>
+        <p>This version is experimental. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Other browsers, operating systems and graphics cards are untested. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start.</p>
+        <p>For the full CUDA performance, AI agents via MCP and the console mode, use the <a href="https://alien-project.org/#download" target="_blank" rel="noopener">desktop version</a>.</p>
+        <h2>Storage in this browser</h2>
+        <p>ALIEN permanently stores your simulations and settings in this browser in order to continue where you left off. It uses no tracking or analytics. ALIEN needs this storage and only starts with your consent.</p>
+        <p>You can withdraw your consent at any time. To do so, exit ALIEN and select “Withdraw consent and delete data”.</p>
+        <h2>Connection to the ALIEN server</h2>
+        <p>After the start, ALIEN connects to the ALIEN server to show the simulations of the community and to count active simulators. Your IP address is transmitted in the process.</p>
+        <details>
+            <summary>Which data are processed?</summary>
+            <ul>
+                <li>Stored in this browser are your simulations, autosaves and settings, a random installation ID and the time of your consent. If you log in with “Remember” enabled, your user name and password are stored as well.</li>
+                <li>The data are kept until you withdraw your consent or delete the website data. The browser may also delete them when the disk space gets low.</li>
+                <li>The legal basis of the storage is your consent under Section 25(1) TDDDG and Art. 6(1)(a) GDPR. A withdrawal does not affect the lawfulness of the storage before.</li>
+                <li>The server api.alien-project.org receives your IP address and the program version. It receives the installation ID if you react to simulations without an account, and further data only if you use an account or upload something. The legal basis is Art. 6(1)(f) GDPR and for accounts and uploads Art. 6(1)(b) GDPR. The counting can be switched off in the network settings of ALIEN.</li>
+                <li>The controller is Christian Heinemann. The contact data are in the legal notice, your rights are described in the privacy policy.</li>
+            </ul>
+        </details>
+        <p><a href="https://alien-project.org/privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="https://alien-project.org/legal-notice.html" target="_blank" rel="noopener">Legal notice</a></p>
+        <div><button id="agree">Agree and start</button><button id="decline">Decline</button></div>
+    </div>
+</div>
+<div id="notice" hidden><span id="noticeText"></span><button id="closeNotice">Close</button></div>
+<script>
+    const status = document.getElementById("status");
+    const consentKey = "alien.storageConsent";
+    // Has to be increased if the users have to agree again because the text of the consent has changed
+    const consentVersion = "1";
+    const log = [];
+    let isRunning = false;
+    let isStopped = false;
+
+    async function getStoredDatabases() {
+        const databases = await indexedDB.databases();
+        return databases.map((database) => database.name).filter((name) => name.startsWith("/alien/"));
+    }
+
+    // Is also possible if the program has not been started. No other tab may use the storage at the same time.
+    async function deleteStorage() {
+        if (Module.closeStorage) {
+            Module.closeStorage();
+        } else {
+            await new Promise((resolve, reject) => {
+                const lockUntilPageIsClosed = () => { Module.closeStorage = () => {}; resolve(); return new Promise(() => {}); };
+                navigator.locks.request("alien-storage", { signal: AbortSignal.timeout(3000) }, lockUntilPageIsClosed).catch(reject);
+            });
+        }
+        await Promise.all((await getStoredDatabases()).map((name) => new Promise((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(name);
+            request.onsuccess = resolve;
+            request.onerror = request.onblocked = reject;
+        })));
+    }
+
+    // Replaces the program. The first message names the cause, further ones are consequences.
+    function showMessage(text, details) {
+        if (isStopped) {
+            return;
+        }
+        isStopped = true;
+        isRunning = false;
+        const message = document.createElement("div");
+        message.textContent = text;
+        const button = document.createElement("button");
+        button.textContent = "Reload";
+        button.onclick = () => location.reload();
+        status.replaceChildren(message, button);
+        const withdraw = document.createElement("button");
+        withdraw.textContent = "Withdraw consent and delete data";
+        withdraw.hidden = true;
+        withdraw.onclick = async () => {
+            if (confirm("All simulations and settings that ALIEN has stored in this browser will be deleted. This cannot be undone.")) {
+                localStorage.removeItem(consentKey);
+                try {
+                    await deleteStorage();
+                    withdraw.hidden = true;
+                    message.textContent = "Your consent has been withdrawn. ALIEN has deleted its data in this browser.";
+                } catch {
+                    message.textContent = "Your consent has been withdrawn, but the data could not be deleted. Close all other tabs with ALIEN and try it again.";
+                }
+            }
+        };
+        status.append(withdraw);
+        getStoredDatabases().then((names) => withdraw.hidden = names.length === 0 && !localStorage.getItem(consentKey));
+        if (details) {
+            const element = document.createElement("pre");
+            element.textContent = details;
+            status.append(element);
+        }
+        status.hidden = false;
+    }
+
+    function showProgress(text, value, max) {
+        const progress = document.getElementById("progress");
+        if (progress) {
+            document.getElementById("activity").textContent = text;
+            progress.max = max;
+            progress.value = value;
+        }
+    }
+
+    // The simulation and the settings are still being stored when the program has ended
+    function showEnd() {
+        if (Module.isStorageBusy?.()) {
+            setTimeout(showEnd, 50);
+        } else {
+            showMessage("ALIEN has been closed.");
+        }
+    }
+
+    // Is shown on top of the running program
+    function showNotice(text) {
+        document.getElementById("noticeText").textContent = text;
+        document.getElementById("notice").hidden = false;
+    }
+    document.getElementById("closeNotice").onclick = () => document.getElementById("notice").hidden = true;
+
+    // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
+    async function requestStorageConsent() {
+        if (!localStorage.getItem(consentKey)?.startsWith(consentVersion + " ")) {
+            const loading = document.getElementById("loading");
+            const consent = document.getElementById("consent");
+            loading.hidden = true;
+            consent.hidden = false;
+            const agreed = await new Promise((resolve) => {
+                document.getElementById("agree").onclick = () => resolve(true);
+                document.getElementById("decline").onclick = () => resolve(false);
+            });
+            consent.hidden = true;
+            loading.hidden = false;
+            if (!agreed) {
+                showMessage("ALIEN has not been started because it needs permanent storage in this browser.");
+                return new Promise(() => {});
+            }
+            localStorage.setItem(consentKey, consentVersion + " " + new Date().toISOString());
+        }
+
+        // Some browsers ask the user again. Others decide on their own and may delete the files when the disk space gets low.
+        const activity = document.getElementById("activity");
+        activity.textContent = "Waiting for the permission of the browser to store data permanently";
+        if (!await navigator.storage.persist() && (await navigator.permissions.query({ name: "persistent-storage" })).state === "denied") {
+            localStorage.removeItem(consentKey);
+            throw new Error("Permanent storage denied");
+        }
+        activity.textContent = "Loading ALIEN";
+    }
+
+    function addToLog(text) {
+        log.push(text);
+        if (log.length > 200) {
+            log.shift();
+        }
+    }
+
+    var Module = {
+        canvas: document.getElementById("canvas"),
+        preRun: [],
+        showMessage,
+        showNotice,
+        requestStorageConsent: () => requestStorageConsent().catch(() => {
+            showMessage("ALIEN has not been started because the browser denies permanent storage. Allow it for this page in the settings of the browser.");
+            return new Promise(() => {});
+        }),
+        arguments: new URLSearchParams(location.search).getAll("argument"),
+        print: (text) => { addToLog(text); console.log(text); },
+        printErr: (text) => { addToLog(text); console.warn(text); },
+        setStatus: (text) => {
+            const match = /^(.*)\((\d+(?:\.\d+)?)\/(\d+)\)$/.exec(text);
+            if (match) {
+                showProgress("Loading ALIEN", Number(match[2]), Number(match[3]));
+            }
+        },
+        onAbort: (reason) => showMessage("ALIEN has stopped because of an error.", String(reason) + "\n\n" + log.join("\n")),
+        onExit: (code) => code === 0 ? showEnd() : showMessage("ALIEN has stopped because of an error.", log.join("\n")),
+        // serve.py passes the requests on to the server, which only accepts some of them from the pages of other origins
+        mapServerAddress: (url) => ["localhost", "127.0.0.1"].includes(location.hostname) ? url.replace("https://api.alien-project.org/", "/api/") : url,
+        onFirstFrame: () => {
+            if (!isStopped) {
+                isRunning = true;
+                status.hidden = true;
+                Module.canvas.focus();
+            }
+        },
+    };
+
+    window.addEventListener("unhandledrejection", (event) => showMessage("ALIEN has stopped because of an error.", String(event.reason?.stack ?? event.reason) + "\n\n" + log.join("\n")));
+    // Only the exit function of ALIEN saves the simulation
+    window.addEventListener("beforeunload", (event) => { if (isRunning || Module.isStorageBusy?.()) { event.preventDefault(); } });
+    window.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    // Keep the shortcuts of ALIEN from triggering functions of the browser
+    window.addEventListener("keydown", (event) => {
+        const reservedForBrowser = event.getModifierState("AltGraph") || (event.ctrlKey && (event.shiftKey || "cvxrtwn".includes(event.key.toLowerCase())));
+        const functionKey = ["F1", "F3", "F6", "F7", "F10"].includes(event.key);
+        if (functionKey || (!reservedForBrowser && (event.ctrlKey || event.altKey))) {
+            event.preventDefault();
+        }
+    });
+    window.addEventListener("paste", (event) => { Module.alienClipboard = event.clipboardData.getData("text/plain"); });
+
+    if (!navigator.gpu || !("Suspending" in WebAssembly)) {
+        showMessage("This browser does not support ALIEN. It needs WebGPU and JavaScript Promise Integration, which current versions of Chrome, Edge and Firefox offer.");
+        Module.preRun.push(() => addRunDependency("browser"));
+    }
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

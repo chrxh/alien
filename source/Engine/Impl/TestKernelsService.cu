@@ -4,6 +4,7 @@
 
 #include <Engine/Impl/Kernels/KernelLauncher.cuh>
 #include <Engine/Impl/Kernels/Macros.cuh>
+#include <Engine/Impl/Kernels/SimulationKernels.cuh>
 #include <Engine/Impl/Kernels/TestKernels.cuh>
 
 void TestKernelsService::init()
@@ -22,7 +23,18 @@ void TestKernelsService::testOnly_mutate(
     SimulationStatistics const& statistics,
     uint64_t objectId)
 {
+#ifdef USE_WEBGPU
+    LaunchConfig launchConfig{1, 1};
+    launchKernelOnDefaultStream(KERNEL(cudaTestPrepareMutation), launchConfig, data, objectId);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_mutateNodes), launchConfig, data);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_mutateNumNodes), launchConfig, data);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_mutateNodeSections), launchConfig, data);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_mutateRepetitions), launchConfig, data);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_mutateGenes), launchConfig, data);
+    launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_constructor_finishMutations), launchConfig, data, statistics);
+#else
     launchKernelOnDefaultStream(KERNEL(cudaTestMutate), LaunchConfig{launchSettings.numBlocks, NEURAL_NET_INPUTS}, data, statistics, objectId);
+#endif
 }
 
 void TestKernelsService::testOnly_voidUnreachableNodes(KernelLaunchSettings const& launchSettings, SimulationData const& data, uint64_t objectId)

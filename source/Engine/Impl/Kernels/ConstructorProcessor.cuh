@@ -12,8 +12,18 @@
 class ConstructorProcessor
 {
 public:
+    // The steps are distributed among two kernels in browsers because they need long to compile them in a single one
+    enum class ConstructionStep
+    {
+        All,
+        StartBranches,
+        ContinueBranches
+    };
+
     __inline__ __device__ static void processSpawnedSeeds(SimulationData& data);
     __inline__ __device__ static void checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
+    __inline__ __device__ static void adoptMutatedGenome(SimulationData& data, Creature* creature, Genome* mutatedGenome);
+    template <ConstructionStep Step = ConstructionStep::All>
     __inline__ __device__ static void construct(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void countConstructorsNeedingEnergy(SimulationData& data);
     __inline__ __device__ static void provideExternalEnergy(SimulationData& data);
@@ -45,11 +55,13 @@ private:
         float neededReservedEnergy;
     };
     __inline__ __device__ static void mutateCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview);
+    template <ConstructionStep Step>
     __inline__ __device__ static void constructCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview);
     __inline__ __device__ static void mutateGenome(SimulationData& data, SimulationStatistics& statistics, Object* object);
     __inline__ __device__ static Creature* findOrCreateNewCreature(SimulationData& data, SimulationStatistics& statistics, Object* object);
     __inline__ __device__ static ConstructionData createConstructionData(Object* object);
 
+    template <ConstructionStep Step>
     __inline__ __device__ static Object*
     tryConstructCell(SimulationData& data, SimulationStatistics& statistics, Object* hostObject, ConstructionData const& constructionData);
 
@@ -123,7 +135,7 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
 {
     // One thread block per constructor cell so that the whole block is available for genome mutation (see mutateCell).
     // The mutation requires NEURAL_NET_INPUTS threads, so the kernel is always launched with that block size.
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto const partition = calcBlockPartition(data.entities.objects.getNumOrigEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
@@ -154,6 +166,7 @@ __inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationD
     }
 }
 
+template <ConstructorProcessor::ConstructionStep Step>
 __inline__ __device__ void ConstructorProcessor::construct(SimulationData& data, SimulationStatistics& statistics, bool isPreview)
 {
     if (threadIdx.x != 0) {
@@ -170,7 +183,7 @@ __inline__ __device__ void ConstructorProcessor::construct(SimulationData& data,
         if (!cell.constructorAvailable || !cell.constructor.readyToConstruct) {
             continue;
         }
-        constructCell(data, statistics, object, isPreview);
+        constructCell<Step>(data, statistics, object, isPreview);
     }
 }
 
@@ -271,11 +284,14 @@ __inline__ __device__ void ConstructorProcessor::mutateCell(SimulationData& data
     mutateGenome(data, statistics, object);
 }
 
+template <ConstructorProcessor::ConstructionStep Step>
 __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview)
 {
     auto& constructor = object->typeData.cell.constructor;
 
-    constructor.offspring = findOrCreateNewCreature(data, statistics, object);
+    if constexpr (Step != ConstructionStep::ContinueBranches) {
+        constructor.offspring = findOrCreateNewCreature(data, statistics, object);
+    }
 
     // Check again after cloning the creature, because the offspring genome may diverge from the host genome.
     if (ConstructorHelper::isFinished(object, *constructor.offspring->genome)) {
@@ -283,7 +299,13 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
     }
 
     auto constructionData = createConstructionData(object);
-    if (tryConstructCell(data, statistics, object, constructionData)) {
+    if constexpr (Step == ConstructionStep::StartBranches) {
+        if (!constructionData.isFirstNodeOfFirstConcatenation) {
+            return;
+        }
+        constructor.readyToConstruct = false;
+    }
+    if (tryConstructCell<Step>(data, statistics, object, constructionData)) {
         object->typeData.cell.neuralActivity.signals[Channels::ConstructorSuccess] = 1;  // Successful
 
         alienAtomicAdd32(&constructionData.creature->numCells, static_cast<uint32_t>(1));
@@ -333,14 +355,23 @@ __inline__ __device__ void ConstructorProcessor::mutateGenome(SimulationData& da
     __syncthreads();
 
     if (clonedGenome != nullptr) {
+#ifdef USE_WEBGPU
+        data.genomeMutations.tryAddEntry({cell.creature, clonedGenome, 0.0f});
+#else
         MutationProcessor::applyMutations(data, statistics, cell.creature, clonedGenome);
         if (threadIdx.x == 0) {
-            cell.creature->genome = clonedGenome;
-            cell.creature->updateGenomeColorBitset();
-            data.mutatedGenomes.tryAddEntry(clonedGenome);
+            adoptMutatedGenome(data, cell.creature, clonedGenome);
         }
+#endif
     }
     __syncthreads();
+}
+
+__inline__ __device__ void ConstructorProcessor::adoptMutatedGenome(SimulationData& data, Creature* creature, Genome* mutatedGenome)
+{
+    creature->genome = mutatedGenome;
+    creature->updateGenomeColorBitset();
+    data.mutatedGenomes.tryAddEntry(mutatedGenome);
 }
 
 __inline__ __device__ Creature* ConstructorProcessor::findOrCreateNewCreature(SimulationData& data, SimulationStatistics& statistics, Object* object)
@@ -428,13 +459,14 @@ __inline__ __device__ ConstructorProcessor::ConstructionData ConstructorProcesso
     return result;
 }
 
+template <ConstructorProcessor::ConstructionStep Step>
 __inline__ __device__ Object*
 ConstructorProcessor::tryConstructCell(SimulationData& data, SimulationStatistics& statistics, Object* hostObject, ConstructionData const& constructionData)
 {
     if (!hostObject->tryLock()) {
         return nullptr;
     }
-    if (constructionData.isFirstNodeOfFirstConcatenation) {
+    if (Step == ConstructionStep::StartBranches || (Step == ConstructionStep::All && constructionData.isFirstNodeOfFirstConcatenation)) {
         auto newObject = startConstructionOnNewBranch(data, statistics, hostObject, constructionData);
 
         hostObject->releaseLock();

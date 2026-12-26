@@ -51,6 +51,7 @@ namespace
     }
 }
 
+#ifndef __EMSCRIPTEN__
 namespace
 {
     void setWindowIcon(GLFWwindow* window)
@@ -80,6 +81,7 @@ namespace
         }
     }
 }
+#endif
 
 void WindowController::init()
 {
@@ -120,7 +122,9 @@ void WindowController::init()
     if (_windowData.window == nullptr) {
         throw std::runtime_error("Failed to create window.");
     }
+#ifndef __EMSCRIPTEN__
     setWindowIcon(_windowData.window);
+#endif
 
     if (!isWindowedMode() && !isDesktopMode()) {
         auto userMode = getUserDefinedResolution();

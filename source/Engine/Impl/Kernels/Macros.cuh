@@ -80,14 +80,7 @@ void checkAndThrowError(T result)
 
 #define CHECK_FOR_DEVICE_ERRORS(val) checkAndThrowError((val))
 
-// Writing through a null pointer is undefined behavior that clang removes instead
-// of trapping (-Wnull-dereference), which would turn an aborted kernel into silent
-// memory corruption. Use the trap intrinsic of the respective backend.
-#ifdef USE_HIP
-#define ABORT() __builtin_trap()
-#else
 #define ABORT() __trap()
-#endif
 
 #define NEAR_ZERO 1.0e-4f
 
@@ -96,6 +89,13 @@ void checkAndThrowError(T result)
         printf("Check failed. File: %s, Line: %d\n", __FILE__, __LINE__); \
         ABORT(); \
     }
+
+// Some algorithms require one thread per row. A WebGPU block has a single thread that processes all rows.
+#ifdef USE_WEBGPU
+#define CHECK_BLOCK_SIZE(size)
+#else
+#define CHECK_BLOCK_SIZE(size) DEVICE_CHECK(blockDim.x == (size))
+#endif
 
 #define DEVICE_THROW_NOT_IMPLEMENTED() \
     printf("Not implemented error. File: %s, Line: %d\n", __FILE__, __LINE__); \

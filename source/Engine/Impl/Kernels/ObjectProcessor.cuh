@@ -64,6 +64,11 @@ __inline__ __device__ void ObjectProcessor::updateGrids(SimulationData& data)
     Object** objectPointers = &data.entities.objects.at(partition.startIndex);
     data.objectGrid.set_block(partition.startIndex, partition.numElements(), objectPointers);
     data.solidGrid.set_block(partition.numElements(), objectPointers);
+#ifdef USE_WEBGPU
+    if (blockIdx.x == 0) {
+        data.objectGrid.setNumObjects(data.entities.objects.getNumEntries());
+    }
+#endif
 }
 
 __inline__ __device__ void ObjectProcessor::clearDensityGrid(SimulationData& data)
@@ -549,6 +554,12 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
 
             prevDisplacement = displacement;
         }
+#ifdef USE_WEBGPU
+        if (!calcAngularForces) {
+            object->tempValue1.as_float2 += force;  // No other thread changes the value
+            continue;
+        }
+#endif
         atomicAdd(&object->tempValue1.as_float2.x, force.x);
         atomicAdd(&object->tempValue1.as_float2.y, force.y);
     }

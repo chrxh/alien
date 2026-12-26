@@ -29,10 +29,10 @@ and bodies, code comments, identifiers. Keep commit messages short and imperativ
 - `external/vcpkg` is a pinned submodule — never modify or commit it. If it shows as
   modified, restore with `git restore external/vcpkg`. Never `git add external/vcpkg`.
 - Do not cancel long-running builds or tests; they can take several minutes.
-- `build-ninja` / `build-ninja-hip` belong to the IDE. Never configure into them,
-  build into them or delete them — Visual Studio may be open on this folder and
-  only recovers by deleting `.vs` and restarting. Agents build into `build-agent`
-  (see below); a clean rebuild means deleting `build-agent`.
+- `build-ninja` belongs to the IDE. Never configure into it, build into it or delete
+  it — Visual Studio may be open on this folder and only recovers by deleting `.vs`
+  and restarting. Agents build into `build-agent` (see below); a clean rebuild means
+  deleting `build-agent`.
 
 ## Build (Windows)
 
@@ -69,9 +69,38 @@ stale kernels linger and weak tests can pass against old code.
 
 ## Installer (Windows)
 
-`installer\build-installer.bat agent` packages the Release build of the agent tree, plus
-the AMD build in `build-agent-hip` if it exists, into `installer\build\alien-setup.exe`.
-It needs Inno Setup 6.3 or newer.
+`installer\build-installer.bat agent` packages the Release build of the agent tree into
+`installer\build\alien-setup.exe`. It needs Inno Setup 6.3 or newer.
+
+## Build for the browser
+
+The option `USE_WEBGPU` builds ALIEN as a web application. The host code becomes a WebAssembly
+module and `external/webgpu/wasm_to_wgsl.py` translates the kernels to WebGPU compute shaders.
+It needs the Emscripten SDK (environment variable `EMSDK`), Python and Ninja, but no CUDA:
+
+```
+cmake --preset web-agent
+cmake --build --preset web-agent
+python external/webgpu/serve.py build-agent-web 8080
+```
+
+The test suites except `VideoTests` are built as pages with the same name, for example
+`EngineTests.html`. `run_tests.py` runs them in headless Chrome and `--pages` spreads the tests over
+several pages:
+
+```
+python external/webgpu/run_tests.py build-agent-web EngineTests --pages 6
+python external/webgpu/run_tests.py build-agent-web EngineTests --gtest_filter=Suite.Test
+```
+
+For debugging, the pages can also be opened in a browser with the arguments in the URL:
+`EngineTests.html?argument=--gtest_filter=Suite.Test`.
+
+Each invocation of a WebGPU kernel is a CUDA block with one thread. Atomic operations slow down
+all accesses of a kernel to the same kind of memory, see `MEMORIES` in `wasm_to_wgsl.py`. For this
+reason, and because browsers need long to compile large kernels, some kernels are split for the browser.
+ALIEN starts there when the kernels for loading and showing simulations are compiled, see `getGroup` in
+`WebGpuRuntime.cpp`. The other ones follow in the background, in Firefox one after another.
 
 ## Tests
 
@@ -166,6 +195,7 @@ source/Server/                    Python (FastAPI) server behind the cloud featu
 source/Video/                     Camera paths and their recording as videos
 source/Video/Tests/               Video unit tests
 external/                         Third-party dependencies incl. the pinned vcpkg submodule
+external/webgpu/                  CUDA, Vulkan and platform replacements of the browser version
 installer/                        Inno Setup script and build script of the Windows installer
 resources/                        Runtime assets
 ```

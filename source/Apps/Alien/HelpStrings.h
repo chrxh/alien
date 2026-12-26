@@ -8,6 +8,13 @@ namespace Const
 {
     inline std::string const& getGeneralInformation()
     {
+#ifdef __EMSCRIPTEN__
+        static std::string const result = "Please make sure that:\n\n1) You use a current version of a browser with WebGPU support such as Chrome or "
+                                          "Edge.\n\n2) You have the latest graphics "
+                                          "driver installed and hardware acceleration is enabled in the browser.\n\n3) Your graphics card has enough free "
+                                          "memory.\n\nIf the error still occurs, "
+                                          "please create a GitHub issue on https://github.com/chrxh/alien/issues with the messages of the browser console.\n\n";
+#else
         static std::string const result =
             "Please make sure that:\n\n1) You have an NVIDIA graphics card with compute capability 7.5 or higher (for example "
             "GeForce RTX 20 series).\n\n2) You have the latest NVIDIA graphics driver installed.\n\n3) The name of the "
@@ -25,6 +32,7 @@ namespace Const
             "If the conditions are met and the error still occurs, please enable Settings -> Debug mode in the menu bar, try to reproduce the error and then "
             "create a GitHub issue on https://github.com/chrxh/alien/issues where "
             + Const::LogFilename.string() + " and " + Const::TraceFilename.string() + " are attached.\n\n";
+#endif
         return result;
     }
 }

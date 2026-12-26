@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <vector>
 
 #include <cuda_fp16.h>
@@ -143,6 +144,9 @@ __host__ __device__ __inline__ bool isContainedInRect(int2 const& rectUpperLeft,
         && pos.y <= rectLowerRight.y - boundary;
 }
 
+// Integer type with the size of a pointer for atomic operations, pointers have 32 bits in the WebGPU build
+using AtomicPointer = std::conditional_t<sizeof(void*) == sizeof(unsigned int), unsigned int, unsigned long long>;
+
 template <typename T>
 __device__ __inline__ T alienAtomicRead(T* const& address)
 {
@@ -152,8 +156,8 @@ __device__ __inline__ T alienAtomicRead(T* const& address)
 template <typename T>
 __device__ __inline__ T* alienAtomicRead(T** const& address)
 {
-    static_assert(sizeof(unsigned long long) == sizeof(T*));
-    return reinterpret_cast<T*>(atomicAdd(reinterpret_cast<unsigned long long int*>(address), 0ull));
+    static_assert(sizeof(AtomicPointer) == sizeof(T*));
+    return reinterpret_cast<T*>(atomicAdd(reinterpret_cast<AtomicPointer*>(address), AtomicPointer{0}));
 }
 
 // CUDA headers use "unsigned long long" for 64bit types, which
@@ -188,6 +192,49 @@ __device__ __inline__ T alienAtomicOr32(T* address, T value)
     static_assert(sizeof(unsigned int) == sizeof(T));
     return reinterpret_cast<T>(atomicOr(reinterpret_cast<unsigned int*>(address), reinterpret_cast<unsigned int>(value)));
 }
+
+// Sum to which many threads add at the same time. WebGPU has no atomic operations for double values and their replacement would serialize
+// the threads, so that a fixed-point number is used there.
+#ifdef USE_WEBGPU
+template <int NumFractionalBits>
+class AtomicSum
+{
+public:
+    __device__ __inline__ void add(float value) { alienAtomicAdd64(&_value, static_cast<uint64_t>(static_cast<int64_t>(value * Unit))); }
+    __device__ __inline__ void operator=(float value) { _value = static_cast<uint64_t>(static_cast<int64_t>(value * Unit)); }
+    __device__ __inline__ operator double() const { return toDouble(static_cast<float>(static_cast<int64_t>(_value)) / Unit); }
+
+private:
+    static auto constexpr Unit = static_cast<float>(1ull << NumFractionalBits);
+
+    uint64_t _value;
+};
+
+template <int NumFractionalBits>
+__device__ __inline__ void atomicAdd(AtomicSum<NumFractionalBits>* address, double value)
+{
+    address->add(static_cast<float>(value));
+}
+
+template <int NumFractionalBits>
+using AtomicFloat = AtomicSum<NumFractionalBits>;
+
+template <int NumFractionalBits>
+struct AtomicFloat2
+{
+    AtomicFloat<NumFractionalBits> x;
+    AtomicFloat<NumFractionalBits> y;
+
+    __device__ __inline__ operator float2() const { return {toFloat(x), toFloat(y)}; }
+};
+#else
+template <int NumFractionalBits>
+using AtomicSum = double;
+template <int NumFractionalBits>
+using AtomicFloat = float;
+template <int NumFractionalBits>
+using AtomicFloat2 = float2;
+#endif
 
 template <typename T>
 __device__ __inline__ T alienAtomicOr64(T* address, T const& value)
@@ -253,8 +300,8 @@ __device__ __inline__ T alienAtomicCAS64(T* address, T const& compare, T const& 
 template <typename T>
 __device__ __inline__ T* alienAtomicExch(T** address, T* value)
 {
-    static_assert(sizeof(unsigned long long) == sizeof(T*));
-    return reinterpret_cast<T*>(atomicExch(reinterpret_cast<unsigned long long int*>(address), reinterpret_cast<unsigned long long int>(value)));
+    static_assert(sizeof(AtomicPointer) == sizeof(T*));
+    return reinterpret_cast<T*>(atomicExch(reinterpret_cast<AtomicPointer*>(address), reinterpret_cast<AtomicPointer>(value)));
 }
 
 class SystemLock
@@ -275,6 +322,30 @@ public:
 private:
     int lock;  // 0 = unlocked, 1 = locked
 };
+
+// Executes the function while the lock is held. On WebGPU the critical section is part of the waiting loop: the invocations of a
+// subgroup may leave a loop only together, so the owner of the lock would otherwise wait for those that try to get it. For the same
+// reason both branches have to meet before the end of the loop is checked. Otherwise the waiting invocations may never let the owner run.
+template <typename Lockable, typename Function>
+__device__ __inline__ void executeLocked(Lockable& lockable, Function const& function)
+{
+#ifdef USE_WEBGPU
+    for (int attempt = 0, done = 0; gpu_opaque(done) == 0; ++attempt) {
+        if (lockable.tryLock()) {
+            function();
+            __threadfence();
+            lockable.releaseLock();
+            done = 1;
+        } else {
+            gpu_waitForLock(attempt);
+        }
+    }
+#else
+    lockable.getLock();
+    function();
+    lockable.releaseLock();
+#endif
+}
 
 class SystemDoubleLock
 {

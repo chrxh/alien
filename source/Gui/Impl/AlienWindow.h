@@ -37,6 +37,7 @@ protected:
     virtual void processActivated() {}
 
     virtual bool isShown() { return _on; }
+    virtual bool isOnAfterStartup() const { return _on; }
 
     bool _on = false;
     bool _defaultOn = false;
@@ -63,6 +64,7 @@ private:
     RealVector2D _minSize;
     bool _isFocused = false;
     bool _bringToFront = false;
+    bool _savedOn = false;
     RealVector2D _savedPos;
     RealVector2D _savedSize;
     RealVector2D _savedWindowMinSize;
@@ -71,6 +73,7 @@ private:
     static inline std::vector<AlienWindow*> _windows;
     static inline bool _stackingOrderRestored = false;
 
+    void saveIsOn();
     bool wasShownInPreviousFrame() const;
     static void restoreStackingOrder();
 

@@ -12,8 +12,9 @@ public:
     __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& result);
 
 private:
-    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object);
-    __inline__ __device__ static void processSender(SimulationData& data, SimulationStatistics& statistics, Object* object);
+    // The scan for receivers is distributed among numLanes threads
+    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int lane, int numLanes);
+    __inline__ __device__ static void processSender(SimulationData& data, SimulationStatistics& statistics, Object* object, int lane, int numLanes);
 
     struct InformationSource
     {
@@ -31,13 +32,22 @@ private:
 __device__ __inline__ void CommunicatorProcessor::process(SimulationData& data, SimulationStatistics& result)
 {
     auto& operations = data.cellTypeOperations[CellType_Communicator];
+#ifdef USE_WEBGPU
+    // The threads of a CUDA block are separate invocations
+    auto constexpr NumLanes = 64;
+    auto partition = calcSystemThreadPartition(operations.getNumEntries() * NumLanes);
+    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
+        processCell(data, result, operations.at(i / NumLanes).object, i % NumLanes, NumLanes);
+    }
+#else
     auto partition = calcBlockPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        processCell(data, result, operations.at(i).object);
+        processCell(data, result, operations.at(i).object, toInt(threadIdx.x), toInt(blockDim.x));
     }
+#endif
 }
 
-__device__ __inline__ void CommunicatorProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__device__ __inline__ void CommunicatorProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int lane, int numLanes)
 {
     __shared__ bool shouldProcess;
     if (threadIdx.x == 0) {
@@ -48,7 +58,7 @@ __device__ __inline__ void CommunicatorProcessor::processCell(SimulationData& da
     if (shouldProcess) {
         auto const& mode = object->typeData.cell.cellTypeData.communicator.mode;
         if (mode == CommunicatorMode_Sender) {
-            processSender(data, statistics, object);
+            processSender(data, statistics, object, lane, numLanes);
         }
         // Receiver mode: signals are set by senders, no additional processing needed
     }
@@ -57,7 +67,7 @@ __device__ __inline__ void CommunicatorProcessor::processCell(SimulationData& da
     __syncthreads();
 }
 
-__device__ __inline__ void CommunicatorProcessor::processSender(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__device__ __inline__ void CommunicatorProcessor::processSender(SimulationData& data, SimulationStatistics& statistics, Object* object, int lane, int numLanes)
 {
     __shared__ int range;
     __shared__ float2 senderPos;
@@ -128,7 +138,7 @@ __device__ __inline__ void CommunicatorProcessor::processSender(SimulationData& 
     int totalPositions = diameter * diameter;
 
     // Each thread scans different positions in parallel
-    for (int idx = threadIdx.x; idx < totalPositions; idx += blockDim.x) {
+    for (int idx = lane; idx < totalPositions; idx += numLanes) {
         int dx = (idx % diameter) - range;
         int dy = (idx / diameter) - range;
 
@@ -186,17 +196,16 @@ CommunicatorProcessor::tryTransmitSignal(SimulationData& data, Object* senderObj
         sourceDistanceSignalOfReceiver = DistanceSignal::encode(pathLength);
     }
 
-    receiverObject->getLock();
-
-    auto& receiverSignals = receiverObject->typeData.cell.neuralActivity.signals;
-    auto isAccepted = DistanceSignal::isAtLeastAsClose(sourceDistanceSignalOfReceiver, receiverSignals[Channels::CommunicatorDistance]);
-    if (isAccepted) {
-        copyChannels(receiverSignals, senderObject->typeData.cell.neuralActivity.signals);
-        receiverSignals[Channels::CommunicatorAngle] =
-            ObjectConnectionProcessor::convertAbsoluteDirectionToAngleSignal(data, receiverObject, sourceDirectionFromReceiver);
-        receiverSignals[Channels::CommunicatorDistance] = sourceDistanceSignalOfReceiver;
-    }
-
-    receiverObject->releaseLock();
+    auto isAccepted = false;
+    executeLocked(*receiverObject, [&] {
+        auto& receiverSignals = receiverObject->typeData.cell.neuralActivity.signals;
+        isAccepted = DistanceSignal::isAtLeastAsClose(sourceDistanceSignalOfReceiver, receiverSignals[Channels::CommunicatorDistance]);
+        if (isAccepted) {
+            copyChannels(receiverSignals, senderObject->typeData.cell.neuralActivity.signals);
+            receiverSignals[Channels::CommunicatorAngle] =
+                ObjectConnectionProcessor::convertAbsoluteDirectionToAngleSignal(data, receiverObject, sourceDirectionFromReceiver);
+            receiverSignals[Channels::CommunicatorDistance] = sourceDistanceSignalOfReceiver;
+        }
+    });
     return isAccepted;
 }

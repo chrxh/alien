@@ -7,10 +7,22 @@
 class SensorProcessor
 {
 public:
-    __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& statistics);
+#ifdef USE_WEBGPU
+    // Replaces process. WebGPU invocations cannot share the scan of a sensor like the threads of a CUDA block, so its lanes are processed separately.
+    __inline__ __device__ static void prepareScan_oneThread(SimulationData& data);
+    __inline__ __device__ static void scan_system(SimulationData& data);
+    __inline__ __device__ static void publish_system(SimulationData& data);
+#else
+    __inline__ __device__ static void process(SimulationData& data);
+#endif
+    __inline__ __device__ static void registerDetections(SimulationData& data);
     __inline__ __device__ static void resetSensorDetections(SimulationData& data);
 
 private:
+#ifdef USE_WEBGPU
+    __inline__ __device__ static float calcSeedAngle(SimulationData& data, Object* object);
+#endif
+
     static int constexpr MaxSameNearCreatureCells = 9 * 9;
 
     struct ScanState
@@ -19,24 +31,43 @@ private:
         Object* nearSameCreatureCells[MaxSameNearCreatureCells];
         int numNearSameCreatureCells;
         float seedAngle;
+#ifdef USE_WEBGPU
+        uint64_t nearRangeResult;
+#endif
     };
 
-    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object);
-    __inline__ __device__ static void processDetection(SimulationData& data, SimulationStatistics& statistics, Object* object);
+    // The rays or positions of a scan are distributed among several threads
+    struct ScanLane
+    {
+        int index;
+        int numLanes;
+    };
 
-    __inline__ __device__ static void initialScan(SimulationData& data, SimulationStatistics& statistics, Object* object);
-    __inline__ __device__ static void scanSolid(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius);
-    __inline__ __device__ static void scanEnergy(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius);
-    __inline__ __device__ static void scanFreeCell(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius);
-    __inline__ __device__ static void scanCreature(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius);
-    __inline__ __device__ static void scanCreatureNearRange(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius);
+    __inline__ __device__ static bool shouldScan(SimulationData& data, Object* object);
+    __inline__ __device__ static bool shouldRelocateLastMatch(Object* object);
+    __inline__ __device__ static bool shouldRegisterDetections(Object* object);
+
+    // Calculates the best match of the lane or of all lanes if they share the state
+    __inline__ __device__ static void initialScan(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane);
+    __inline__ __device__ static void
+    scanSolid(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
+    __inline__ __device__ static void
+    scanEnergy(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
+    __inline__ __device__ static void
+    scanFreeCell(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
+    __inline__ __device__ static void
+    scanCreature(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
+    __inline__ __device__ static void
+    scanCreatureNearRange(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
     template <typename MatchFunc>
     __inline__ __device__ static void
-    scanRays(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius, MatchFunc const& getMatchInfo);
+    scanRays(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius, MatchFunc const& getMatchInfo);
 
-    __inline__ __device__ static void relocateLastMatch(SimulationData& data, SimulationStatistics& statistics, Object* object);
+    __inline__ __device__ static void relocateLastMatch(SimulationData& data, Object* object, uint64_t& lookupResult, ScanLane const& lane);
+    __inline__ __device__ static bool isRelocatedMatchValid(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static uint64_t getRelocationMatchInfo(SimulationData& data, Object* object, float2 const& scanPos);
 
+    __inline__ __device__ static void publish(SimulationData& data, CellTypeOperation& operation, uint64_t lookupResult);
     __inline__ __device__ static void publishMatch(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static void publishNoMatch(Object* object);
 
@@ -60,19 +91,10 @@ private:
     __inline__ __device__ static bool isRayBlockedBySolid(SimulationData& data, float2 const& rayOrigin, float angle, float distance);
     __inline__ __device__ static float calcFreeRayLength(SimulationData& data, float2 const& rayOrigin, float angle, float maxLength);
     __inline__ __device__ static float2 calcRayRangeInSquare(float2 const& pos, float2 const& direction, int squareSize);
-    __inline__ __device__ static bool isSolidNearSegment(SimulationData& data, float2 const& pos, float2 const& direction, float2 const& range);
-    __inline__ __device__ static bool isSolidNearPosition(SimulationData& data, float2 const& pos, float2 const& direction, float distance);
     __inline__ __device__ static float
-    findSolidInSegment(SimulationData& data, float2 const& origin, float2 const& direction, float startDistance, float endDistance, int numRefinements);
-    __inline__ __device__ static float findSolidAlongRay(
-        SimulationData& data,
-        float2 const& origin,
-        float angle,
-        float startRadius,
-        float endRadius,
-        float seedDistance,
-        int numRefinements,
-        uint64_t const* bestMatch = nullptr);
+    findSolidInSegment(SimulationData& data, float2 const& origin, float2 const& direction, float startDistance, float endDistance);
+    __inline__ __device__ static float
+    findSolidAlongRay(SimulationData& data, float2 const& origin, float angle, float startRadius, float endRadius, uint64_t const* bestMatch = nullptr);
     __inline__ __device__ static bool isBeyondBestMatch(uint64_t const* bestMatch, float distance);
 
     __inline__ __device__ static uint64_t pack(float distance, float angle, float density, uint16_t misc = 0);
@@ -87,15 +109,15 @@ private:
 
     static uint64_t constexpr NoMatch = 0xffffffffffffffff;
     static int constexpr NumScanRays = 64;
+    static int constexpr MaxScanResultsPerObject = 5;
     static int constexpr RelocationSearchRadius = 32;  // Search grid is (2*radius) x (2*radius) = 64x64
     static float constexpr ScanStep = 8.0f;
     static float constexpr RayBlockingTestLength = 10.0f;
 
-    static float constexpr SolidScanStep = 1.0f;
     static float constexpr SolidHitRadius = 0.75f;
-    static int constexpr NumSolidRefinements = 6;
-    static int constexpr NumOcclusionRefinements = 2;  // Occlusion needs a lower precision than the distance of a detected solid
     static float constexpr SquareTransitionEpsilon = 0.05f;
+
+    static float constexpr NoSolid = 1.0e10f;
 
     static float constexpr DistanceScale = 64.0f;  // Fixed-point resolution of the packed distance, covers distances up to 1023
 
@@ -109,12 +131,117 @@ private:
 /* Implementation                                                       */
 /************************************************************************/
 
-__inline__ __device__ void SensorProcessor::process(SimulationData& data, SimulationStatistics& statistics)
+#ifdef USE_WEBGPU
+__inline__ __device__ void SensorProcessor::prepareScan_oneThread(SimulationData& data)
+{
+    auto numOperations = data.cellTypeOperations[CellType_Sensor].getNumEntries();
+    auto maxResults = data.entities.objects.getNumEntries() * MaxScanResultsPerObject + 500;
+    auto numLanes = max(1, min(NumScanRays, toInt(maxResults / max(1, numOperations))));
+    auto numResults = numOperations * numLanes;
+    data.sensorScanResults.setMemory(data.processMemory.getTypedSubArray<SensorScanResult>(numResults), numResults);
+    data.sensorScanResults.tryGetEntries(numResults);
+}
+
+__inline__ __device__ void SensorProcessor::scan_system(SimulationData& data)
+{
+    auto& operations = data.cellTypeOperations[CellType_Sensor];
+    auto numResults = data.sensorScanResults.getNumEntries();
+    auto numLanes = numResults / max(1, operations.getNumEntries());
+
+    auto partition = calcSystemThreadPartition(numResults);
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto object = operations.at(index / numLanes).object;
+        ScanLane lane{index % numLanes, numLanes};
+
+        ScanState state;
+        state.lookupResult = NoMatch;
+        state.nearRangeResult = NoMatch;
+        if (shouldScan(data, object)) {
+            if (shouldRelocateLastMatch(object)) {
+                relocateLastMatch(data, object, state.lookupResult, lane);
+            } else {
+                state.seedAngle = calcSeedAngle(data, object);
+                state.numNearSameCreatureCells = 0;
+                initialScan(data, object, state, lane);
+            }
+        }
+        data.sensorScanResults.at(index) = {state.lookupResult, state.nearRangeResult};
+    }
+}
+
+__inline__ __device__ void SensorProcessor::publish_system(SimulationData& data)
+{
+    auto& operations = data.cellTypeOperations[CellType_Sensor];
+    auto numLanes = data.sensorScanResults.getNumEntries() / max(1, operations.getNumEntries());
+
+    auto partition = calcSystemThreadPartition(operations.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        SensorScanResult result{NoMatch, NoMatch};
+        for (int lane = 0; lane < numLanes; ++lane) {
+            auto const& laneResult = data.sensorScanResults.at(index * numLanes + lane);
+            result.lookupResult = min(result.lookupResult, laneResult.lookupResult);
+            result.nearRangeResult = min(result.nearRangeResult, laneResult.nearRangeResult);
+        }
+        // The other lanes do not know the matches in the near range, which take precedence over those of the rays
+        publish(data, operations.at(index), result.nearRangeResult != NoMatch ? result.nearRangeResult : result.lookupResult);
+    }
+}
+
+// Pseudorandom angle that is the same for all lanes of a scan
+__inline__ __device__ float SensorProcessor::calcSeedAngle(SimulationData& data, Object* object)
+{
+    auto hash = static_cast<uint32_t>(object->id) * 2654435761u ^ static_cast<uint32_t>(*data.timestep) * 2246822519u;
+    hash = (hash ^ (hash >> 15)) * 3266489917u;
+    hash ^= hash >> 16;
+    return 360.0f * toFloat(hash >> 8) / toFloat(1 << 24);
+}
+#else
+__inline__ __device__ void SensorProcessor::process(SimulationData& data)
+{
+    __shared__ ScanState state;
+    ScanLane lane{toInt(threadIdx.x), toInt(blockDim.x)};
+
+    auto& operations = data.cellTypeOperations[CellType_Sensor];
+    auto partition = calcBlockPartition(operations.getNumEntries());
+    for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
+        auto object = operations.at(i).object;
+        auto isTriggered = shouldScan(data, object);
+        auto relocate = shouldRelocateLastMatch(object);
+        if (threadIdx.x == 0) {
+            state.lookupResult = NoMatch;
+            state.seedAngle = isTriggered && !relocate ? data.primaryNumberGen.random(360.0f) : 0.0f;
+            state.numNearSameCreatureCells = 0;
+        }
+        __syncthreads();
+
+        if (isTriggered) {
+            if (relocate) {
+                relocateLastMatch(data, object, state.lookupResult, lane);
+            } else {
+                initialScan(data, object, state, lane);
+            }
+        }
+        __syncthreads();
+
+        if (threadIdx.x == 0) {
+            publish(data, operations.at(i), state.lookupResult);
+        }
+        __syncthreads();
+    }
+}
+#endif
+
+// Must run after the matches have been published
+__inline__ __device__ void SensorProcessor::registerDetections(SimulationData& data)
 {
     auto& operations = data.cellTypeOperations[CellType_Sensor];
     auto partition = calcBlockPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        processCell(data, statistics, operations.at(i).object);
+        auto object = operations.at(i).object;
+        if (object != nullptr) {
+            registerDetections(data, object);
+        }
+        __syncthreads();
     }
 }
 
@@ -131,50 +258,26 @@ __inline__ __device__ void SensorProcessor::resetSensorDetections(SimulationData
     }
 }
 
-__inline__ __device__ void SensorProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__inline__ __device__ bool SensorProcessor::shouldScan(SimulationData& data, Object* object)
 {
-    __shared__ bool isTriggered;
-    if (threadIdx.x == 0) {
-        isTriggered = NeuronProcessor::isAutoOrManuallyTriggered(data, object, object->typeData.cell.cellTypeData.sensor.autoTrigger);
-        if (object->typeData.cell.frontAngle == VALUE_NOT_SET_FLOAT) {
-            isTriggered = false;
-        }
-    }
-    __syncthreads();
-
-    if (isTriggered) {
-        processDetection(data, statistics, object);
-    }
-    __syncthreads();
+    auto const& cell = object->typeData.cell;
+    return cell.frontAngle != VALUE_NOT_SET_FLOAT && NeuronProcessor::isAutoOrManuallyTriggered(data, object, cell.cellTypeData.sensor.autoTrigger);
 }
 
-__inline__ __device__ void SensorProcessor::processDetection(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__inline__ __device__ bool SensorProcessor::shouldRelocateLastMatch(Object* object)
+{
+    auto const& cell = object->typeData.cell;
+    return cell.neuralActivity.signals[Channels::SensorWithRelocationScan] < -NEAR_ZERO && cell.cellTypeData.sensor.lastMatchAvailable;
+}
+
+__inline__ __device__ bool SensorProcessor::shouldRegisterDetections(Object* object)
 {
     auto const& sensor = object->typeData.cell.cellTypeData.sensor;
-    auto enableRelocationScan = object->typeData.cell.neuralActivity.signals[Channels::SensorWithRelocationScan] < -NEAR_ZERO;
-    if (enableRelocationScan && sensor.lastMatchAvailable) {
-        relocateLastMatch(data, statistics, object);
-    } else {
-        initialScan(data, statistics, object);
-    }
-    __syncthreads();
-
-    if (sensor.tagForAttackers && sensor.mode == SensorMode_DetectCreature && sensor.lastMatchAvailable) {
-        registerDetections(data, object);
-    }
+    return sensor.tagForAttackers && sensor.mode == SensorMode_DetectCreature && sensor.lastMatchAvailable;
 }
 
-__inline__ __device__ void SensorProcessor::initialScan(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__inline__ __device__ void SensorProcessor::initialScan(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane)
 {
-    __shared__ ScanState state;
-
-    if (threadIdx.x == 0) {
-        state.lookupResult = NoMatch;
-        state.seedAngle = data.primaryNumberGen.random(360.0f);
-        state.numNearSameCreatureCells = 0;
-    }
-    __syncthreads();
-
     data.objectGrid.executeForEach_block(object->pos, 4.0f, object->detached(), [&](Object* const& otherObject) {
         if (otherObject->type == ObjectType_Cell && object->typeData.cell.isSameCreature(&otherObject->typeData.cell)) {
             auto index = atomicAdd(&state.numNearSameCreatureCells, 1);
@@ -196,80 +299,77 @@ __inline__ __device__ void SensorProcessor::initialScan(SimulationData& data, Si
 
     switch (sensor.mode) {
     case SensorMode_DetectSolid:
-        scanSolid(data, object, state, startRadius, endRadius);
+        scanSolid(data, object, state, lane, startRadius, endRadius);
         break;
     case SensorMode_DetectEnergy:
-        scanEnergy(data, object, state, startRadius, endRadius);
+        scanEnergy(data, object, state, lane, startRadius, endRadius);
         break;
     case SensorMode_DetectFreeCell:
-        scanFreeCell(data, object, state, startRadius, endRadius);
+        scanFreeCell(data, object, state, lane, startRadius, endRadius);
         break;
     case SensorMode_DetectCreature:
-        scanCreature(data, object, state, startRadius, endRadius);
+        scanCreature(data, object, state, lane, startRadius, endRadius);
         break;
-    }
-    __syncthreads();
-
-    if (threadIdx.x == 0) {
-        if (state.lookupResult != NoMatch) {
-            publishMatch(data, object, state.lookupResult);
-        } else {
-            publishNoMatch(object);
-        }
     }
 }
 
-__inline__ __device__ void SensorProcessor::scanSolid(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius)
+__inline__ __device__ void
+SensorProcessor::scanSolid(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius)
 {
-    for (int rayIdx = threadIdx.x; rayIdx < NumScanRays; rayIdx += blockDim.x) {
+    for (int rayIdx = lane.index; rayIdx < NumScanRays; rayIdx += lane.numLanes) {
         auto angle = calcRayAngle(rayIdx, state.seedAngle);
         if (isRayBlockedByCreatureConnections(state, object->pos, angle)) {
             continue;
         }
-        auto solidDistance = findSolidAlongRay(
-            data, object->pos, angle, startRadius, endRadius, data.primaryNumberGen.random(0, SolidScanStep), NumSolidRefinements, &state.lookupResult);
+        auto solidDistance = findSolidAlongRay(data, object->pos, angle, startRadius, endRadius, &state.lookupResult);
         if (solidDistance >= 0) {
             alienAtomicMin64(&state.lookupResult, pack(solidDistance, Math::getNormalizedAngle(angle, -180.0f), 1.0f));
         }
     }
 }
 
-__inline__ __device__ void SensorProcessor::scanEnergy(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius)
+__inline__ __device__ void
+SensorProcessor::scanEnergy(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius)
 {
     auto minDensity = object->typeData.cell.cellTypeData.sensor.modeData.detectEnergy.minDensity;
-    scanRays(data, object, state, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
+    scanRays(data, object, state, lane, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
         return matchEnergy(data, minDensity, scanPos, delta, distance);
     });
 }
 
-__inline__ __device__ void SensorProcessor::scanFreeCell(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius)
+__inline__ __device__ void
+SensorProcessor::scanFreeCell(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius)
 {
     auto const& mode = object->typeData.cell.cellTypeData.sensor.modeData.detectFreeCell;
-    scanRays(data, object, state, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
+    scanRays(data, object, state, lane, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
         return matchFreeCell(data, mode.minDensity, mode.restrictToColors, scanPos, delta, distance);
     });
 }
 
-__inline__ __device__ void SensorProcessor::scanCreature(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius)
+__inline__ __device__ void
+SensorProcessor::scanCreature(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius)
 {
-    scanCreatureNearRange(data, object, state, startRadius, endRadius);
+    scanCreatureNearRange(data, object, state, lane, startRadius, endRadius);
     __syncthreads();
+#ifdef USE_WEBGPU
+    state.nearRangeResult = state.lookupResult;
+#endif
 
     if (state.lookupResult == NoMatch) {
-        scanRays(data, object, state, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
+        scanRays(data, object, state, lane, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
             return matchCreature(data, object, scanPos, delta, distance);
         });
     }
 }
 
-__inline__ __device__ void SensorProcessor::scanCreatureNearRange(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius)
+__inline__ __device__ void
+SensorProcessor::scanCreatureNearRange(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius)
 {
     auto nearDistance = toInt(ScanStep);
     int diameter = 2 * nearDistance + 1;
     int totalPositions = diameter * diameter;
 
-    // Each thread scans different positions in parallel
-    for (int idx = threadIdx.x; idx < totalPositions; idx += blockDim.x) {
+    for (int idx = lane.index; idx < totalPositions; idx += lane.numLanes) {
         auto dx = toFloat((idx % diameter) - nearDistance);
         auto dy = toFloat((idx / diameter) - nearDistance);
 
@@ -293,11 +393,16 @@ __inline__ __device__ void SensorProcessor::scanCreatureNearRange(SimulationData
 }
 
 template <typename MatchFunc>
-__inline__ __device__ void
-SensorProcessor::scanRays(SimulationData& data, Object* object, ScanState& state, float startRadius, float endRadius, MatchFunc const& getMatchInfo)
+__inline__ __device__ void SensorProcessor::scanRays(
+    SimulationData& data,
+    Object* object,
+    ScanState& state,
+    ScanLane const& lane,
+    float startRadius,
+    float endRadius,
+    MatchFunc const& getMatchInfo)
 {
-    // Each thread processes multiple rays if blockDim.x < NumScanRays
-    for (int rayIdx = threadIdx.x; rayIdx < NumScanRays; rayIdx += blockDim.x) {
+    for (int rayIdx = lane.index; rayIdx < NumScanRays; rayIdx += lane.numLanes) {
         auto angle = calcRayAngle(rayIdx, state.seedAngle);
         if (isRayBlockedByCreatureConnections(state, object->pos, angle)) {
             continue;
@@ -321,15 +426,9 @@ SensorProcessor::scanRays(SimulationData& data, Object* object, ScanState& state
                 }
             }
 
-            auto range = calcRayRangeInSquare(scanPos, direction, OccupancyGrid::TileSize);
-            if (isSolidNearSegment(data, scanPos, direction, range)) {
-                auto solidDistance = findSolidInSegment(
-                    data,
-                    object->pos,
-                    direction,
-                    max(distance + range.x - SolidHitRadius, 0.0f),
-                    min(distance + range.y + SolidHitRadius, endRadius),
-                    NumOcclusionRefinements);
+            if (data.solidGrid.hasSolidNearBlockOf(scanPos)) {
+                auto range = calcRayRangeInSquare(scanPos, direction, OccupancyGrid::TileSize);
+                auto solidDistance = findSolidInSegment(data, object->pos, direction, max(distance + range.x, 0.0f), min(distance + range.y, endRadius));
                 if (solidDistance >= 0) {
                     freeLength = min(freeLength, solidDistance);
                 }
@@ -338,22 +437,13 @@ SensorProcessor::scanRays(SimulationData& data, Object* object, ScanState& state
     }
 }
 
-__inline__ __device__ void SensorProcessor::relocateLastMatch(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__inline__ __device__ void SensorProcessor::relocateLastMatch(SimulationData& data, Object* object, uint64_t& lookupResult, ScanLane const& lane)
 {
     // Search grid is (2*RelocationSearchRadius) x (2*RelocationSearchRadius)
-    // Each thread handles multiple columns if blockDim.x < (2*RelocationSearchRadius)
     int searchDiameter = 2 * RelocationSearchRadius;
-
-    __shared__ uint64_t lookupResult;
-    if (threadIdx.x == 0) {
-        lookupResult = NoMatch;
-    }
-    __syncthreads();
-
     auto centerScanPos = object->typeData.cell.cellTypeData.sensor.lastMatchPos;
 
-    // Each thread handles multiple columns (deltaX values)
-    for (int colIdx = threadIdx.x; colIdx < searchDiameter; colIdx += blockDim.x) {
+    for (int colIdx = lane.index; colIdx < searchDiameter; colIdx += lane.numLanes) {
         int deltaX = colIdx - RelocationSearchRadius;
 
         for (int deltaY = -RelocationSearchRadius; deltaY < RelocationSearchRadius; ++deltaY) {
@@ -365,25 +455,17 @@ __inline__ __device__ void SensorProcessor::relocateLastMatch(SimulationData& da
             }
         }
     }
-    __syncthreads();
+}
 
-    if (threadIdx.x == 0) {
-        auto isValid = false;
-        if (lookupResult != NoMatch) {
-            float distance, absAngle, density;
-            uint16_t creatureIdPart;
-            unpack(distance, absAngle, density, creatureIdPart, lookupResult);
+__inline__ __device__ bool SensorProcessor::isRelocatedMatchValid(SimulationData& data, Object* object, uint64_t lookupResult)
+{
+    float distance, absAngle, density;
+    uint16_t creatureIdPart;
+    unpack(distance, absAngle, density, creatureIdPart, lookupResult);
 
-            auto startRadius = toFloat(object->typeData.cell.cellTypeData.sensor.minRange);
-            auto endRadius = min(cudaSimulationParameters.sensorRadius.value[object->color], toFloat(object->typeData.cell.cellTypeData.sensor.maxRange));
-            isValid = distance >= startRadius && distance <= endRadius && !isRayBlockedBySolid(data, object->pos, absAngle, distance);
-        }
-        if (isValid) {
-            publishMatch(data, object, lookupResult);
-        } else {
-            publishNoMatch(object);
-        }
-    }
+    auto startRadius = toFloat(object->typeData.cell.cellTypeData.sensor.minRange);
+    auto endRadius = min(cudaSimulationParameters.sensorRadius.value[object->color], toFloat(object->typeData.cell.cellTypeData.sensor.maxRange));
+    return distance >= startRadius && distance <= endRadius && !isRayBlockedBySolid(data, object->pos, absAngle, distance);
 }
 
 __inline__ __device__ uint64_t SensorProcessor::getRelocationMatchInfo(SimulationData& data, Object* object, float2 const& scanPos)
@@ -401,6 +483,23 @@ __inline__ __device__ uint64_t SensorProcessor::getRelocationMatchInfo(Simulatio
         return matchLastMatchedCreature(data, object, scanPos, delta, distance);
     }
     return NoMatch;
+}
+
+// Only operations with detections that have to be registered are kept
+__inline__ __device__ void SensorProcessor::publish(SimulationData& data, CellTypeOperation& operation, uint64_t lookupResult)
+{
+    auto object = operation.object;
+    auto isTriggered = shouldScan(data, object);
+    if (isTriggered) {
+        if (lookupResult != NoMatch && (!shouldRelocateLastMatch(object) || isRelocatedMatchValid(data, object, lookupResult))) {
+            publishMatch(data, object, lookupResult);
+        } else {
+            publishNoMatch(object);
+        }
+    }
+    if (!isTriggered || !shouldRegisterDetections(object)) {
+        operation.object = nullptr;
+    }
 }
 
 __inline__ __device__ void SensorProcessor::publishMatch(SimulationData& data, Object* object, uint64_t lookupResult)
@@ -522,30 +621,28 @@ __inline__ __device__ Creature* SensorProcessor::findNearestCreature(SimulationD
 
 __inline__ __device__ void SensorProcessor::registerDetection(SimulationData& data, Creature* creature, uint16_t creatureIdPart, uint16_t restrictToColors)
 {
-    creature->getLock();
-
-    auto numDetections = creature->numDetectedBy;
-    auto index = 0u;
-    while (index < numDetections && creature->detectedBy[index].creatureIdPart != creatureIdPart) {
-        ++index;
-    }
-    if (index < numDetections) {
-        creature->detectedBy[index].restrictToColors |= restrictToColors;
-    } else {
-        if (numDetections == creature->detectedByCapacity) {
-            auto newCapacity = max(MinDetectedByCapacity, 2 * numDetections);
-            auto newDetectedBy = data.entities.heap.getTypedSubArray<SensorDetection>(newCapacity);
-            for (uint32_t i = 0; i < numDetections; ++i) {
-                newDetectedBy[i] = creature->detectedBy[i];
-            }
-            creature->detectedBy = newDetectedBy;
-            creature->detectedByCapacity = newCapacity;
+    executeLocked(*creature, [&] {
+        auto numDetections = creature->numDetectedBy;
+        auto index = 0u;
+        while (index < numDetections && creature->detectedBy[index].creatureIdPart != creatureIdPart) {
+            ++index;
         }
-        creature->detectedBy[numDetections] = SensorDetection{creatureIdPart, restrictToColors};
-        creature->numDetectedBy = numDetections + 1;
-    }
-
-    creature->releaseLock();
+        if (index < numDetections) {
+            creature->detectedBy[index].restrictToColors |= restrictToColors;
+        } else {
+            if (numDetections == creature->detectedByCapacity) {
+                auto newCapacity = max(MinDetectedByCapacity, 2 * numDetections);
+                auto newDetectedBy = data.entities.heap.getTypedSubArray<SensorDetection>(newCapacity);
+                for (uint32_t i = 0; i < numDetections; ++i) {
+                    newDetectedBy[i] = creature->detectedBy[i];
+                }
+                creature->detectedBy = newDetectedBy;
+                creature->detectedByCapacity = newCapacity;
+            }
+            creature->detectedBy[numDetections] = SensorDetection{creatureIdPart, restrictToColors};
+            creature->numDetectedBy = numDetections + 1;
+        }
+    });
 }
 
 __inline__ __device__ uint64_t SensorProcessor::matchEnergy(SimulationData& data, float minDensity, float2 const& scanPos, float2 const& delta, float distance)
@@ -674,7 +771,7 @@ __inline__ __device__ bool SensorProcessor::isRayBlockedBySolid(SimulationData& 
 
 __inline__ __device__ float SensorProcessor::calcFreeRayLength(SimulationData& data, float2 const& rayOrigin, float angle, float maxLength)
 {
-    auto solidDistance = findSolidAlongRay(data, rayOrigin, angle, -1.0f, maxLength, 0.0f, NumOcclusionRefinements);
+    auto solidDistance = findSolidAlongRay(data, rayOrigin, angle, -1.0f, maxLength);
     return solidDistance >= 0 ? min(maxLength, solidDistance) : maxLength;
 }
 
@@ -700,101 +797,58 @@ __inline__ __device__ float2 SensorProcessor::calcRayRangeInSquare(float2 const&
     return {enter, leave};
 }
 
-// Checks the positions around the part of the ray between the distances range.x and range.y relative to pos, the part must lie in the tile of pos
-__inline__ __device__ bool SensorProcessor::isSolidNearSegment(SimulationData& data, float2 const& pos, float2 const& direction, float2 const& range)
+// Returns the distance at which the ray enters the neighborhood of a solid or a negative value if it does not touch any between startDistance and
+// endDistance. This part of the ray must lie in one tile. Solids behind the ray origin are ignored, otherwise a solid touching the sensor would
+// block every ray.
+__inline__ __device__ float
+SensorProcessor::findSolidInSegment(SimulationData& data, float2 const& origin, float2 const& direction, float startDistance, float endDistance)
 {
-    if (!data.solidGrid.hasSolidNearBlockOf(pos)) {
-        return false;
+    if (startDistance > endDistance) {
+        return -1.0f;
     }
-    auto start = pos + direction * range.x;
-    auto end = pos + direction * range.y;
+    auto start = data.world.getCorrectedPosition(origin + direction * startDistance);
+    auto end = start + direction * (endDistance - startDistance);
     int2 minPos{floorInt(min(start.x, end.x) - SolidHitRadius), floorInt(min(start.y, end.y) - SolidHitRadius)};
     int2 maxPos{floorInt(max(start.x, end.x) + SolidHitRadius), floorInt(max(start.y, end.y) + SolidHitRadius)};
-    return data.solidGrid.hasSolid(minPos, maxPos);
-}
+    auto calcDistanceToRay = [&](float2 const& delta) { return fabsf(direction.x * delta.y - direction.y * delta.x); };
 
-// Solids behind the ray origin are ignored, otherwise a solid touching the sensor would block every ray
-__inline__ __device__ bool SensorProcessor::isSolidNearPosition(SimulationData& data, float2 const& pos, float2 const& direction, float distance)
-{
     auto records = data.objectGrid.getRecords();
-    int2 const minCell{floorInt(pos.x - SolidHitRadius), floorInt(pos.y - SolidHitRadius)};
-    int2 const maxCell{floorInt(pos.x + SolidHitRadius), floorInt(pos.y + SolidHitRadius)};
-    if (!data.solidGrid.hasSolid(minCell, maxCell)) {
-        return false;
-    }
-    for (int cellY = minCell.y; cellY <= maxCell.y; ++cellY) {
-        for (int cellX = minCell.x; cellX <= maxCell.x; ++cellX) {
-            int2 cell{cellX, cellY};
-            data.world.correctPosition(cell);
-            if (!data.solidGrid.hasSolid(cell)) {
-                continue;
-            }
-            auto index = data.objectGrid.getFirstIndex(cell);
-            for (int level = 0; level < 10 && index >= 0; ++level) {
-                auto const& record = records[index];
-                if (record.type == ObjectType_Solid) {
-                    auto delta = record.self->pos - pos;
-                    data.world.correctDirection(delta);
-                    if (delta.x * delta.x + delta.y * delta.y <= SolidHitRadius * SolidHitRadius && Math::dot(delta, direction) + distance >= 0.0f) {
-                        return true;
+    auto result = NoSolid;
+    data.solidGrid.executeForEachSolidPosition(minPos, maxPos, [&](int2 gridPos) {
+        auto center = float2{toFloat(gridPos.x) + 0.5f, toFloat(gridPos.y) + 0.5f};
+        if (calcDistanceToRay(center - start) > SolidHitRadius + 1.0f) {
+            return;
+        }
+        data.world.correctPosition(gridPos);
+        auto index = data.objectGrid.getFirstIndex(gridPos);
+        for (int level = 0; level < 10 && index >= 0; ++level) {
+            auto const& record = records[index];
+            if (record.type == ObjectType_Solid) {
+                auto delta = record.self->pos - start;
+                data.world.correctDirection(delta);
+                auto distanceToRay = calcDistanceToRay(delta);
+                auto solidDistance = startDistance + Math::dot(delta, direction);
+                if (distanceToRay <= SolidHitRadius && solidDistance >= 0.0f) {
+                    auto halfChord = sqrtf(SolidHitRadius * SolidHitRadius - distanceToRay * distanceToRay);
+                    if (solidDistance + halfChord >= startDistance && solidDistance - halfChord <= endDistance) {
+                        result = min(result, max(solidDistance - halfChord, 0.0f));
                     }
                 }
-                index = record.nextObjectIndex;
             }
+            index = record.nextObjectIndex;
         }
-    }
-    return false;
-}
-
-// Returns the distance at which the ray enters the neighborhood of a solid (found by bisection to a fraction of a unit) or a negative value if there is none
-__inline__ __device__ float SensorProcessor::findSolidInSegment(
-    SimulationData& data,
-    float2 const& origin,
-    float2 const& direction,
-    float startDistance,
-    float endDistance,
-    int numRefinements)
-{
-    auto isHit = [&](float distance) { return isSolidNearPosition(data, data.world.getCorrectedPosition(origin + direction * distance), direction, distance); };
-
-    for (float distance = startDistance; distance <= endDistance; distance += SolidScanStep) {
-        if (!isHit(distance)) {
-            continue;
-        }
-
-        auto lower = max(distance - SolidScanStep, 0.0f);
-        auto upper = distance;
-        if (isHit(lower)) {
-            return lower;
-        }
-        for (int i = 0; i < numRefinements; ++i) {
-            auto middle = 0.5f * (lower + upper);
-            if (isHit(middle)) {
-                upper = middle;
-            } else {
-                lower = middle;
-            }
-        }
-        return upper;
-    }
-    return -1.0f;
+    });
+    return result != NoSolid ? result : -1.0f;
 }
 
 // The ray crosses blocks without solids in one step and is followed tile by tile through the other blocks.
 // Only tiles with solids in reach of the ray are examined in detail.
-__inline__ __device__ float SensorProcessor::findSolidAlongRay(
-    SimulationData& data,
-    float2 const& origin,
-    float angle,
-    float startRadius,
-    float endRadius,
-    float seedDistance,
-    int numRefinements,
-    uint64_t const* bestMatch)
+__inline__ __device__ float
+SensorProcessor::findSolidAlongRay(SimulationData& data, float2 const& origin, float angle, float startRadius, float endRadius, uint64_t const* bestMatch)
 {
     auto direction = Math::unitVectorOfAngle(angle);
 
-    auto distance = seedDistance;
+    auto distance = 0.0f;
     while (distance <= endRadius) {
         auto scanPos = data.world.getCorrectedPosition(origin + direction * distance);
         if (!data.solidGrid.hasSolidNearBlockOf(scanPos)) {
@@ -802,19 +856,16 @@ __inline__ __device__ float SensorProcessor::findSolidAlongRay(
             continue;
         }
         auto range = calcRayRangeInSquare(scanPos, direction, OccupancyGrid::TileSize);
-        auto segmentStart = distance + range.x - SolidHitRadius;
+        auto segmentStart = distance + range.x;
 
-        // A found solid lies at most one scan step before the examined segment
-        if (bestMatch != nullptr && isBeyondBestMatch(bestMatch, segmentStart - SolidScanStep)) {
+        // The ray enters the neighborhood of a solid at most one diameter before the examined segment
+        if (bestMatch != nullptr && isBeyondBestMatch(bestMatch, segmentStart - 2 * SolidHitRadius)) {
             return -1.0f;
         }
-        if (isSolidNearSegment(data, scanPos, direction, range)) {
-            auto solidDistance = findSolidInSegment(
-                data, origin, direction, max(seedDistance, segmentStart), min(endRadius, distance + range.y + SolidHitRadius), numRefinements);
-            if (solidDistance >= 0) {
-                // A solid closer than the minimum range blocks the ray
-                return solidDistance >= startRadius ? solidDistance : -1.0f;
-            }
+        auto solidDistance = findSolidInSegment(data, origin, direction, max(segmentStart, 0.0f), min(distance + range.y, endRadius));
+        if (solidDistance >= 0) {
+            // A solid closer than the minimum range blocks the ray
+            return solidDistance >= startRadius ? solidDistance : -1.0f;
         }
         distance += max(range.y, 0.0f) + SquareTransitionEpsilon;
     }

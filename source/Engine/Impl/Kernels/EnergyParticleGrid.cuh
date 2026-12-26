@@ -24,23 +24,31 @@ public:
 
     __device__ __inline__ void reset() { _mapEntries.reset(); }
 
+#ifdef USE_WEBGPU
+    __device__ __inline__ void setNumParticles(int value) { _mapEntries.setNumEntries(value); }
+#endif
+
     __host__ __inline__ void free()
     {
         CudaMemoryManager::getInstance().freeMemory(_map);
         _mapEntries.free();
     }
 
-    __device__ __inline__ void set_block(int numEntities, Energy** entities)
+    __device__ __inline__ void set_block(int baseIndex, int numEntities, Energy** entities)
     {
         if (0 == numEntities) {
             return;
         }
 
+#ifdef USE_WEBGPU
+        auto entrySubarray = _mapEntries.getArray() + baseIndex;
+#else
         __shared__ int* entrySubarray;
         if (0 == threadIdx.x) {
             entrySubarray = _mapEntries.getSubArray(numEntities);
         }
         __syncthreads();
+#endif
 
         auto partition = calcThreadBlockPartition(numEntities);
         for (int index = partition.startIndex; index <= partition.endIndex; ++index) {

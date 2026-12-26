@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ALIEN tests</title>
+</head>
+<body>
+<pre id="output"></pre>
+<script>
+{
+    // The program receives the arguments of the URL, for example ?argument=--gtest_filter=Suite.Test
+    const parameters = new URLSearchParams(location.search);
+
+    // Pages that run_tests.py has opened send it their output
+    const page = parameters.get("page");
+    const unsent = {page: Number(page), output: "", exitCode: null};
+    let isSending = false;
+    const send = async () => {
+        if (page === null || isSending) {
+            return;
+        }
+        isSending = true;
+        while (unsent.output || unsent.exitCode !== null) {
+            const body = JSON.stringify(unsent);
+            unsent.output = "";
+            unsent.exitCode = null;
+            while (!await fetch("/", {method: "POST", body}).then(response => response.ok, () => false)) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+        }
+        isSending = false;
+    };
+    const print = text => {
+        document.getElementById("output").append(text + "\n");
+        unsent.output += text + "\n";
+        send();
+    };
+    let hasExited = false;
+    const exit = code => {
+        if (!hasExited) {
+            hasExited = true;
+            unsent.exitCode = code;
+            send();
+        }
+    };
+    const abort = reason => {
+        if (!hasExited) {
+            print(`Aborted: ${reason}`);
+            exit(1);
+        }
+    };
+    if (page !== null) {
+        Promise.resolve(navigator.gpu?.requestAdapter({powerPreference: "high-performance"})).then(adapter => {
+            print(`GPU: ${adapter?.info.vendor} ${adapter?.info.architecture}`);
+            if (parameters.has("hardware") && adapter?.info.isFallbackAdapter !== false) {
+                abort("The browser found no GPU");
+            }
+        });
+    }
+    addEventListener("error", event => abort(event.message));
+    addEventListener("unhandledrejection", event => abort(event.reason));
+    var Module = {
+        arguments: parameters.getAll("argument"),
+        preRun: [() => Object.assign(ENV, Object.fromEntries(parameters.getAll("environment").map(variable => variable.split("="))))],
+        print,
+        printErr: print,
+        onExit: exit,
+        onAbort: abort,
+    };
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

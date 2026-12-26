@@ -99,4 +99,6 @@ target_link_libraries(EngineKernels EngineInterface)
 # See https://gitlab.kitware.com/cmake/cmake/-/issues/17520
 set_property(TARGET EngineKernels PROPERTY CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
-alien_mark_hip_target(EngineKernels)
+if(USE_WEBGPU)
+    alien_mark_webgpu_target(EngineKernels)
+endif()

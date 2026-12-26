@@ -113,15 +113,15 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .reference(FloatSpec().member(&SimulationParameters::glow).min(0.0f).max(1.0f))
                         .description("Controls the bloom effect intensity. At 0, no glow is applied. At 1, maximum glow is applied."),
                     ParameterSpec()
-                        .name("Hardware ray tracing")
-                        .reference(BoolSpec().member(&SimulationParameters::hardwareRayTracing))
-                        .description("If activated and supported by the GPU, the simulation is rendered with hardware ray tracing. The cells and the "
-                                     "radiation sources then light the fluids and cast shadows. If deactivated, the simulation is rasterized, which "
-                                     "requires less GPU time."),
+                        .name("Ray tracing")
+                        .reference(BoolSpec().member(&SimulationParameters::rayTracing))
+                        .description("If activated, the simulation is rendered with ray tracing, which uses the ray tracing hardware of the GPU if there "
+                                     "is one. The cells and the radiation sources then light the fluids and cast shadows. If deactivated, the simulation "
+                                     "is rasterized, which requires less GPU time."),
                     ParameterSpec()
                         .name("Fluid illumination")
                         .reference(FloatSpec().member(&SimulationParameters::fluidIllumination).min(0.0f).max(1.0f))
-                        .description("With hardware ray tracing, the cells light the surrounding fluids in their colors. This parameter controls the "
+                        .description("With ray tracing, the cells light the surrounding fluids in their colors. This parameter controls the "
                                      "strength of this light. At 0, the fluids are not lit by the cells. At 1, they are lit most strongly."),
                     ParameterSpec()
                         .name("Borderless rendering")
@@ -147,7 +147,7 @@ ParametersSpec const& SimulationParameters::getSpec()
                     ParameterSpec()
                         .name("Light brightness")
                         .reference(FloatSpec().member(&SimulationParameters::sourceLightBrightness).min(0.0f).max(1.0f))
-                        .description("With hardware ray tracing, the area of the radiation source shines. Its light illuminates the objects and fluids "
+                        .description("With ray tracing, the area of the radiation source shines. Its light illuminates the objects and fluids "
                                      "around it and appears as columns of light in a faint haze. The objects on the way cast shadows, which become softer "
                                      "the farther they fall. This parameter sets the brightness that the light approaches close to the source. At 0, the "
                                      "source does not shine."),
@@ -159,7 +159,7 @@ ParametersSpec const& SimulationParameters::getSpec()
                     ParameterSpec()
                         .name("Shadow strength")
                         .reference(FloatSpec().member(&SimulationParameters::sourceShadowStrength).min(0.0f).max(1.0f))
-                        .description("With hardware ray tracing, this parameter sets how much of the light of the radiation source is blocked by the "
+                        .description("With ray tracing, this parameter sets how much of the light of the radiation source is blocked by the "
                                      "objects and fluids on its way. At 1, the light does not penetrate them and they cast full shadows. At 0, the "
                                      "light penetrates them completely and they cast no shadows. In between, the corresponding share of the light "
                                      "passes through unshaded."),

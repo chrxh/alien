@@ -29,6 +29,9 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
     // Heuristics
     auto maxStructureOperations = 1000 + data.entities.objects.getNumEntries() / 2;
     auto maxCellTypeOperations = data.entities.objects.getNumEntries();
+#ifdef USE_WEBGPU
+    auto maxAttackerTargets = 1000 + data.entities.objects.getNumEntries() * 8;
+#endif
 
     data.structuralOperations.setMemory(data.processMemory.getTypedSubArray<StructuralOperation>(maxStructureOperations), maxStructureOperations);
 
@@ -38,6 +41,11 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
     data.mutatedGenomes.setMemory(data.processMemory.getTypedSubArray<Genome*>(maxCellTypeOperations), maxCellTypeOperations);
     auto numEnergyParticles = data.entities.energies.getNumEntries();
     data.energyParticlesNearSolids.setMemory(data.processMemory.getTypedSubArray<int>(numEnergyParticles), numEnergyParticles);
+#ifdef USE_WEBGPU
+    data.energyParticlesWithContact.setMemory(data.processMemory.getTypedSubArray<int>(numEnergyParticles), numEnergyParticles);
+    data.attackerTargets.setMemory(data.processMemory.getTypedSubArray<AttackerTarget>(maxAttackerTargets), maxAttackerTargets);
+    data.genomeMutations.setMemory(data.processMemory.getTypedSubArray<GenomeMutation>(maxCellTypeOperations), maxCellTypeOperations);
+#endif
     *data.externalEnergy = isPreview ? cudaSimulationParameters.externalEnergy.value : *data.externalEnergyParameter;
     for (int i = 0; i < MAX_COLORS; ++i) {
         data.numConstructorsNeedingEnergyByColor[i] = 0;
@@ -58,6 +66,12 @@ __global__ void cudaNextTimestep_physics_init(SimulationData data)
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 {
     ObjectProcessor::updateGrids(data);
+#ifdef USE_WEBGPU
+}
+
+__global__ void cudaNextTimestep_physics_radiation(SimulationData data)
+{
+#endif
     ObjectProcessor::radiation(data);  // Do not use EnergyParticleProcessor in this calcKernel
     ObjectProcessor::clearDensityGrid(data);
 }
@@ -65,6 +79,12 @@ __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data)
 {
     ObjectProcessor::calcFluidForces_reconnectCells_correctOverlap(data);
+#ifdef USE_WEBGPU  // Atomic operations on the grids would slow down the calculation of the forces considerably
+}
+
+__global__ void cudaNextTimestep_physics_fillDensityAndEnergyGrids(SimulationData data)
+{
+#endif
     ObjectProcessor::fillDensityGrid(data);
     EnergyProcessor::fillDensityGrid(data);
 
@@ -88,6 +108,19 @@ __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(Simulatio
 {
     EnergyProcessor::moveParticlesNearSolids(data);
 }
+
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_physics_mergeOrAbsorbEnergyParticles(SimulationData data)
+{
+    EnergyProcessor::mergeOrAbsorbParticlesWithContact(data);
+}
+
+// Faster than cudaNextTimestep_physics_calcConnectionForces because it does not use atomic operations on the entities
+__global__ void cudaNextTimestep_physics_calcDistanceForces(SimulationData data, bool tearOverstretchedConnections)
+{
+    ObjectProcessor::calcConnectionForces(data, false, tearOverstretchedConnections);
+}
+#endif
 
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data)
 {
@@ -116,6 +149,13 @@ __global__ void cudaNextTimestep_signal_setSignal(SimulationData data)
 {
     NeuronProcessor::setSignal(data);
 }
+
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_calcEnergyFlow(SimulationData data)
+{
+    CellProcessor::calcEnergyFlow(data);
+}
+#endif
 
 __global__ void cudaNextTimestep_energyFlow(SimulationData data)
 {
@@ -169,10 +209,74 @@ __global__ void cudaNextTimestep_constructor_mutate(SimulationData data, Simulat
     ConstructorProcessor::checkReadyAndMutate(sharedData, statistics, isPreview);
 }
 
+#ifdef USE_WEBGPU
+namespace
+{
+    template <typename MutationFunc>
+    __device__ __inline__ void executeForEachGenomeMutation(SimulationData& data, MutationFunc const& mutationFunc)
+    {
+        auto partition = calcSystemThreadPartition(data.genomeMutations.getNumEntries());
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            auto& mutation = data.genomeMutations.at(index);
+            auto accumulatedMutations = mutation.accumulatedMutations;
+            mutationFunc(data, mutation.genome, accumulatedMutations);
+            mutation.accumulatedMutations = accumulatedMutations;
+        }
+    }
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNodes(SimulationData data)
+{
+    executeForEachGenomeMutation(data, MutationProcessor::applyNodeMutations);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNumNodes(SimulationData data)
+{
+    executeForEachGenomeMutation(data, MutationProcessor::applyNumNodesMutations);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNodeSections(SimulationData data)
+{
+    executeForEachGenomeMutation(data, MutationProcessor::applyNodeSectionMutations);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateRepetitions(SimulationData data)
+{
+    executeForEachGenomeMutation(data, MutationProcessor::applyRepetitionMutations);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateGenes(SimulationData data)
+{
+    executeForEachGenomeMutation(data, MutationProcessor::applyGeneMutations);
+}
+
+__global__ void cudaNextTimestep_constructor_finishMutations(SimulationData data, SimulationStatistics statistics)
+{
+    auto partition = calcSystemThreadPartition(data.genomeMutations.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto& mutation = data.genomeMutations.at(index);
+        MutationProcessor::updateAccumulatedMutationsAndLineageId(data, statistics, mutation.creature, mutation.genome, mutation.accumulatedMutations);
+        ConstructorProcessor::adoptMutatedGenome(data, mutation.creature, mutation.genome);
+    }
+}
+#endif
+
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_constructor_startBranches(SimulationData data, SimulationStatistics statistics, bool isPreview)
+{
+    ConstructorProcessor::construct<ConstructorProcessor::ConstructionStep::StartBranches>(data, statistics, isPreview);
+}
+
+__global__ void cudaNextTimestep_constructor_continueBranches(SimulationData data, SimulationStatistics statistics, bool isPreview)
+{
+    ConstructorProcessor::construct<ConstructorProcessor::ConstructionStep::ContinueBranches>(data, statistics, isPreview);
+}
+#else
 __global__ void cudaNextTimestep_constructor_construct(SimulationData data, SimulationStatistics statistics, bool isPreview)
 {
     ConstructorProcessor::construct(data, statistics, isPreview);
 }
+#endif
 
 __global__ void cudaNextTimestep_constructor_countConstructorsNeedingEnergy(SimulationData data)
 {
@@ -253,6 +357,13 @@ __global__ void cudaNextTimestep_cellType_injector(SimulationData data, Simulati
     InjectorProcessor::process(data, statistics);
 }
 
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData data)
+{
+    AttackerProcessor::findTargets(data);
+}
+#endif
+
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics)
 {
     AttackerProcessor::process(data, statistics);
@@ -263,14 +374,48 @@ __global__ void cudaNextTimestep_cellType_depot(SimulationData data, SimulationS
     DepotProcessor::process(data, statistics);
 }
 
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_muscle_bending(SimulationData data, SimulationStatistics statistics)
+{
+    MuscleProcessor::process<true, false>(data, statistics);
+}
+
+__global__ void cudaNextTimestep_cellType_muscle_movement(SimulationData data, SimulationStatistics statistics)
+{
+    MuscleProcessor::process<false, true>(data, statistics);
+}
+#else
 __global__ void cudaNextTimestep_cellType_muscle(SimulationData data, SimulationStatistics statistics)
 {
     MuscleProcessor::process(data, statistics);
 }
+#endif
 
-__global__ void cudaNextTimestep_cellType_sensor(SimulationData data, SimulationStatistics statistics)
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_sensor_prepareScan(SimulationData data)
 {
-    SensorProcessor::process(data, statistics);
+    SensorProcessor::prepareScan_oneThread(data);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_scan(SimulationData data)
+{
+    SensorProcessor::scan_system(data);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_publish(SimulationData data)
+{
+    SensorProcessor::publish_system(data);
+}
+#else
+__global__ void cudaNextTimestep_cellType_sensor(SimulationData data)
+{
+    SensorProcessor::process(data);
+}
+#endif
+
+__global__ void cudaNextTimestep_cellType_sensor_registerDetections(SimulationData data)
+{
+    SensorProcessor::registerDetections(data);
 }
 
 __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, SimulationStatistics statistics)
@@ -278,10 +423,22 @@ __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, Simul
     ReconnectorProcessor::process(data, statistics);
 }
 
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_cellType_detonator_updateStates(SimulationData data)
+{
+    DetonatorProcessor::updateStates(data);
+}
+
+__global__ void cudaNextTimestep_cellType_detonator_executeActions(SimulationData data)
+{
+    DetonatorProcessor::executeActions(data);
+}
+#else
 __global__ void cudaNextTimestep_cellType_detonator(SimulationData data, SimulationStatistics statistics)
 {
     DetonatorProcessor::process(data, statistics);
 }
+#endif
 
 __global__ void cudaNextTimestep_cellType_digestor(SimulationData data, SimulationStatistics statistics)
 {

@@ -2,9 +2,13 @@ target_sources(NetworkTests
 PUBLIC
     McpArgumentsTests.cpp
     McpJsonTests.cpp
-    McpServerTests.cpp
     NetworkResourceServiceTests.cpp
     Testsuite.cpp)
+
+# Browsers cannot open server ports
+if (NOT USE_WEBGPU)
+    target_sources(NetworkTests PUBLIC McpServerTests.cpp)
+endif()
 
 target_link_libraries(NetworkTests Base)
 target_link_libraries(NetworkTests Data)

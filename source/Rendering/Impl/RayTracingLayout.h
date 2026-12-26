@@ -19,6 +19,7 @@ struct RayTracingLayout
     static constexpr int MaxLightClusters = 256;
     static constexpr int GasIrradianceImageSize = MaxGasNodes;
     static constexpr int MaxShadowGridNodes = 512;
+    static constexpr int MaxSceneGridSlots = 1024;
 
     // The occlusion pyramids of the gas grid and of the shadow grid have the nodes of their grid at their first level, each further level
     // halves their number along both axes
@@ -67,9 +68,17 @@ struct RayTracingLayout
         float shadowStrength = 1.0f;
     };
 
+    // Grid over the view whose slots list the objects on GPUs without ray tracing hardware, see Shaders/RayTracingSceneGridCS.h
+    struct SceneGrid
+    {
+        float slotSize = 1.0f;
+        IntVector2D size;
+    };
+
     GasGrid gasGrid;
     std::vector<SourceLight> sourceLights;
     ShadowGridLayout shadowGrid;
+    SceneGrid sceneGrid;
 
     // A view with an infinite or undefined extent results in an empty layout
     static RayTracingLayout calc(RenderView const& view, SimulationParameters const& parameters, IntVector2D const& worldSize);

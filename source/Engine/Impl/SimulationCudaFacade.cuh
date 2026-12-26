@@ -1,6 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -47,6 +49,9 @@ public:
 
     void calcTimesteps(uint64_t timesteps, bool forceUpdateStatistics);
     int calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution = false);  // Returns the number of calculated timesteps
+#ifdef USE_WEBGPU
+    void finishPendingTimesteps();  // calcTimestepBatch returns before the GPU has finished
+#endif
     void applyCataclysm(int power);
 
     Ids getMaxIds() const;
@@ -138,6 +143,7 @@ private:
     int calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const;
     int calcNumBlocksForTimesteps() const;
     void updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps);
+    void cleanupArraysIfNecessary(TimestepResult const& result);
     void resizeArrays(ArraySizesForGpuEntities const& sizeDelta = ArraySizesForGpuEntities());
     void checkAndProcessSimulationParameterChanges();
 
@@ -163,6 +169,20 @@ private:
     // State after the last batch of timesteps
     std::optional<TimestepResult> _timestepResult;
     std::optional<double> _timestepDurationInMs;
+
+#ifdef USE_WEBGPU
+    void finishOldestBatch();
+    void finishOldestStatistics();
+
+    struct PendingBatch;
+    std::deque<std::shared_ptr<PendingBatch>> _pendingBatches;
+    std::chrono::steady_clock::time_point _lastBatchTimepoint;
+
+    struct PendingStatistics;
+    std::deque<std::shared_ptr<PendingStatistics>> _pendingStatistics;
+    bool _lineageAccumulatorGCNeeded = false;
+    uint32_t _numExpectedLineageEntries = 0;
+#endif
 
     uint64_t _previewTimestep = 0;
     std::shared_ptr<SimulationData> _cudaPreviewData;

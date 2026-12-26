@@ -139,7 +139,7 @@ __global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, Simu
             continue;
         }
         auto creature = object->typeData.cell.creature;
-        if (!creature) {
+        if (!creature || creature->creatureIndex != VALUE_NOT_SET_UINT64) {
             continue;
         }
         auto origCreatureIndex = alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized
@@ -191,6 +191,9 @@ __global__ void cudaCollectGenomeAndEnergyStatistics(SimulationData data, Simula
 
 __global__ void cudaCompactLineageStatistics(SimulationStatistics statistics)
 {
+    if (threadIdx.x == 0 && blockIdx.x == 0) {
+        statistics.finishObjectStatistics();
+    }
     auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         statistics.compactLineageSlot(index);

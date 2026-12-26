@@ -94,6 +94,25 @@ public:
         return false;
     }
 
+    // Calls execFunc for all set positions of the area. The passed positions are relative to the area and may lie outside of the world.
+    template <typename ExecFunc>
+    __device__ __inline__ void executeForEachSet(int2 const& minPos, int2 const& maxPos, ExecFunc const& execFunc) const
+    {
+        auto area = getArea(minPos, maxPos);
+        for (int tileY = area.firstTile.y; tileY <= area.lastTile.y; ++tileY) {
+            for (int tileX = area.firstTile.x; tileX <= area.lastTile.x; ++tileX) {
+                int2 tile{tileX, tileY};
+                auto bits = _tiles[getTileIndex(tile)] & getAreaMask(area, tile);
+                while (bits != 0) {
+                    auto bitIndex = __ffsll(static_cast<unsigned long long>(bits)) - 1;
+                    bits &= bits - 1;
+                    int2 pos{tileX * TileSize + bitIndex % TileSize, tileY * TileSize + bitIndex / TileSize};
+                    execFunc(int2{minPos.x + pos.x - area.start.x, minPos.y + pos.y - area.start.y});
+                }
+            }
+        }
+    }
+
 private:
     struct Area
     {
@@ -128,13 +147,20 @@ private:
         }
     }
 
-    // Marks the blocks of the position and of its neighbor positions
+    // Marks the blocks of the position and of its neighbor positions. They lie in at most two blocks per direction, except near a cut-off block,
+    // which is never reported empty anyway.
     __device__ __inline__ void markBlocksNear(int2 const& pos)
     {
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                int2 neighborPos{wrap(pos.x + dx, _worldSize.x), wrap(pos.y + dy, _worldSize.y)};
-                markBlock({neighborPos.x / BlockSize, neighborPos.y / BlockSize});
+        int2 firstBlock{wrap(pos.x - 1, _worldSize.x) / BlockSize, wrap(pos.y - 1, _worldSize.y) / BlockSize};
+        int2 lastBlock{wrap(pos.x + 1, _worldSize.x) / BlockSize, wrap(pos.y + 1, _worldSize.y) / BlockSize};
+        markBlock(firstBlock);
+        if (lastBlock.x != firstBlock.x) {
+            markBlock({lastBlock.x, firstBlock.y});
+        }
+        if (lastBlock.y != firstBlock.y) {
+            markBlock({firstBlock.x, lastBlock.y});
+            if (lastBlock.x != firstBlock.x) {
+                markBlock(lastBlock);
             }
         }
     }

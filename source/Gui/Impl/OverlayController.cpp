@@ -5,6 +5,7 @@
 #include <ranges>
 #include <variant>
 #include <vector>
+#include <format>
 
 #include <imgui.h>
 
@@ -12,6 +13,8 @@
 
 #include <Base/Math.h>
 #include <Base/NumberGenerator.h>
+
+#include <Engine/Interface/SimulationFacade.h>
 
 #include <Persister/Interface/PersisterFacade.h>
 #include "AlienGui.h"
@@ -216,7 +219,8 @@ namespace
 
 void OverlayController::processProgressAnimation()
 {
-    if (_PersisterFacade::get()->isBusy()) {
+    auto kernelCompilationProgress = _SimulationFacade::get()->getKernelCompilationProgress();
+    if (_PersisterFacade::get()->isBusy() || kernelCompilationProgress < 1.0f) {
         _busyTimepoint = std::chrono::steady_clock::now();
     }
     if (!_busyTimepoint.has_value()) {
@@ -239,9 +243,9 @@ void OverlayController::processProgressAnimation()
 
         auto font = StyleService::get().getReefMediumFont();
         auto fontSize = scale(16.0f);
-        auto text = "Processing";
-        auto textWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text).x;
-        drawList->AddText(font, fontSize, {center.x - textWidth / 2, center.y + scale(32.0f)}, ImColor::HSV(0, 0, 1, 0.82f * alpha), text);
+        auto text = kernelCompilationProgress < 1.0f ? std::format("Preparing GPU: {} %", toInt(kernelCompilationProgress * 100)) : std::string("Processing");
+        auto textWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str()).x;
+        drawList->AddText(font, fontSize, {center.x - textWidth / 2, center.y + scale(32.0f)}, ImColor::HSV(0, 0, 1, 0.82f * alpha), text.c_str());
     } else {
         _busyTimepoint.reset();
     }

@@ -5,9 +5,30 @@
 #include "ObjectConnectionProcessor.cuh"
 #include "TestKernels.cuh"
 
+#ifdef USE_WEBGPU
+// Followed by the kernels that apply the mutations
+__global__ void cudaTestPrepareMutation(SimulationData data, uint64_t objectId)
+{
+    if (blockIdx.x > 0) {
+        return;
+    }
+    data.processMemory.reset();
+    data.genomeMutations.setMemory(data.processMemory.getTypedSubArray<GenomeMutation>(1), 1);
+    data.mutatedGenomes.setMemory(data.processMemory.getTypedSubArray<Genome*>(1), 1);
+
+    auto& objects = data.entities.objects;
+    for (int index = 0; index < objects.getNumEntries(); ++index) {
+        auto object = objects.at(index);
+        if (object->id == objectId) {
+            auto creature = object->typeData.cell.creature;
+            data.genomeMutations.tryAddEntry({creature, creature->genome, 0.0f});
+        }
+    }
+}
+#else
 __global__ void cudaTestMutate(SimulationData data, SimulationStatistics statistics, uint64_t objectId)
 {
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto block = cooperative_groups::this_thread_block();
     auto laneId = block.thread_rank();
@@ -34,10 +55,11 @@ __global__ void cudaTestMutate(SimulationData data, SimulationStatistics statist
         block.sync();
     }
 }
+#endif
 
 __global__ void cudaTestVoidUnreachableNodes(SimulationData data, uint64_t objectId)
 {
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto block = cooperative_groups::this_thread_block();
     auto laneId = block.thread_rank();
@@ -64,7 +86,7 @@ __global__ void cudaTestVoidUnreachableNodes(SimulationData data, uint64_t objec
 
 __global__ void cudaTestRemoveUnreachableGenesFromRoot(SimulationData data, uint64_t objectId)
 {
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto block = cooperative_groups::this_thread_block();
     auto laneId = block.thread_rank();
@@ -91,7 +113,7 @@ __global__ void cudaTestRemoveUnreachableGenesFromRoot(SimulationData data, uint
 
 __global__ void cudaTestRemoveGeneCycles(SimulationData data, uint64_t objectId)
 {
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto block = cooperative_groups::this_thread_block();
     auto laneId = block.thread_rank();
@@ -118,7 +140,7 @@ __global__ void cudaTestRemoveGeneCycles(SimulationData data, uint64_t objectId)
 
 __global__ void cudaTestLimitGenesWithSeparation(SimulationData data, uint64_t objectId)
 {
-    DEVICE_CHECK(blockDim.x == NEURAL_NET_INPUTS);
+    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
 
     auto block = cooperative_groups::this_thread_block();
     auto laneId = block.thread_rank();

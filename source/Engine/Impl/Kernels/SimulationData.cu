@@ -14,10 +14,10 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     CudaMemoryManager::getInstance().acquireMemory<double>(1, externalEnergy);
     CudaMemoryManager::getInstance().acquireMemory<float>(1, externalEnergyParameter);
     CudaMemoryManager::getInstance().acquireMemory<uint32_t>(MAX_COLORS, numConstructorsNeedingEnergyByColor);
-    CudaMemoryManager::getInstance().acquireMemory<float>(MAX_COLORS, externalEnergyInflowPerConstructorByColor);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<float>(MAX_COLORS, externalEnergyInflowPerConstructorByColor);
     CudaMemoryManager::getInstance().acquireMemory<uint32_t>(MAX_COLORS, numSpawnedSeedsNeedingEnergyByColor);
-    CudaMemoryManager::getInstance().acquireMemory<float>(MAX_COLORS, externalEnergyInflowPerSpawnedSeedByColor);
-    CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, timestep);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<float>(MAX_COLORS, externalEnergyInflowPerSpawnedSeedByColor);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<uint64_t>(1, timestep);
     copyToDevice(timestep, &timestep_);
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergy, 0, sizeof(double)));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergyParameter, 0, sizeof(float)));
@@ -36,6 +36,13 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     }
     mutatedGenomes.init();
     energyParticlesNearSolids.init();
+#ifdef USE_WEBGPU
+    energyFlows.init();
+    energyParticlesWithContact.init();
+    attackerTargets.init();
+    genomeMutations.init();
+    sensorScanResults.init();
+#endif
 }
 
 namespace
@@ -126,18 +133,31 @@ void SimulationData::free()
     }
     mutatedGenomes.free();
     energyParticlesNearSolids.free();
+#ifdef USE_WEBGPU
+    energyFlows.free();
+    energyParticlesWithContact.free();
+    attackerTargets.free();
+    genomeMutations.free();
+    sensorScanResults.free();
+#endif
 }
 
 void SimulationData::resizeAuxiliaryData()
 {
     auto estimatedMaxActiveCells = entities.objects.getCapacity_host();
     objectGrid.resize(estimatedMaxActiveCells);
+#ifdef USE_WEBGPU
+    energyFlows.resize(estimatedMaxActiveCells);
+#endif
     auto estimatedMaxActiveParticles = entities.energies.getCapacity_host();
     energyParticleGrid.resize(estimatedMaxActiveParticles);
 
     auto upperBoundDynamicMemory =
         (sizeof(StructuralOperation) + sizeof(CellTypeOperation) * CellType_Count + sizeof(Genome*) + 200) * (estimatedMaxActiveCells + 1000)  // Heuristics
         + sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesNearSolids
+#ifdef USE_WEBGPU
+    upperBoundDynamicMemory += sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesWithContact
+#endif
     processMemory.resize(upperBoundDynamicMemory);
 }
 
@@ -145,7 +165,11 @@ template <typename Entity>
 void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities)
 {
     if (sourceArray.shouldResize_host(additionalEntities)) {
-        auto newSize = (sourceArray.getCapacity_host() + additionalEntities) * Const::ArrayResizePercentage;
-        targetArray.resize(toUInt64(newSize));
+#ifdef USE_WEBGPU
+        auto currentSize = sourceArray.getNumEntries_host();
+#else
+        auto currentSize = sourceArray.getCapacity_host();
+#endif
+        targetArray.resize(calcArrayCapacity<Entity>(currentSize + additionalEntities));
     }
 }

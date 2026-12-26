@@ -20,6 +20,9 @@ public:
     __inline__ __device__ static void calcActiveSources(SimulationData& data);
     __inline__ __device__ static void moveParticlesFarFromSolids(SimulationData& data);
     __inline__ __device__ static void moveParticlesNearSolids(SimulationData& data);
+#ifdef USE_WEBGPU
+    __inline__ __device__ static void mergeOrAbsorbParticlesWithContact(SimulationData& data);
+#endif
     __inline__ __device__ static void splitHighEnergyParticles(SimulationData& data);
     __inline__ __device__ static void transformIntoFreeCells(SimulationData& data);
 
@@ -28,7 +31,7 @@ public:
     __inline__ __device__ static void provideExternalEnergyForSources(SimulationData& data);
 
 private:
-    static auto constexpr SolidScanGroupSize = 8;
+    static auto constexpr SolidScanGroupSize = WARP_SIZE / 4 > 0 ? WARP_SIZE / 4 : 1;
     using SolidScanGroup = cg::thread_block_tile<SolidScanGroupSize>;
 
     struct ConnectionHit
@@ -54,7 +57,10 @@ private:
         ConnectionHit& hit);
     __inline__ __device__ static void
     updateFirstConnectionHit(SimulationData& data, Object* solid, float2 const& pos, float2 const& vel, float timeLeft, float elapsedTime, ConnectionHit& hit);
+    __inline__ __device__ static void finishMovement(SimulationData& data, Energy*& particle, int particleIndex);
     __inline__ __device__ static void mergeOrAbsorb(SimulationData& data, Energy*& particle);
+    __inline__ __device__ static bool canBeMerged(Energy* particle, Energy* otherParticle);
+    __inline__ __device__ static bool canBeAbsorbed(Energy* particle, Object* object);
     __inline__ __device__ static void mergeParticleInto(Energy*& particle, Energy* target);
     __inline__ __device__ static void absorbIntoObject(SimulationData& data, Energy*& particle, Object* object);
 
@@ -77,7 +83,12 @@ __inline__ __device__ void EnergyProcessor::updateGrid(SimulationData& data)
     auto partition = calcBlockPartition(data.entities.energies.getNumOrigEntries());
 
     Energy** particlePointers = &data.entities.energies.at(partition.startIndex);
-    data.energyParticleGrid.set_block(partition.numElements(), particlePointers);
+    data.energyParticleGrid.set_block(partition.startIndex, partition.numElements(), particlePointers);
+#ifdef USE_WEBGPU
+    if (blockIdx.x == 0) {
+        data.energyParticleGrid.setNumParticles(data.entities.energies.getNumOrigEntries());
+    }
+#endif
 }
 
 __inline__ __device__ void EnergyProcessor::fillDensityGrid(SimulationData& data)
@@ -120,8 +131,7 @@ __inline__ __device__ void EnergyProcessor::moveParticlesFarFromSolids(Simulatio
             data.energyParticlesNearSolids.tryAddEntry(particleIndex);
         } else {
             particle->pos = particle->pos + displacement;
-            data.world.correctPosition(particle->pos);
-            mergeOrAbsorb(data, particle);
+            finishMovement(data, particle, particleIndex);
         }
     }
 }
@@ -135,11 +145,11 @@ __inline__ __device__ void EnergyProcessor::moveParticlesNearSolids(SimulationDa
 
     auto const& particlesNearSolids = data.energyParticlesNearSolids;
     for (int index = groupIndex; index < particlesNearSolids.getNumEntries(); index += numGroups) {
-        auto& particle = data.entities.energies.at(particlesNearSolids.at(index));
+        auto particleIndex = particlesNearSolids.at(index);
+        auto& particle = data.entities.energies.at(particleIndex);
         moveParticleAndBounceOffSolids(data, group, particle, solidSearchRadius);
         if (group.thread_rank() == 0) {
-            data.world.correctPosition(particle->pos);
-            mergeOrAbsorb(data, particle);
+            finishMovement(data, particle, particleIndex);
         }
     }
 }
@@ -257,14 +267,59 @@ __inline__ __device__ void EnergyProcessor::updateFirstConnectionHit(
     }
 }
 
+#ifdef USE_WEBGPU
+__inline__ __device__ void EnergyProcessor::mergeOrAbsorbParticlesWithContact(SimulationData& data)
+{
+    auto const& particlesWithContact = data.energyParticlesWithContact;
+    auto partition = calcSystemThreadPartition(particlesWithContact.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        mergeOrAbsorb(data, data.entities.energies.at(particlesWithContact.at(index)));
+    }
+}
+#endif
+
+__inline__ __device__ void EnergyProcessor::finishMovement(SimulationData& data, Energy*& particle, int particleIndex)
+{
+    data.world.correctPosition(particle->pos);
+#ifdef USE_WEBGPU
+    // Merging and absorbing need atomic operations on the entities, which would slow down the movement
+    auto object = data.objectGrid.getFirst(particle->pos + particle->vel);
+    if (canBeMerged(particle, data.energyParticleGrid.get(particle->pos)) || (object && canBeAbsorbed(particle, object))) {
+        data.energyParticlesWithContact.tryAddEntry(particleIndex);
+    }
+#else
+    mergeOrAbsorb(data, particle);
+#endif
+}
+
 __inline__ __device__ void EnergyProcessor::mergeOrAbsorb(SimulationData& data, Energy*& particle)
 {
     auto otherParticle = data.energyParticleGrid.get(particle->pos);
-    if (otherParticle && otherParticle != particle && Math::lengthSquared(particle->pos - otherParticle->pos) < 0.5) {
+    if (canBeMerged(particle, otherParticle)) {
         mergeParticleInto(particle, otherParticle);
     } else if (auto object = data.objectGrid.getFirst(particle->pos + particle->vel)) {
         absorbIntoObject(data, particle, object);
     }
+}
+
+__inline__ __device__ bool EnergyProcessor::canBeMerged(Energy* particle, Energy* otherParticle)
+{
+    return otherParticle && otherParticle != particle && Math::lengthSquared(particle->pos - otherParticle->pos) < 0.5;
+}
+
+__inline__ __device__ bool EnergyProcessor::canBeAbsorbed(Energy* particle, Object* object)
+{
+    if (object->type == ObjectType_Fluid || object->type == ObjectType_Solid) {
+        return false;
+    }
+    auto isDigestor = object->type == ObjectType_Cell && object->typeData.cell.cellType == CellType_Digestor;
+    if (object->isStatic() && !isDigestor) {
+        return false;
+    }
+    if (particle->lastAbsorbedObject == object) {
+        return false;
+    }
+    return object->type != ObjectType_Cell || object->typeData.cell.cellState != CellState_UnderConstruction;
 }
 
 __inline__ __device__ void EnergyProcessor::mergeParticleInto(Energy*& particle, Energy* target)
@@ -288,17 +343,7 @@ __inline__ __device__ void EnergyProcessor::mergeParticleInto(Energy*& particle,
 
 __inline__ __device__ void EnergyProcessor::absorbIntoObject(SimulationData& data, Energy*& particle, Object* object)
 {
-    if (object->type == ObjectType_Fluid || object->type == ObjectType_Solid) {
-        return;
-    }
-    auto isDigestor = object->type == ObjectType_Cell && object->typeData.cell.cellType == CellType_Digestor;
-    if (object->isStatic() && !isDigestor) {
-        return;
-    }
-    if (particle->lastAbsorbedObject == object) {
-        return;
-    }
-    if (object->type == ObjectType_Cell && object->typeData.cell.cellState == CellState_UnderConstruction) {
+    if (!canBeAbsorbed(particle, object)) {
         return;
     }
     auto radiationAbsorption = ParameterCalculator::calcParameter(cudaSimulationParameters.radiationAbsorption, data, object->pos, object->color);
