@@ -86,7 +86,15 @@ python external/webgpu/serve.py build-agent-web 8080
 ```
 
 The test suites except `VideoTests` are built as pages with the same name, for example
-`EngineTests.html`. Their arguments are passed in the URL:
+`EngineTests.html`. `run_tests.py` runs them in headless Chrome, `--pages` spreads the tests over
+several pages and `--every 10` only runs every tenth test:
+
+```
+python external/webgpu/run_tests.py build-agent-web EngineTests --pages 6
+python external/webgpu/run_tests.py build-agent-web EngineTests --gtest_filter=Suite.Test
+```
+
+For debugging, the pages can also be opened in a browser with the arguments in the URL:
 `EngineTests.html?argument=--gtest_filter=Suite.Test`.
 
 Each invocation of a WebGPU kernel is a CUDA block with one thread. Atomic operations slow down
