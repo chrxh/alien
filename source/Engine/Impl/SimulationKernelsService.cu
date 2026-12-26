@@ -66,6 +66,14 @@ namespace
         return LaunchConfig{std::max(1, numBlocks / 16), BlockSize};
     }
 
+    void launchGridKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
+    {
+        launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, stream, data);
+#ifdef USE_WEBGPU
+        launchKernel(KERNEL(cudaNextTimestep_physics_radiation), LaunchConfig{numBlocks, 64}, stream, data);
+#endif
+    }
+
     void launchFluidForceKernels(cudaStream_t stream, KernelLaunchSettings const& settings, int numBlocks, SimulationData const& data)
     {
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings), stream, data);
@@ -204,8 +212,7 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, false);
 
     launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
-    launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
-
+    launchGridKernels(_stream, numBlocks, data);
     launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
 
@@ -382,7 +389,7 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
+        launchGridKernels(_stream, numBlocks, data);
         launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
@@ -421,7 +428,7 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
+        launchGridKernels(_stream, numBlocks, data);
         launchFluidForceKernels(_stream, settings.kernelLaunchSettings, numBlocks, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);

@@ -372,6 +372,11 @@ cudaError_t cudaMallocForArray(T** pointer, uint64_t size)
     auto usage = std::is_same_v<T, uint8_t> ? webgpu::MemoryUsage::Entity : webgpu::MemoryUsage::List;
     return webgpu::allocate(reinterpret_cast<void**>(pointer), size, usage);
 }
+template <typename T>
+cudaError_t cudaMallocNonAtomic(T** pointer, uint64_t size)
+{
+    return webgpu::allocate(reinterpret_cast<void**>(pointer), size, webgpu::MemoryUsage::Pointer);
+}
 cudaError_t cudaFree(void* pointer);
 cudaError_t cudaMemcpy(void* target, void const* source, size_t size, cudaMemcpyKind kind);
 cudaError_t cudaMemset(void* target, int value, size_t size);

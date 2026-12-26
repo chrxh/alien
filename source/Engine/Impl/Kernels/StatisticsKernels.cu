@@ -139,7 +139,7 @@ __global__ void cudaCollectObjectAndCreatureStatistics(SimulationData data, Simu
             continue;
         }
         auto creature = object->typeData.cell.creature;
-        if (!creature) {
+        if (!creature || creature->creatureIndex != VALUE_NOT_SET_UINT64) {
             continue;
         }
         auto origCreatureIndex = alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized

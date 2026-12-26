@@ -52,7 +52,7 @@ struct CellTypeOperation
 struct EnergyFlow
 {
     float usableEnergy;
-    bool withRawEnergy;
+    int withRawEnergy;  // Smaller types need atomic operations in a browser
 };
 
 // Linked list with the objects in the reach of an attacker

@@ -7,6 +7,7 @@
 
 #ifndef USE_WEBGPU
 #define cudaMallocForArray cudaMalloc
+#define cudaMallocNonAtomic cudaMalloc
 #endif
 
 class CudaMemoryManager
@@ -31,6 +32,14 @@ public:
     void acquireMemory(uint64_t arraySize, T*& result)
     {
         CHECK_FOR_DEVICE_ERRORS(cudaMalloc(&result, sizeof(T) * arraySize));
+        registerMemory(arraySize, result);
+    }
+
+    // For values that kernels never modify with atomic operations, a browser reads them faster
+    template <typename T>
+    void acquireNonAtomicMemory(uint64_t arraySize, T*& result)
+    {
+        CHECK_FOR_DEVICE_ERRORS(cudaMallocNonAtomic(&result, sizeof(T) * arraySize));
         registerMemory(arraySize, result);
     }
 

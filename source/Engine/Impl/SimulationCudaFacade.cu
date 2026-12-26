@@ -67,6 +67,7 @@ namespace
 #ifdef USE_WEBGPU
     // Browsers need several milliseconds to deliver the result of a batch, the GPU calculates further batches in the meantime
     auto constexpr MaxPendingDurationInMs = 6.0;
+    auto constexpr MinPendingBatches = 2;  // Otherwise the GPU would wait after each batch if a timestep takes long
     auto constexpr MinExpectedLineageEntries = 256u;
 #endif
     auto constexpr TimestepsForDurationAverage = 30.0;
@@ -1065,7 +1066,7 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
         numPendingTimesteps += batch->numTimesteps;
         numCellFunctionExecutions += batch->numCellFunctionExecutions;
     }
-    if (numPendingTimesteps * *_timestepDurationInMs > MaxPendingDurationInMs) {
+    if (toInt(_pendingBatches.size()) >= MinPendingBatches && numPendingTimesteps * *_timestepDurationInMs > MaxPendingDurationInMs) {
         return 0;
     }
 

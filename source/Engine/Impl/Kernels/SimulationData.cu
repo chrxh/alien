@@ -14,10 +14,10 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     CudaMemoryManager::getInstance().acquireMemory<double>(1, externalEnergy);
     CudaMemoryManager::getInstance().acquireMemory<float>(1, externalEnergyParameter);
     CudaMemoryManager::getInstance().acquireMemory<uint32_t>(MAX_COLORS, numConstructorsNeedingEnergyByColor);
-    CudaMemoryManager::getInstance().acquireMemory<float>(MAX_COLORS, externalEnergyInflowPerConstructorByColor);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<float>(MAX_COLORS, externalEnergyInflowPerConstructorByColor);
     CudaMemoryManager::getInstance().acquireMemory<uint32_t>(MAX_COLORS, numSpawnedSeedsNeedingEnergyByColor);
-    CudaMemoryManager::getInstance().acquireMemory<float>(MAX_COLORS, externalEnergyInflowPerSpawnedSeedByColor);
-    CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, timestep);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<float>(MAX_COLORS, externalEnergyInflowPerSpawnedSeedByColor);
+    CudaMemoryManager::getInstance().acquireNonAtomicMemory<uint64_t>(1, timestep);
     copyToDevice(timestep, &timestep_);
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergy, 0, sizeof(double)));
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(externalEnergyParameter, 0, sizeof(float)));

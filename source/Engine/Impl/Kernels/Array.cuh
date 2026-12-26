@@ -39,7 +39,11 @@ template <typename T>
 __device__ __inline__ T loadCounter(T const* counter)
 {
 #ifdef USE_WEBGPU
-    return static_cast<T>(gpu_loadCounter(counter));
+    if constexpr (std::is_same_v<T, float>) {
+        return __uint_as_float(gpu_loadCounter(counter));
+    } else {
+        return static_cast<T>(gpu_loadCounter(counter));
+    }
 #else
     return *counter;
 #endif

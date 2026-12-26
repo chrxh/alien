@@ -66,6 +66,12 @@ __global__ void cudaNextTimestep_physics_init(SimulationData data)
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 {
     ObjectProcessor::updateGrids(data);
+#ifdef USE_WEBGPU
+}
+
+__global__ void cudaNextTimestep_physics_radiation(SimulationData data)
+{
+#endif
     ObjectProcessor::radiation(data);  // Do not use EnergyParticleProcessor in this calcKernel
     ObjectProcessor::clearDensityGrid(data);
 }

@@ -36,7 +36,7 @@ HEAP_BASE = 0x800000
 # name: (first address, binding)
 MEMORIES = {
     "counters": (HEAP_BASE, 0),  # Small amounts of memory like the number of entries of an array, always atomic
-    "pointers": (0x900000, 3),  # Single pointers, never modified by atomic operations
+    "pointers": (0x900000, 3),  # Single pointers and values, never modified by atomic operations
     "grids": (0x1000000, 4),  # Large memory that the arguments of the kernels refer to
     "lists": (0x60000000, 6),  # Contents of the arrays except the heaps, most of them are pointers to the entities
     "entities": (0x80000000, 5),  # Contents of the heaps, only accessible by pointers that are stored in the GPU heap
@@ -1607,6 +1607,7 @@ def find_used(library, code):
 # the same words either. A kernel that violates this aborts.
 NOT_ATOMIC = {
     "cudaNextTimestep_physics_fillGrids": ("lists", "entities"),
+    "cudaNextTimestep_physics_radiation": ("lists", "entities"),
     "cudaNextTimestep_physics_calcFluidForces": ("entities",),
     "cudaNextTimestep_physics_verletPositionUpdate": ("entities",),
     "cudaNextTimestep_physics_applyForces": ("entities",),

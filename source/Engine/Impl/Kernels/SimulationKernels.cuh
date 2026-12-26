@@ -6,6 +6,9 @@
 __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview);
 __global__ void cudaNextTimestep_physics_init(SimulationData data);
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data);
+#ifdef USE_WEBGPU
+__global__ void cudaNextTimestep_physics_radiation(SimulationData data);
+#endif
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data);
 #ifdef USE_WEBGPU
 __global__ void cudaNextTimestep_physics_fillDensityAndEnergyGrids(SimulationData data);
