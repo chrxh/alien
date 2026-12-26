@@ -1,8 +1,8 @@
 name: web-build-and-tests
 
-# Builds the web version and runs its tests in headless Chrome. Chrome finds no GPU on the Linux
-# runner, so the EngineTests run on the Windows runner. All of them occupy its GPU for several
-# minutes, so they only run once per night and every tenth of them otherwise.
+# Builds the web version and runs its tests in headless Chrome. The EngineTests occupy the GPU for
+# several minutes, so they only run at night or if the workflow is started by hand. They need the
+# Windows runner because Chrome finds no GPU on the Linux runner.
 
 on:
   push:
@@ -76,6 +76,7 @@ jobs:
         done
 
     - uses: actions/upload-artifact@v7
+      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
       with:
         name: web-engine-tests
         path: |
@@ -85,6 +86,7 @@ jobs:
 
   web-engine-tests:
     needs: web-build-and-tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, Windows]
     timeout-minutes: 120
 
@@ -96,6 +98,4 @@ jobs:
 
     - name: Run EngineTests
       shell: pwsh
-      env:
-        EVERY: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 1 || 10 }}
-      run: python web-engine-tests/external/webgpu/run_tests.py web-engine-tests/build-web EngineTests --pages 6 --every $env:EVERY --hardware
+      run: python web-engine-tests/external/webgpu/run_tests.py web-engine-tests/build-web EngineTests --pages 6 --hardware

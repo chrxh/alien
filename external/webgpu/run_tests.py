@@ -69,9 +69,8 @@ def get_url(port, page, arguments, gtest_arguments):
     parameters = [("page", page)] + [("argument", argument) for argument in gtest_arguments]
     if arguments.hardware:
         parameters.append(("hardware", 1))
-    num_shards = arguments.pages * arguments.every
-    if num_shards > 1:
-        parameters += [("environment", f"GTEST_TOTAL_SHARDS={num_shards}"), ("environment", f"GTEST_SHARD_INDEX={page * arguments.every}")]
+    if arguments.pages > 1:
+        parameters += [("environment", f"GTEST_TOTAL_SHARDS={arguments.pages}"), ("environment", f"GTEST_SHARD_INDEX={page}")]
     return f"http://localhost:{port}/{arguments.suite}.html?{urllib.parse.urlencode(parameters)}"
 
 
@@ -111,7 +110,6 @@ def main():
     parser.add_argument("directory")
     parser.add_argument("suite")
     parser.add_argument("--pages", type=int, default=1, help="number of pages that share the tests")
-    parser.add_argument("--every", type=int, default=1, metavar="N", help="only run every Nth test")
     parser.add_argument("--hardware", action="store_true", help="fail if the browser only emulates a GPU")
     arguments, gtest_arguments = parser.parse_known_args()
 

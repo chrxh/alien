@@ -85,8 +85,8 @@ python external/webgpu/serve.py build-agent-web 8080
 ```
 
 The test suites except `VideoTests` are built as pages with the same name, for example
-`EngineTests.html`. `run_tests.py` runs them in headless Chrome, `--pages` spreads the tests over
-several pages and `--every 10` only runs every tenth test:
+`EngineTests.html`. `run_tests.py` runs them in headless Chrome and `--pages` spreads the tests over
+several pages:
 
 ```
 python external/webgpu/run_tests.py build-agent-web EngineTests --pages 6
