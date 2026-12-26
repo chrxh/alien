@@ -56,6 +56,10 @@
 </div>
 <div id="notice" hidden><span id="noticeText"></span><button id="closeNotice">Close</button></div>
 <script>
+    // Tablets pretend to be computers, iPads to be Macs and Android tablets to be Linux PCs
+    const isTablet = navigator.userAgent.includes("Macintosh") ? navigator.maxTouchPoints > 0 : navigator.platform.startsWith("Linux armv");
+    const isComputer = !isTablet && /Windows|Macintosh|X11/.test(navigator.userAgent);
+
     const status = document.getElementById("status");
     const consentKey = "alien.storageConsent";
     // Has to be increased if the users have to agree again because the text of the consent has changed
@@ -98,6 +102,7 @@
         const button = document.createElement("button");
         button.textContent = "Reload";
         button.onclick = () => location.reload();
+        button.hidden = !isComputer;
         status.replaceChildren(message, button);
         const withdraw = document.createElement("button");
         withdraw.textContent = "Withdraw consent and delete data";
@@ -232,9 +237,14 @@
     });
     window.addEventListener("paste", (event) => { Module.alienClipboard = event.clipboardData.getData("text/plain"); });
 
-    if (!navigator.gpu || !("Suspending" in WebAssembly)) {
+    if (!isComputer) {
+        showMessage("ALIEN does not run on phones and tablets. It needs a desktop computer or laptop with a mouse, a keyboard and enough graphics memory.");
+    } else if (!navigator.gpu || !("Suspending" in WebAssembly)) {
         showMessage("This browser does not support ALIEN. It needs WebGPU and JavaScript Promise Integration, which current versions of Chrome, Edge and Firefox offer.");
-        Module.preRun.push(() => addRunDependency("browser"));
+    }
+    if (isStopped) {
+        Module.preRun.push(() => addRunDependency("support"));
+        window.stop();  // Saves the download of the program
     }
 </script>
 {{{ SCRIPT }}}

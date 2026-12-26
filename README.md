@@ -184,7 +184,7 @@ The executable is written to `build-ninja/Release/` (`alien.exe` on Windows, `al
 
 **Browser (WebGPU)**
 
-An experimental version of ALIEN runs in browsers that support WebGPU and JavaScript Promise Integration. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start. The browser version needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
+An experimental version of ALIEN runs in browsers that support WebGPU and JavaScript Promise Integration. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Phones and tablets are not supported. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start. The browser version needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
 
 The build requires the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
 ```
