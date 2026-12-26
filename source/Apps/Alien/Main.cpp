@@ -1,6 +1,10 @@
 #include <cstring>
 #include <iostream>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include <Base/AlienExceptions.h>
 #include <Base/CrashLogger.h>
 #include <Base/FileLogger.h>
@@ -89,6 +93,10 @@ int main(int argc, char** argv)
     if (error) {
         std::cerr << LoggingService::get().getLogString();
         std::cerr << std::endl << std::endl << Const::getGeneralInformation() << std::endl;
+#ifdef __EMSCRIPTEN__
+        // The page only notices the end of the program if no other thread is waiting
+        emscripten_force_exit(1);
+#endif
         return 1;
     }
     return 0;

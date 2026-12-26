@@ -183,9 +183,12 @@ void MainLoopController::processLoadingScreen()
 {
     drawLoadingScreen();
 
-    _autosaveProcessor->process();
-    _searchProcessor->process();
-    _downloadProcessor->process();
+    // The loading screen would freeze if it waited for the kernels
+    if (_SimulationFacade::get()->getKernelCompilationProgress() == 1.0f) {
+        _autosaveProcessor->process();
+        _searchProcessor->process();
+        _downloadProcessor->process();
+    }
 
     OverlayController::get().process();
 
@@ -241,13 +244,13 @@ void MainLoopController::scheduleDownloadingStartupSimulation(NetworkResourceRaw
                     .resourceName = resourceTO->resourceName,
                     .resourceVersion = resourceTO->version,
                     .resourceType = NetworkResourceType_Simulation,
-                    .downloadCache = BrowserWindow::get().getSimulationCache()});
+                    .downloadCache = BrowserWindow::get().getSimulationCache(),
+                    .initSimulation = true});
         },
         [this](auto const& requestId) {
             auto const& data = _PersisterFacade::get()->fetchDownloadNetworkResourcesData(requestId);
             auto const& deserializedSim = std::get<SimulationDesc>(data.resourceData);
             _loadedSimulationName = data.resourceName;
-            setupSimulation(deserializedSim);
             SimulationSessionGuiService::get().setOriginResourceId(data.resourceId);
             finishSimulationLoading(deserializedSim);
         },

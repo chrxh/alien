@@ -108,6 +108,9 @@ public:
     virtual std::string getGpuName() const = 0;
     virtual GpuUuid getGpuUuid() const = 0;
 
+    // Browsers compile the kernels after the start of the program and functions that use the GPU wait for them. The progress lies between 0 and 1.
+    virtual float getKernelCompilationProgress() const = 0;
+
     virtual void setDebugMode(bool value) = 0;
 
     //************

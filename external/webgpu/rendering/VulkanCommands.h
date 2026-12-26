@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -60,7 +61,8 @@ struct VkPipelineLayout_T
 struct VkPipeline_T
 {
     wgpu::RenderPipeline pipeline;
-    wgpu::ComputePipeline computePipeline;
+    std::shared_ptr<wgpu::ComputePipeline> computePipeline;  // Is empty until the compilation is completed
+    wgpu::Future compilation;
     WgslComputeProgram computeProgram;
 };
 

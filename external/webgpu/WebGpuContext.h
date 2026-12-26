@@ -45,8 +45,11 @@ private:
 // Executes the kernels and manages the GPU heap
 namespace webgpu
 {
-    // Compiles all kernels except those of the tests in parallel. Without this call they are compiled when they are needed.
-    void compileKernels();
+    // Starts to compile all kernels except those of the tests in parallel. Without this call they are compiled when they are needed.
+    void startKernelCompilation();
+
+    // Lies between 0 and 1, throws a std::runtime_error if a kernel could not be compiled
+    float getKernelCompilationProgress();
 
     // Submits all recorded commands
     void flush();

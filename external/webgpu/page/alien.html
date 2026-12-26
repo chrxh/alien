@@ -137,9 +137,8 @@
         onExit: (code) => code === 0 ? showEnd() : showMessage("ALIEN has stopped because of an error.", log.join("\n")),
         // serve.py passes the requests on to the server, which only accepts some of them from the pages of other origins
         mapServerAddress: (url) => ["localhost", "127.0.0.1"].includes(location.hostname) ? url.replace("https://api.alien-project.org/", "/api/") : url,
-        onKernelCompiled: (numCompiled, numKernels) => {
-            showProgress("Preparing the simulation for your GPU. The first start takes longer.", numCompiled, numKernels);
-            if (numCompiled === numKernels && !isStopped) {
+        onFirstFrame: () => {
+            if (!isStopped) {
                 isRunning = true;
                 status.hidden = true;
                 Module.canvas.focus();

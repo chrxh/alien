@@ -103,7 +103,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         void flush();
 
         void startCompilation(Kernel& kernel);
-        void compileKernels();
+        void startCompilation();
+        float getCompilationProgress() const;
 
         cudaError_t takeError()
         {
@@ -460,9 +461,7 @@ void Runtime::startCompilation(Kernel& kernel)
     auto callback = [this, &kernel](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
         if (status == wgpu::CreatePipelineAsyncStatus::Success) {
             kernel.pipeline = std::move(pipeline);
-            // clang-format off
-            EM_ASM({ Module["onKernelCompiled"]?.($0, $1); }, ++_numCompiledKernels, _numCompilations);
-            // clang-format on
+            ++_numCompiledKernels;
         } else {
             kernel.failed = true;
             std::fprintf(stderr, "Kernel %s: %s\n", kernel.name.c_str(), toString(message).c_str());
@@ -496,20 +495,22 @@ wgpu::ComputePipeline const& Runtime::getPipeline(Kernel& kernel)
     return kernel.pipeline;
 }
 
-void Runtime::compileKernels()
+void Runtime::startCompilation()
 {
     init();
-    std::vector<Kernel*> kernels;
     for (auto& [name, kernel] : _kernels) {
         if (!name.starts_with("cudaTest")) {
             startCompilation(kernel);
-            kernels.emplace_back(&kernel);
         }
     }
-    for (auto kernel : kernels) {
-        WebGpuContext::get().wait(*kernel->compilation);
-        checkCompilation(*kernel);
+}
+
+float Runtime::getCompilationProgress() const
+{
+    for (auto const& [name, kernel] : _kernels) {
+        checkCompilation(kernel);
     }
+    return _numCompilations == 0 ? 1.0f : static_cast<float>(_numCompiledKernels) / static_cast<float>(_numCompilations);
 }
 
 wgpu::Buffer Runtime::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
@@ -1052,9 +1053,14 @@ void const* webgpu::Download::getContent(int index) const
     return _state->content.data() + offset;
 }
 
-void webgpu::compileKernels()
+void webgpu::startKernelCompilation()
 {
-    Runtime::get().compileKernels();
+    Runtime::get().startCompilation();
+}
+
+float webgpu::getKernelCompilationProgress()
+{
+    return Runtime::get().getCompilationProgress();
 }
 
 void webgpu::flush()

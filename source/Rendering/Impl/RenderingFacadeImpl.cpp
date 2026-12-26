@@ -9,6 +9,7 @@
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
+#include <Base/Resources.h>
 
 #include <Engine/Interface/SimulationFacade.h>
 
@@ -44,7 +45,8 @@ namespace
     // Geometry buffers created afterwards are only shareable with the GPU engine if the check succeeds
     void checkInterop()
     {
-        if (!GlobalSettings::get().isInterop() || !VulkanContext::get().isMemorySharingSupported()) {
+        // The check waits for kernels in the browser, where the memory is always shared
+        if (Const::IsWebApplication || !GlobalSettings::get().isInterop() || !VulkanContext::get().isMemorySharingSupported()) {
             return;
         }
         auto interopWorking = false;

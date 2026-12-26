@@ -59,6 +59,9 @@ void VulkanFrameRenderer::setup(GLFWwindow* window)
         throw std::runtime_error("The user interface could not be initialized.");
     }
 
+    // The pipeline of the user interface is compiled first since the loading screen is shown during the compilation of the kernels
+    webgpu::startKernelCompilation();
+
     // The canvas follows the size of the page
     ImGui_ImplGlfw_InstallEmscriptenCallbacks(window, CanvasSelector);
 }
@@ -163,6 +166,11 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     _commandBuffer = VK_NULL_HANDLE;
     if (sceneCopied) {
         _capturedScene = readCaptureBuffer();
+    }
+    if (context.getFrameNumber() == 0) {
+        // clang-format off
+        EM_ASM({ Module["onFirstFrame"]?.(); });
+        // clang-format on
     }
     context.advanceFrameNumber();
     webgpu::suspend([] { waitForAnimationFrame(); });

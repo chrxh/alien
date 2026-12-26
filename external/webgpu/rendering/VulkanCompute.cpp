@@ -1,6 +1,10 @@
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+#include <cstdio>
 
 #include <Rendering/Impl/VulkanContext.h>
 
@@ -62,8 +66,17 @@ VkResult vkCreateComputePipelines(VkDevice, void const*, uint32_t, VkComputePipe
     auto const& shaderModule = *infos->stage.module;
     wgpu::ComputePipelineDescriptor descriptor;
     descriptor.compute.module = shaderModule.module;
+    auto computePipeline = std::make_shared<wgpu::ComputePipeline>();
+    auto callback = [computePipeline](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
+        if (status == wgpu::CreatePipelineAsyncStatus::Success) {
+            *computePipeline = std::move(pipeline);
+        } else {
+            std::fprintf(stderr, "Compute shader: %.*s\n", static_cast<int>(message.length), message.data);
+        }
+    };
     *pipelines = new VkPipeline_T{
-        .computePipeline = WebGpuContext::get().getDevice().CreateComputePipeline(&descriptor),
+        .computePipeline = computePipeline,
+        .compilation = WebGpuContext::get().getDevice().CreateComputePipelineAsync(&descriptor, wgpu::CallbackMode::AllowSpontaneous, callback),
         .computeProgram = shaderModule.computeProgram,
     };
     return VK_SUCCESS;
@@ -99,6 +112,17 @@ void vkCmdBindDescriptorSets(
 
 namespace
 {
+    wgpu::ComputePipeline const& getComputePipeline(VkPipeline_T const& pipeline)
+    {
+        if (!*pipeline.computePipeline) {
+            WebGpuContext::get().wait(pipeline.compilation);
+        }
+        if (!*pipeline.computePipeline) {
+            throw std::runtime_error("A compute shader could not be compiled.");
+        }
+        return *pipeline.computePipeline;
+    }
+
     wgpu::TextureView copyImage(wgpu::CommandEncoder const& encoder, wgpu::Texture const& source)
     {
         wgpu::TextureDescriptor descriptor;
@@ -120,7 +144,8 @@ namespace
 
 void vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t numGroupsX, uint32_t numGroupsY, uint32_t numGroupsZ)
 {
-    auto const& [renderPipeline, computePipeline, program] = *commandBuffer->computePipeline;
+    auto const& computePipeline = getComputePipeline(*commandBuffer->computePipeline);
+    auto const& program = commandBuffer->computePipeline->computeProgram;
     auto const& resources = commandBuffer->computeDescriptorSet->resources;
     std::vector<wgpu::BindGroupEntry> entries;
     for (auto const& binding : program.bindings) {

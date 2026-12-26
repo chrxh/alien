@@ -6,6 +6,10 @@
 
 #include <Engine/Interface/GeometryBuffers.h>
 
+#ifdef USE_WEBGPU
+#include <WebGpuContext.h>
+#endif
+
 void _SimulationFacadeImpl::set(SimulationFacade const& instance)
 {
     _instance = instance;
@@ -62,6 +66,15 @@ std::string _SimulationFacadeImpl::getGpuName() const
 GpuUuid _SimulationFacadeImpl::getGpuUuid() const
 {
     return _worker.getGpuUuid();
+}
+
+float _SimulationFacadeImpl::getKernelCompilationProgress() const
+{
+#ifdef USE_WEBGPU
+    return webgpu::getKernelCompilationProgress();
+#else
+    return 1.0f;
+#endif
 }
 
 bool _SimulationFacadeImpl::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const

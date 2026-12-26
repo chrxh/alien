@@ -35,9 +35,6 @@ void VulkanContext::setup(GLFWwindow*, std::optional<GpuUuid> const&)
 {
     WebGpuContext::get().init();
 
-    // The user interface would freeze if the kernels were compiled when they are needed
-    webgpu::compileKernels();
-
     VkSamplerCreateInfo samplerInfo{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_LINEAR,
