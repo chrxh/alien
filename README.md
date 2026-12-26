@@ -202,7 +202,7 @@ Replace `gfx1100` with the architecture of your GPU, which `rocminfo` shows.
 
 **Browser (WebGPU)**
 
-An experimental version of ALIEN runs in current versions of Chrome and Edge, which support WebGPU and JavaScript Promise Integration. It needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
+An experimental version of ALIEN runs in browsers that support WebGPU and JavaScript Promise Integration. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start. The browser version needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
 
 The build requires the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
 ```
@@ -210,7 +210,7 @@ cmake --preset web
 cmake --build --preset web
 python external/webgpu/serve.py
 ```
-The last command makes ALIEN available at http://localhost:8080. At the start, the browser compiles the GPU kernels, the loading screen shows how far it has come. ALIEN only starts if the permanent storage of simulations and settings in the browser is accepted. Download important simulations as files, because deleting the website data deletes them as well.
+The last command makes ALIEN available at http://localhost:8080. After the start, the browser compiles the GPU kernels, an animation shows how far it has come. ALIEN only starts if the permanent storage of simulations and settings in the browser is accepted. The consent can be withdrawn after exiting ALIEN, which deletes these data. Download important simulations as files, because deleting the website data deletes them as well.
 
 ### Command-line interface
 

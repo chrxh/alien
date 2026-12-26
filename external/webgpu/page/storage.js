@@ -33,8 +33,15 @@ Module["preRun"] = [].concat(Module["preRun"] ?? [], () => {
         removeRunDependency("storage");
     });
 
+    // Only for a program that has ended
+    const closeStorage = () => {
+        IDBFS.syncfs = (mount, populate, callback) => callback(null);
+        IDBFS.dbs.forEach((database) => database.close());
+        IDBFS.dbs.clear();
+    };
+
     // A reloaded page waits until the previous one has released the lock
-    const lockUntilPageIsClosed = () => { load(); return new Promise(() => {}); };
+    const lockUntilPageIsClosed = () => { Module["closeStorage"] = closeStorage; load(); return new Promise(() => {}); };
     Module["requestStorageConsent"]().then(() => {
         navigator.locks.request("alien-storage", { signal: AbortSignal.timeout(3000) }, lockUntilPageIsClosed)
             .catch(() => Module["showMessage"]?.("ALIEN is already running in another tab or window of this browser."));
