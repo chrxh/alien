@@ -196,6 +196,11 @@ void MainLoopController::processLoadingScreen()
         _downloadProcessor->process();
     }
 
+    if (_simulationLoaded && _SimulationFacade::get()->getKernelCompilationProgress() == 1.0f) {
+        _loadingFinishedTimepoint = std::chrono::steady_clock::now();
+        _programState = ProgramState::FadeOutLoadingScreen;
+    }
+
     OverlayController::get().process();
 
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -302,8 +307,7 @@ void MainLoopController::finishSimulationLoading(SimulationDesc const& simulatio
         log(Priority::Important, "The main memory does not suffice for a flashback of the loaded simulation.");
     }
 
-    _simulationLoadedTimepoint = std::chrono::steady_clock::now();
-    _programState = ProgramState::FadeOutLoadingScreen;
+    _simulationLoaded = true;
 }
 
 void MainLoopController::processFadeOutLoadingScreen()
@@ -311,6 +315,7 @@ void MainLoopController::processFadeOutLoadingScreen()
     drawLoadingScreen();
 
     SimulationView::get().draw();
+    OverlayController::get().process();
 
     decreaseAlphaForFadeOutLoadingScreen();
     if (ImGui::GetStyle().Alpha == 0.0f) {
@@ -479,7 +484,7 @@ void MainLoopController::drawLoadingScreen()
 void MainLoopController::decreaseAlphaForFadeOutLoadingScreen()
 {
     auto now = std::chrono::steady_clock::now();
-    auto millisecSinceActivation = std::chrono::duration_cast<std::chrono::milliseconds>(now - *_simulationLoadedTimepoint).count();
+    auto millisecSinceActivation = std::chrono::duration_cast<std::chrono::milliseconds>(now - *_loadingFinishedTimepoint).count();
     millisecSinceActivation = std::min(FadeOutDuration, millisecSinceActivation);
     auto alphaFactor = 1.0f - toFloat(millisecSinceActivation) / FadeOutDuration;
     ImGui::GetStyle().Alpha = alphaFactor;

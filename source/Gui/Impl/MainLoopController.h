@@ -76,6 +76,7 @@ private:
     TaskProcessor _searchProcessor;
     TaskProcessor _downloadProcessor;
     std::optional<PersisterRequestId> _saveSimRequestId;
+    bool _simulationLoaded = false;
     std::string _loadedSimulationName;
     std::string _loadingErrorMessage;
 
@@ -83,7 +84,7 @@ private:
 
     TextureData _logoCore;
     TextureData _logoGlow;
-    std::optional<std::chrono::steady_clock::time_point> _simulationLoadedTimepoint;
+    std::optional<std::chrono::steady_clock::time_point> _loadingFinishedTimepoint;
     std::optional<std::chrono::steady_clock::time_point> _fadedOutTimepoint;
 
     bool _simulationMenuOpened = false;
