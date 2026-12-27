@@ -4,7 +4,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
-#include <format>
+
+#include <Base/AlienExceptions.h>
 
 #include "VulkanCommands.h"
 #include "../WebGpuContext.h"
@@ -110,17 +111,15 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags, 
     if (buffer->hostVisible) {
         buffer->hostData.resize(alignedSize);
     } else {
-        wgpu::BufferDescriptor descriptor;
-        descriptor.size = alignedSize;
-        descriptor.usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst;
-
         // WebGPU itself reports a buffer that is too large only later
-        auto const& limits = WebGpuContext::get().getLimits();
-        if (alignedSize > std::min(limits.maxBufferSize, limits.maxStorageBufferBindingSize)) {
-            delete buffer;
-            throw std::runtime_error(std::format("A buffer with {} bytes exceeds the limits of the GPU.", alignedSize));
+        if (alignedSize <= WebGpuContext::get().getLimits().maxStorageBufferBindingSize) {
+            auto constexpr Usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst;
+            buffer->buffer = WebGpuContext::get().tryToCreateBuffer(alignedSize, Usage, "rendering");
         }
-        buffer->buffer = WebGpuContext::get().getDevice().CreateBuffer(&descriptor);
+        if (!buffer->buffer) {
+            delete buffer;
+            throw MemoryAllocationException();
+        }
     }
     return VulkanBuffer{.buffer = buffer, .size = size, .allocationSize = alignedSize, .mapped = buffer->hostVisible ? buffer->hostData.data() : nullptr};
 }
@@ -163,7 +162,10 @@ VulkanImage VulkanContext::createImage(IntVector2D const& size, VkFormat format,
     auto isAttachment = (usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
     addUsage(isAttachment || mipLevels > 1, wgpu::TextureUsage::RenderAttachment);
 
-    auto texture = WebGpuContext::get().getDevice().CreateTexture(&descriptor);
+    auto texture = WebGpuContext::get().tryToCreateTexture(descriptor);
+    if (!texture) {
+        throw MemoryAllocationException();
+    }
     return VulkanImage{
         .image = new VkImage_T{texture},
         .view = new VkImageView_T{texture.CreateView(), texture},

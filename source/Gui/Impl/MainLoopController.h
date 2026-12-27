@@ -40,6 +40,7 @@ private:
     void processOperatingMode();
     void processScheduleExit();
     void processExiting();
+    void askForExitingWithoutSaving(std::string const& errorMessage);
 
     void scheduleReadingAutosave();
     void scheduleSearchingStartupSimulation();
@@ -52,6 +53,7 @@ private:
     void decreaseAlphaForFadeOutLoadingScreen();
     void increaseAlphaForFadeInUI();
     void processMenubar();
+    void processMenubarIntern();
 
     void pushGlobalStyle();
     void popGlobalStyle();
@@ -75,6 +77,7 @@ private:
     TaskProcessor _downloadProcessor;
     std::optional<PersisterRequestId> _saveSimRequestId;
     std::string _loadedSimulationName;
+    std::string _loadingErrorMessage;
 
     MenuBarInfoWidget _menuBarInfoWidget;
 

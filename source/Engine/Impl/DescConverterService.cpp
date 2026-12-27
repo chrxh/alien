@@ -1767,15 +1767,17 @@ TOs DescConverterService::provideDataTO(
     std::vector<uint8_t> const& heap,
     std::vector<SpawningPointTO> const& spawningPointTOs) const
 {
-    TOs result = _collectionTOProvider->provideDataTO(
-        {.creatures = creatureTOs.size(),
-         .genomes = genomeTOs.size(),
-         .genes = geneTOs.size(),
-         .nodes = nodeTOs.size(),
-         .objects = objectTOs.size(),
-         .energyParticles = particleTOs.size(),
-         .heap = heap.size(),
-         .spawningPoints = spawningPointTOs.size()});
+    ArraySizesForTOs sizes{
+        .creatures = creatureTOs.size(),
+        .genomes = genomeTOs.size(),
+        .genes = geneTOs.size(),
+        .nodes = nodeTOs.size(),
+        .objects = objectTOs.size(),
+        .energyParticles = particleTOs.size(),
+        .heap = heap.size(),
+        .spawningPoints = spawningPointTOs.size()};
+    TOs result = _collectionTOProvider->provideDataTO(sizes);
+    result.capacities = sizes;  // The provided memory may be larger, but the same amount is requested from the GPU afterwards
 
     *result.numCreatures = creatureTOs.size();
     *result.numGenomes = genomeTOs.size();

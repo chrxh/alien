@@ -2,12 +2,14 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 
 #if defined(_WIN32)
 #include <windows.h>
 #endif
 
+#include <Base/AlienExceptions.h>
 #include <Base/Definitions.h>
 
 #include <Data/PreviewDesc.h>
@@ -31,6 +33,7 @@ struct ExceptionData
 {
     mutable std::mutex mutex;
     std::optional<std::string> errorMessage;
+    std::optional<MemoryAllocationException> memoryException;  // The simulation is only paused
 };
 
 struct TOs;
@@ -62,6 +65,7 @@ public:
     StatisticsEntry getStatisticsEntry() const;
 
     void addAndSelectSimulationData(ContentDesc&& dataToUpdate);
+    void replaceSelectedObjects(ContentDesc&& newData);
     void setSimulationData(ContentDesc const& dataToUpdate);
     void removeSelectedObjects(bool includeClusters);
     void relaxSelectedObjects(bool includeClusters);
@@ -109,7 +113,7 @@ public:
     void setDetached(bool value);
 
     void runThreadLoop();
-    void checkAndThrowException() const;
+    void checkAndThrowException();
     void runSimulation();
     void pauseSimulation();
     bool isSimulationRunning() const;
@@ -133,6 +137,7 @@ public:
     void testOnly_cleanupAfterTimestep();
     void testOnly_cleanupAfterDataManipulation();
     void testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDelta);
+    void testOnly_setAvailableMemory(uint64_t bytes);
     bool testOnly_isDataValid();
     void testOnly_calcTimestepWithCellFunctions();
     void testOnly_calcTimestepWithCellFunctionsForPreview(bool detailSimulation);
@@ -143,6 +148,7 @@ private:
     void processJobs();
 
     bool isReadyForTimesteps() const;  // The user interface would freeze if it waited for kernels that are still being compiled
+    void pauseIfMemoryIsExhausted(std::function<void()> const& timestepFunc);
     void syncSimulationWithRenderingIfDesired();
     void waitAndAllowAccess(std::chrono::microseconds const& duration);
     void measureTPS(uint64_t numTimesteps = 1);

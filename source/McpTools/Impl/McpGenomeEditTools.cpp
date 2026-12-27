@@ -1045,8 +1045,7 @@ ContentDesc McpGenomeEditTools::getContent(bool restrictToSelection) const
 
 void McpGenomeEditTools::replaceSelection(ContentDesc&& content) const
 {
-    _SimulationFacade::get()->removeSelectedObjects(true);
-    _SimulationFacade::get()->addAndSelectSimulationData(std::move(content));
+    _SimulationFacade::get()->replaceSelectedObjects(std::move(content));
 }
 
 void McpGenomeEditTools::replaceWorldContent(ContentDesc const& content) const

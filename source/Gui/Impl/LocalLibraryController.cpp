@@ -323,6 +323,12 @@ void LocalLibraryController::onLoad(std::filesystem::path const& simulationPath)
         PendingLoad{.requestId = _PersisterFacade::get()->scheduleReadSimulation(senderInfo, readData), .simulationPath = simulationPath});
 }
 
+std::optional<std::string> LocalLibraryController::onAdopt(std::filesystem::path const& simulationPath, std::string const& name)
+{
+    refresh();
+    return LocalLibraryService::get().adoptSimulation(_libraryFolder, simulationPath, name);
+}
+
 std::optional<std::string>
 LocalLibraryController::onSaveGenome(std::string const& name, GenomeDesc const& genome, std::optional<std::string> const& description, std::string const& jpg)
 {

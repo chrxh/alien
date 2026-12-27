@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/Singleton.h>
 
 #include <Data/Definitions.h>
@@ -68,4 +69,6 @@ private:
     RayTracingResources _rayTracingResources;
     RayTracingLayout _rayTracingLayout;
     std::optional<RayTracingDemand> _failedRayTracingDemand;
+
+    std::optional<std::string> _memoryError;  // Of the previous frame
 };

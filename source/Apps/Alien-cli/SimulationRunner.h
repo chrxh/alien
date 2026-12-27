@@ -11,7 +11,7 @@ class PeriodicUploader;
 class SimulationRunner
 {
 public:
-    static uint64_t calcTimestepsWithLiveOutput(
+    static void calcTimestepsWithLiveOutput(
         SimulationFacade const& simulationFacade,
         std::optional<uint64_t> timesteps,
         ConsoleLiveOutput& liveOutput,

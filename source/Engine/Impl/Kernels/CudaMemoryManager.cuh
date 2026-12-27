@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <map>
 
 #include <cuda/helper_cuda.h>
@@ -31,7 +32,8 @@ public:
     template <typename T>
     void acquireMemory(uint64_t arraySize, T*& result)
     {
-        CHECK_FOR_DEVICE_ERRORS(cudaMalloc(&result, sizeof(T) * arraySize));
+        checkMaxBytes(sizeof(T) * arraySize);
+        CHECK_FOR_ALLOCATION_ERRORS(cudaMalloc(&result, sizeof(T) * arraySize));
         registerMemory(arraySize, result);
     }
 
@@ -39,7 +41,8 @@ public:
     template <typename T>
     void acquireNonAtomicMemory(uint64_t arraySize, T*& result)
     {
-        CHECK_FOR_DEVICE_ERRORS(cudaMallocNonAtomic(&result, sizeof(T) * arraySize));
+        checkMaxBytes(sizeof(T) * arraySize);
+        CHECK_FOR_ALLOCATION_ERRORS(cudaMallocNonAtomic(&result, sizeof(T) * arraySize));
         registerMemory(arraySize, result);
     }
 
@@ -47,7 +50,8 @@ public:
     template <typename T>
     void acquireArrayMemory(uint64_t arraySize, T*& result)
     {
-        CHECK_FOR_DEVICE_ERRORS(cudaMallocForArray(&result, sizeof(T) * arraySize));
+        checkMaxBytes(sizeof(T) * arraySize);
+        CHECK_FOR_ALLOCATION_ERRORS(cudaMallocForArray(&result, sizeof(T) * arraySize));
         registerMemory(arraySize, result);
     }
 
@@ -71,9 +75,18 @@ public:
 
     uint64_t getSizeOfAcquiredMemory() const { return _bytes; }
 
+    void testOnly_setAvailableMemory(uint64_t bytes) { _maxBytes = _bytes + bytes; }
+
 private:
     CudaMemoryManager() {}
     ~CudaMemoryManager() {}
+
+    void checkMaxBytes(uint64_t additionalBytes) const
+    {
+        if (_bytes + additionalBytes > _maxBytes) {
+            throw MemoryAllocationException();
+        }
+    }
 
     template <typename T>
     void registerMemory(uint64_t arraySize, T* memory)
@@ -83,5 +96,6 @@ private:
     }
 
     uint64_t _bytes = 0;
+    uint64_t _maxBytes = std::numeric_limits<uint64_t>::max();  // Only changed by tests
     std::map<void*, uint64_t> _pointerToSizeMap;
 };

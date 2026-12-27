@@ -229,10 +229,15 @@ void InspectionController::process()
         for (auto const& entity : inspectedEntities) {
             entityIds.emplace_back(DescEditService::get().getId(entity));
         }
-        auto inspectedData = _SimulationFacade::get()->getInspectedSimulationData(entityIds);
-        auto newInspectedEntities = DescEditService::get().getObjects(inspectedData);
-        EditorModel::get().setInspectedEntities(newInspectedEntities);
         counter = 0;
+        try {
+            auto inspectedData = _SimulationFacade::get()->getInspectedSimulationData(entityIds);
+            auto newInspectedEntities = DescEditService::get().getObjects(inspectedData);
+            EditorModel::get().setInspectedEntities(newInspectedEntities);
+        } catch (MemoryAllocationException const&) {
+            _inspectorWindows.clear();  // The next requests would fail as well
+            throw;
+        }
     }
 
     inspectorWindows.clear();

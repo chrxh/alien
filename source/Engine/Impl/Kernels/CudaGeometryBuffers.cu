@@ -81,6 +81,7 @@ void CudaGeometryBuffers::allocateDeviceBuffers(GeometryBuffers const& geometryB
         auto& deviceBufferSize = _deviceBufferSizes.at(type);
         if (sizeInBytes > deviceBufferSize) {
             memoryManager.freeMemory(deviceBuffer);
+            deviceBufferSize = 0;
             memoryManager.acquireMemory(sizeInBytes, deviceBuffer);
             deviceBufferSize = sizeInBytes;
         }

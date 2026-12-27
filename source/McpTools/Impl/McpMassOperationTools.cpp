@@ -19,7 +19,6 @@
 #include <Engine/Interface/TemporalControlService.h>
 
 #include <Persister/Interface/SerializerService.h>
-#include <Persister/Interface/SimulationSessionService.h>
 
 #include <Network/McpArguments.h>
 #include <Network/McpSchema.h>
@@ -175,9 +174,10 @@ McpToolResult McpMassOperationTools::applyMassOperations(boost::json::object con
     auto numObjects = content._objects.size();
     auto numGenomes = content._genomes.size();
     if (restrictToSelection) {
-        replaceSelection(std::move(content));
+        _SimulationFacade::get()->replaceSelectedObjects(std::move(content));
     } else {
-        replaceWorldContent(content);
+        _SimulationFacade::get()->setSimulationData(content);
+        TemporalControlService::get().createFlashback(std::move(content));
     }
     _context->onSelectionChanged();
 
@@ -192,27 +192,4 @@ McpToolResult McpMassOperationTools::applyMassOperations(boost::json::object con
             StringHelper::format(static_cast<uint64_t>(numObjects)),
             StringHelper::format(static_cast<uint64_t>(numGenomes)),
             restrictToSelection ? "selection" : "whole world")};
-}
-
-void McpMassOperationTools::replaceSelection(ContentDesc&& content) const
-{
-    _SimulationFacade::get()->removeSelectedObjects(true);
-    _SimulationFacade::get()->addAndSelectSimulationData(std::move(content));
-}
-
-void McpMassOperationTools::replaceWorldContent(ContentDesc const& content) const
-{
-    auto timestep = _SimulationFacade::get()->getCurrentTimestep();
-    auto worldSize = _SimulationFacade::get()->getWorldSize();
-    auto parameters = _SimulationFacade::get()->getSimulationParameters();
-    auto realTime = _SimulationFacade::get()->getRealTime();
-    auto statistics = _SimulationFacade::get()->getStatisticsHistory().getCopiedData();
-
-    SimulationSessionService::get().replaceSimulation([&] {
-        _SimulationFacade::get()->newSimulation(timestep, worldSize, parameters);
-        _SimulationFacade::get()->setSimulationData(content);
-        _SimulationFacade::get()->setStatisticsHistory(statistics);
-        _SimulationFacade::get()->setRealTime(realTime);
-    });
-    TemporalControlService::get().createFlashback();
 }

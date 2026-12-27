@@ -26,6 +26,10 @@ public:
     // Suspends the WebAssembly stack until the future is completed (JSPI)
     void wait(wgpu::Future future);
 
+    // The results are empty if the memory does not suffice. The memory for small ones is not checked because the GPU needs time for the answer.
+    wgpu::Buffer tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label);
+    wgpu::Texture tryToCreateTexture(wgpu::TextureDescriptor const& descriptor);
+
     // Reads the submitted content of the buffer. The callback is called with the information whether it was successful.
     wgpu::Future mapForReading(wgpu::Buffer const& buffer, size_t size, std::function<void(bool)> const& callback);
 
@@ -41,6 +45,8 @@ public:
     std::string takeError();
 
 private:
+    bool isMemorySufficient(uint64_t size, std::function<void()> const& createFunc);
+
     wgpu::Instance _instance;
     wgpu::Adapter _adapter;
     wgpu::Device _device;

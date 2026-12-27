@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <ranges>
+#include <utility>
 #include <format>
 #include <span>
 
@@ -74,11 +75,21 @@ void SimulationRenderer::shutdown()
 
 void SimulationRenderer::draw(RenderView const& view)
 {
+    if (_memoryError) {
+        throw MemoryAllocationException(*std::exchange(_memoryError, std::nullopt));
+    }
+    // If the memory does not suffice, the frame is finished without the scene
     VulkanFrameRenderer::get().drawScene(
-        [this, view] { updateGeometry(view); },
-        [this, view](VkCommandBuffer commandBuffer) -> VulkanImage& {
-            auto parameters = _SimulationFacade::get()->getSimulationParameters();
-            return selectGraph(view, parameters, false)->execute(commandBuffer, view, parameters);
+        [this, view] { _memoryError = catchMemoryError([&] { updateGeometry(view); }); },
+        [this, view](VkCommandBuffer commandBuffer) {
+            VulkanImage* result = nullptr;
+            if (!_memoryError) {
+                _memoryError = catchMemoryError([&] {
+                    auto parameters = _SimulationFacade::get()->getSimulationParameters();
+                    result = &selectGraph(view, parameters, false)->execute(commandBuffer, view, parameters);
+                });
+            }
+            return result;
         });
 }
 

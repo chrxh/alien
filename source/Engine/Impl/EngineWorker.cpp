@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <utility>
 
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
@@ -39,6 +40,7 @@ void EngineWorker::newSimulation(uint64_t timestep, SettingsForSimulation const&
 {
     _accessState = 0;
     _settings = settings;
+    _exceptionData.memoryException.reset();
     _collectionTOProvider = std::make_shared<_TOProvider>();
     _simulationCudaFacade = std::make_shared<_SimulationCudaFacade>(timestep, settings);
 }
@@ -69,6 +71,7 @@ void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geome
     EngineWorkerGuard access(this, FrameTimeout);
 
     if (!access.isTimeout()) {
+        pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->checkAndProcessSimulationParameterChanges(); });
         _simulationCudaFacade->copyBuffersFromCudaToRenderer(geometryBuffers, request);
         syncSimulationWithRenderingIfDesired();
     }
@@ -152,6 +155,20 @@ void EngineWorker::addAndSelectSimulationData(ContentDesc&& dataToUpdate)
     auto dataTO = DescConverterService::get().convertDescriptionToTO(dataToUpdate);
 
     _simulationCudaFacade->addAndSelectSimulationData(dataTO);
+}
+
+void EngineWorker::replaceSelectedObjects(ContentDesc&& newData)
+{
+    EngineWorkerGuard access(this);
+
+    auto maxIds = _simulationCudaFacade->getMaxIds();
+    NumberGenerator::get().adaptMaxIds(maxIds);
+
+    newData.assignNewEntityIds();
+
+    auto dataTO = DescConverterService::get().convertDescriptionToTO(newData);
+
+    _simulationCudaFacade->replaceSelectedObjects(dataTO);
 }
 
 void EngineWorker::setSimulationData(ContentDesc const& dataToUpdate)
@@ -252,7 +269,7 @@ void EngineWorker::calcTimesteps(uint64_t timesteps)
     }
     EngineWorkerGuard access(this);
 
-    _simulationCudaFacade->calcTimesteps(timesteps, true);
+    pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->calcTimesteps(timesteps, true); });
     measureTPS(timesteps);
 }
 
@@ -421,11 +438,11 @@ void EngineWorker::runThreadLoop()
                 auto numTimesteps = 0;
                 if (_isSimulationRunning.load() && isReadyForTimesteps()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
-                    numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps);
+                    pauseIfMemoryIsExhausted([&] { numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps); });
                 }
 #ifdef USE_WEBGPU
                 else {
-                    _simulationCudaFacade->finishPendingTimesteps();
+                    pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->finishPendingTimesteps(); });
                 }
 #endif
                 measureTPS(numTimesteps);
@@ -458,11 +475,14 @@ void EngineWorker::runThreadLoop()
     }
 }
 
-void EngineWorker::checkAndThrowException() const
+void EngineWorker::checkAndThrowException()
 {
     std::unique_lock<std::mutex> uniqueLock(_exceptionData.mutex);
     if (_exceptionData.errorMessage) {
         throw std::runtime_error(*_exceptionData.errorMessage);
+    }
+    if (_exceptionData.memoryException) {
+        throw *std::exchange(_exceptionData.memoryException, std::nullopt);
     }
 }
 
@@ -605,6 +625,11 @@ void EngineWorker::testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDel
     _simulationCudaFacade->testOnly_resizeArrays(sizeDelta);
 }
 
+void EngineWorker::testOnly_setAvailableMemory(uint64_t bytes)
+{
+    _SimulationCudaFacade::testOnly_setAvailableMemory(bytes);
+}
+
 bool EngineWorker::testOnly_isDataValid()
 {
     EngineWorkerGuard access(this);
@@ -662,10 +687,22 @@ bool EngineWorker::isReadyForTimesteps() const
 #endif
 }
 
+void EngineWorker::pauseIfMemoryIsExhausted(std::function<void()> const& timestepFunc)
+{
+    try {
+        timestepFunc();
+    } catch (MemoryAllocationException const&) {
+        _isSimulationRunning = false;
+        std::unique_lock<std::mutex> uniqueLock(_exceptionData.mutex);
+        _exceptionData.memoryException = MemoryAllocationException(
+            "The simulation has been paused because it has become too large for the available GPU memory. It can continue after objects have been removed.");
+    }
+}
+
 void EngineWorker::syncSimulationWithRenderingIfDesired()
 {
     if (_syncSimulationWithRendering && _isSimulationRunning && isReadyForTimesteps()) {
-        for (int i = 0; i < _syncSimulationWithRenderingRatio; ++i) {
+        for (int i = 0; i < _syncSimulationWithRenderingRatio && _isSimulationRunning; ++i) {
             calcTimesteps(1);
             slowdownTPS();
         }
@@ -766,7 +803,7 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
     auto isRenderer = maxDuration.has_value();
     if (!isRenderer && worker->_simulationCudaFacade) {
         try {
-            worker->_simulationCudaFacade->finishPendingTimesteps();
+            worker->pauseIfMemoryIsExhausted([&] { worker->_simulationCudaFacade->finishPendingTimesteps(); });
         } catch (...) {
             worker->_accessState = 0;
             worker->_mutexForEngineWorkerGuard.unlock();

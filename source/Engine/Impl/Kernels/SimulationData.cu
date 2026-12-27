@@ -55,25 +55,52 @@ namespace
     }
 }
 
-bool SimulationData::shouldResize(ArraySizesForGpuEntities const& sizeDelta)
+bool SimulationData::shouldResize(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted)
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
     calcArraySizes(cellArraySizeResult, particleArraySizeResult, sizeDelta.objectArray, sizeDelta.energyArray);
     // Spawning points are only added by the host, so their array cannot fill up without a size delta
-    return entities.objects.shouldResize_host(cellArraySizeResult) || entities.energies.shouldResize_host(particleArraySizeResult)
-        || (sizeDelta.spawningPointArray > 0 && entities.spawningPoints.shouldResize_host(sizeDelta.spawningPointArray))
-        || entities.heap.shouldResize_host(sizeDelta.heap);
+    return entities.objects.shouldResize_host(cellArraySizeResult, memoryExhausted)
+        || entities.energies.shouldResize_host(particleArraySizeResult, memoryExhausted)
+        || (sizeDelta.spawningPointArray > 0 && entities.spawningPoints.shouldResize_host(sizeDelta.spawningPointArray, memoryExhausted))
+        || entities.heap.shouldResize_host(sizeDelta.heap, memoryExhausted);
 }
 
-void SimulationData::resizeTempObjects(ArraySizesForGpuEntities const& size)
+ArraySizesForGpuEntities SimulationData::getNumEntries() const
+{
+    return {
+        .objectArray = entities.objects.getNumEntries_host(),
+        .energyArray = entities.energies.getNumEntries_host(),
+        .heap = entities.heap.getNumEntries_host(),
+        .spawningPointArray = entities.spawningPoints.getNumEntries_host()};
+}
+
+ArraySizesForGpuEntities SimulationData::getCapacities() const
+{
+    return {
+        .objectArray = entities.objects.getCapacity_host(),
+        .energyArray = entities.energies.getCapacity_host(),
+        .heap = entities.heap.getCapacity_host(),
+        .spawningPointArray = entities.spawningPoints.getCapacity_host()};
+}
+
+void SimulationData::setTempCapacities(ArraySizesForGpuEntities const& capacities)
+{
+    tempEntities.objects.resize(capacities.objectArray);
+    tempEntities.energies.resize(capacities.energyArray);
+    tempEntities.spawningPoints.resize(capacities.spawningPointArray);
+    tempEntities.heap.resize(capacities.heap);
+}
+
+void SimulationData::resizeTempObjects(ArraySizesForGpuEntities const& size, bool memoryExhausted)
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
     calcArraySizes(cellArraySizeResult, particleArraySizeResult, size.objectArray, size.energyArray);
 
-    resizeTargetIntern(entities.objects, tempEntities.objects, cellArraySizeResult);
-    resizeTargetIntern(entities.energies, tempEntities.energies, particleArraySizeResult);
-    resizeTargetIntern(entities.spawningPoints, tempEntities.spawningPoints, size.spawningPointArray);
-    resizeTargetIntern(entities.heap, tempEntities.heap, size.heap);
+    resizeTargetIntern(entities.objects, tempEntities.objects, cellArraySizeResult, memoryExhausted);
+    resizeTargetIntern(entities.energies, tempEntities.energies, particleArraySizeResult, memoryExhausted);
+    resizeTargetIntern(entities.spawningPoints, tempEntities.spawningPoints, size.spawningPointArray, memoryExhausted);
+    resizeTargetIntern(entities.heap, tempEntities.heap, size.heap, memoryExhausted);
 }
 
 void SimulationData::resizeObjectsAndTempObjects(ArraySizesForGpuEntities const& size)
@@ -162,14 +189,14 @@ void SimulationData::resizeAuxiliaryData()
 }
 
 template <typename Entity>
-void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities)
+void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities, bool memoryExhausted)
 {
-    if (sourceArray.shouldResize_host(additionalEntities)) {
+    if (sourceArray.shouldResize_host(additionalEntities, memoryExhausted)) {
 #ifdef USE_WEBGPU
         auto currentSize = sourceArray.getNumEntries_host();
 #else
-        auto currentSize = sourceArray.getCapacity_host();
+        auto currentSize = memoryExhausted ? sourceArray.getNumEntries_host() : sourceArray.getCapacity_host();
 #endif
-        targetArray.resize(calcArrayCapacity<Entity>(currentSize + additionalEntities));
+        targetArray.resize(calcArrayCapacity<Entity>(currentSize + additionalEntities, memoryExhausted));
     }
 }

@@ -6,6 +6,8 @@
 #include <vector>
 #include <cstdio>
 
+#include <Base/AlienExceptions.h>
+
 #include <Rendering/Impl/VulkanContext.h>
 
 #include "VulkanCommands.h"
@@ -131,7 +133,10 @@ namespace
         descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
         static wgpu::Texture copy;
         if (!copy || copy.GetWidth() != source.GetWidth() || copy.GetHeight() != source.GetHeight() || copy.GetFormat() != source.GetFormat()) {
-            copy = WebGpuContext::get().getDevice().CreateTexture(&descriptor);
+            copy = WebGpuContext::get().tryToCreateTexture(descriptor);
+            if (!copy) {
+                throw MemoryAllocationException();
+            }
         }
         wgpu::TexelCopyTextureInfo sourceInfo;
         sourceInfo.texture = source;

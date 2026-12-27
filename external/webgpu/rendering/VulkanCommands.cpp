@@ -7,6 +7,8 @@
 #include <ranges>
 #include <stdexcept>
 
+#include <Base/AlienExceptions.h>
+
 #include <Rendering/Impl/VulkanContext.h>
 
 #include "../WebGpuContext.h"
@@ -171,10 +173,11 @@ void VkCommandBuffer_T::finishReadbacks()
 
 auto VkCommandBuffer_T::addReadback(VkBuffer target, uint32_t rowSize, uint32_t rowPitch, uint32_t numRows) -> Readback&
 {
-    wgpu::BufferDescriptor descriptor;
-    descriptor.size = static_cast<uint64_t>(rowPitch) * numRows;
-    descriptor.usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;
-    auto source = WebGpuContext::get().getDevice().CreateBuffer(&descriptor);
+    auto constexpr Usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;
+    auto source = WebGpuContext::get().tryToCreateBuffer(static_cast<uint64_t>(rowPitch) * numRows, Usage, "readback of picture");
+    if (!source) {
+        throw MemoryAllocationException();
+    }
     return readbacks.emplace_back(Readback{.source = source, .target = target, .rowSize = rowSize, .rowPitch = rowPitch, .numRows = numRows});
 }
 

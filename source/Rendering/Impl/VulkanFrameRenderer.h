@@ -33,9 +33,9 @@ public:
 
     // The update function writes the data of the scene into resources that the GPU no longer uses at this point. It is also called for frames
     // that are not shown, e.g. while the window is minimized. The render function records the scene into its own image, which then fills
-    // the screen of the current frame. Its rows are ordered from bottom to top as in OpenGL.
+    // the screen of the current frame. Its rows are ordered from bottom to top as in OpenGL. The screen remains empty without an image.
     using SceneUpdateFunc = std::function<void()>;
-    using SceneRenderFunc = std::function<VulkanImage&(VkCommandBuffer)>;
+    using SceneRenderFunc = std::function<VulkanImage*(VkCommandBuffer)>;
     void drawScene(SceneUpdateFunc const& updateFunc, SceneRenderFunc const& renderFunc);
 
     // The scene is rendered the given number of times before it is copied without the user interface, also in frames that are not shown, e.g.

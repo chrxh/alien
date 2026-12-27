@@ -74,11 +74,10 @@ void McpSession::createSimulation(std::string const& projectName, IntVector2D co
 
 void McpSession::applySimulation(SimulationDesc const& simulation)
 {
-    auto errorMessage = SimulationSessionService::get().loadSimulation(simulation);
-    setVisibleArea(simulation._center, simulation._zoom);
-    if (errorMessage) {
+    if (auto errorMessage = SimulationSessionService::get().loadSimulation(simulation)) {
         throw std::runtime_error(*errorMessage);
     }
+    setVisibleArea(simulation._center, simulation._zoom);
 }
 
 std::string McpSession::createPicture(IntVector2D const& resolution, McpPictureFormat format)

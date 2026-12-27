@@ -583,6 +583,23 @@ TEST_F(EditTests, getSelectedSimulationData_connectionToUnselectedObjectDropped)
     EXPECT_TRUE(approxCompare(360.0f, connections.front()._angleFromPrevious));
 }
 
+TEST_F(EditTests, replaceSelectedObjects)
+{
+    auto data = createChainOfThreeObjects();
+    data.addCreature({ObjectDesc().id(4).pos({20, 20})});
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->setSelection({49.5f, 49}, {50.5f, 51});
+
+    auto newData = ContentDesc().addCreature({ObjectDesc().pos({80, 80}), ObjectDesc().pos({90, 80})});
+    _simulationFacade->replaceSelectedObjects(std::move(newData));
+
+    EXPECT_EQ(2, _simulationFacade->getSelectionShallowData().numObjects);
+    auto actualData = _simulationFacade->getSimulationData();
+    EXPECT_EQ(3, actualData._objects.size());
+    EXPECT_EQ(2, actualData._creatures.size());
+    EXPECT_TRUE(compare(data.getObjectRef(4), actualData.getObjectRef(4)));
+}
+
 TEST_F(EditTests, getSelectedSimulationData_angleOfDroppedConnectionPassedOn)
 {
     auto data = ContentDesc().addObjects({

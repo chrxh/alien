@@ -4,6 +4,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <list>
 #include <mutex>
 #include <tuple>
@@ -64,6 +65,7 @@ namespace
 {
     auto constexpr EvolutionStatisticsUpdateInterval = 10;
     auto constexpr MaxBatchDurationInMs = 4.0;
+    auto constexpr MaxTimestepsWithFullArrays = 2;  // With little memory, the arrays are filled further than usual and have to be checked more often
 #ifdef USE_WEBGPU
     // Browsers need several milliseconds to deliver the result of a batch, the GPU calculates further batches in the meantime
     auto constexpr MaxPendingDurationInMs = 6.0;
@@ -77,6 +79,11 @@ namespace
 
 _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimulation const& settings)
 {
+    // The kernels number the positions of the world with int
+    if (toUInt64(settings.worldSizeX) * toUInt64(settings.worldSizeY) > toUInt64(std::numeric_limits<int>::max())) {
+        throw MemoryAllocationException();
+    }
+
     initCuda();
     CudaMemoryManager::getInstance().reset();
 
@@ -162,8 +169,6 @@ _SimulationCudaFacade::~_SimulationCudaFacade() noexcept
 
 void _SimulationCudaFacade::copyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
 {
-    checkAndProcessSimulationParameterChanges();
-
     KernelProfiler::CategoryScope profilerScope(KernelCategory::Rendering);
     auto simulationData = getSimulationDataPtrCopy();
 
@@ -173,7 +178,7 @@ void _SimulationCudaFacade::copyBuffersFromCudaToRenderer(GeometryBuffers const&
         geometryBuffers->updateNumObjects(numRenderObjects, request.shadowGrid);
 
         if (geometryBuffers->isMemoryShareable()) {
-            CHECK_FOR_DEVICE_ERRORS(_cudaGeometryBuffers->importSharedMemory(geometryBuffers));
+            CHECK_FOR_ALLOCATION_ERRORS(_cudaGeometryBuffers->importSharedMemory(geometryBuffers));
             GeometryKernelsService::get().extractObjectData(_settings, simulationData, *_cudaGeometryBuffers, request);
             syncAndCheck();
         } else {
@@ -211,10 +216,7 @@ TOs _SimulationCudaFacade::getSimulationData(int2 const& rectUpperLeft, int2 con
     DataAccessKernelsService::get().getData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), rectUpperLeft, rectLowerRight, cudaTO);
     syncAndCheck();
 
-    auto to = _collectionTOProvider->provideNewUnmanagedDataTO(cudaTO.capacities);
-    copyDataTOtoHost(to, cudaTO);
-
-    return to;
+    return downloadToUnmanagedData(cudaTO);
 }
 
 TOs _SimulationCudaFacade::getSelectedSimulationData(bool includeClusters)
@@ -266,12 +268,29 @@ TOs _SimulationCudaFacade::getOverlayData(int2 const& rectUpperLeft, int2 const&
 
 void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 {
-    auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
-    copyDataTOtoGpu(cudaTO, to);
+    auto cudaTO = uploadData(to);
 
-    auto sizeDelta = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
-    resizeArraysIfNecessary(sizeDelta);
+    SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
+    DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, true);
+    syncAndCheck();
+    updateStatistics();
+}
 
+void _SimulationCudaFacade::replaceSelectedObjects(TOs const& to)
+{
+    auto cudaTO = _cudaTOProvider->provideDataTO(estimateCapacityNeededForTO());
+    DataAccessKernelsService::get().getSelectedData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), true, cudaTO);
+
+    // Creatures and genomes may also be used by objects that are not selected
+    setValueToDevice(cudaTO.numCreatures, static_cast<uint64_t>(0));
+    setValueToDevice(cudaTO.numGenomes, static_cast<uint64_t>(0));
+    setValueToDevice(cudaTO.numGenes, static_cast<uint64_t>(0));
+    setValueToDevice(cudaTO.numNodes, static_cast<uint64_t>(0));
+
+    auto replacedSizes = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
+    cudaTO = uploadData(to, replacedSizes);
+
+    EditKernelsService::get().removeSelectedObjects(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), true);
     SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, true);
     syncAndCheck();
@@ -280,17 +299,13 @@ void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 
 void _SimulationCudaFacade::setSimulationData(TOs const& to)
 {
-    auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
-    copyDataTOtoGpu(cudaTO, to);
-
-    auto sizeDelta = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
-    resizeArraysIfNecessary(sizeDelta);
+    auto cudaTO = uploadData(to, _cudaSimulationData->getNumEntries());
 
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
     syncAndCheck();
 #ifdef USE_WEBGPU
-    _cudaTOProvider = std::make_shared<_CudaTOProvider>();  // Release the memory for the transfer
+    _cudaTOProvider->release();
 #endif
 
     updateStatistics();
@@ -341,11 +356,7 @@ void _SimulationCudaFacade::setStatic(bool value, bool includeClusters)
 
 void _SimulationCudaFacade::changeInspectedSimulationData(TOs const& changeTO)
 {
-    auto cudaTO = _cudaTOProvider->provideDataTO(changeTO.capacities);
-    copyDataTOtoGpu(cudaTO, changeTO);
-
-    auto sizeDelta = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
-    resizeArraysIfNecessary(sizeDelta);
+    auto cudaTO = uploadData(changeTO);
 
     EditKernelsService::get().changeSimulationData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO);
     syncAndCheck();
@@ -552,9 +563,43 @@ void _SimulationCudaFacade::resizeArraysIfNecessary(ArraySizesForGpuEntities con
     // Data may have been added since the last timestep
     _timestepResult.reset();
 
-    if (_cudaSimulationData->shouldResize(sizeDelta)) {
-        resizeArrays(sizeDelta);
+    // A larger heap needs to be cleaned up less often
+    auto sizeDeltaWithReserve = sizeDelta;
+    sizeDeltaWithReserve.heap += sizeDelta.objectArray * (sizeof(Object) + GpuMemoryAlignmentBytes);
+
+    if (!_cudaSimulationData->shouldResize(_memoryExhausted ? sizeDelta : sizeDeltaWithReserve, _memoryExhausted)) {
+        return;
     }
+    try {
+        resizeArrays(sizeDeltaWithReserve);
+        _memoryExhausted = false;
+        return;
+    } catch (MemoryAllocationException const&) {
+        _memoryExhausted = true;
+    }
+    if (!_cudaSimulationData->shouldResize(sizeDelta, _memoryExhausted)) {
+        return;
+    }
+
+    // With little memory, the arrays grow in smaller steps
+    auto numEntries = _cudaSimulationData->getNumEntries();
+    for (auto const& reserve : {0.25, 0.1, 0.05}) {
+        auto addReserve = [&](uint64_t delta, uint64_t numEntries) { return delta + toUInt64(toDouble(numEntries + delta) * reserve); };
+        ArraySizesForGpuEntities sizeDeltaWithSmallReserve{
+            .objectArray = addReserve(sizeDelta.objectArray, numEntries.objectArray),
+            .energyArray = addReserve(sizeDelta.energyArray, numEntries.energyArray),
+            .heap = addReserve(sizeDelta.heap, numEntries.heap),
+            .spawningPointArray = sizeDelta.spawningPointArray};
+        try {
+            resizeArrays(sizeDeltaWithSmallReserve, _memoryExhausted);
+            return;
+        } catch (MemoryAllocationException const&) {
+        }
+    }
+    if (sizeDelta == ArraySizesForGpuEntities()) {
+        throw MemoryAllocationException();  // A growing simulation would exceed the smallest possible capacities immediately
+    }
+    resizeArrays(sizeDelta, _memoryExhausted);
 }
 
 void _SimulationCudaFacade::initSettingsPreviewData()
@@ -634,10 +679,7 @@ TOs _SimulationCudaFacade::getPreviewData()
         _settings.kernelLaunchSettings, *_cudaPreviewData, {-10, -10}, {_settingsForPreview.worldSizeX + 10, _settingsForPreview.worldSizeY + 10}, cudaTO);
     syncAndCheck();
 
-    auto to = _collectionTOProvider->provideNewUnmanagedDataTO(cudaTO.capacities);
-    copyDataTOtoHost(to, cudaTO);
-
-    return to;
+    return downloadToUnmanagedData(cudaTO);
 }
 
 void _SimulationCudaFacade::testOnly_mutate(uint64_t objectId)
@@ -718,6 +760,11 @@ void _SimulationCudaFacade::testOnly_resizeArrays(ArraySizesForGpuEntities const
     syncAndCheck();
 }
 
+void _SimulationCudaFacade::testOnly_setAvailableMemory(uint64_t bytes)
+{
+    CudaMemoryManager::getInstance().testOnly_setAvailableMemory(bytes);
+}
+
 bool _SimulationCudaFacade::testOnly_isDataValid()
 {
     checkAndProcessSimulationParameterChanges();
@@ -759,11 +806,9 @@ void _SimulationCudaFacade::initCuda()
     }
 
     cudaGetLastError();  // Reset error code
-#ifdef USE_WEBGPU
-    if (CudaContextState::get().isInvalid()) {
+    if (CudaContextState::get().isInvalid() || CudaMemoryManager::getInstance().getSizeOfAcquiredMemory() > 0) {
         cudaDeviceReset();  // Releases the memory of the failed simulation
     }
-#endif
     CudaContextState::get().reset();
 
     log(Priority::Important, "device " + std::to_string(_gpuInfo.deviceNumber) + " selected");
@@ -867,6 +912,43 @@ void _SimulationCudaFacade::syncAndCheck()
     CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
 }
 
+TOs _SimulationCudaFacade::uploadData(TOs const& to, ArraySizesForGpuEntities const& replacedSizes)
+{
+    try {
+        auto cudaTO = _cudaTOProvider->provideDataTO(to.capacities);
+        copyDataTOtoGpu(cudaTO, to);
+
+        auto sizes = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
+        auto calcDelta = [](uint64_t size, uint64_t replacedSize) { return size > replacedSize ? size - replacedSize : 0; };
+        ArraySizesForGpuEntities sizeDelta{
+            .objectArray = calcDelta(sizes.objectArray, replacedSizes.objectArray),
+            .energyArray = calcDelta(sizes.energyArray, replacedSizes.energyArray),
+            .heap = calcDelta(sizes.heap, replacedSizes.heap),
+            .spawningPointArray = calcDelta(sizes.spawningPointArray, replacedSizes.spawningPointArray)};
+        if (sizeDelta != ArraySizesForGpuEntities()) {
+            resizeArraysIfNecessary(sizeDelta);
+        } else {
+            _timestepResult.reset();
+        }
+        return cudaTO;
+    } catch (MemoryAllocationException const&) {
+        _cudaTOProvider->release();
+        throw;
+    }
+}
+
+TOs _SimulationCudaFacade::downloadToUnmanagedData(TOs const& cudaTO)
+{
+    auto result = _collectionTOProvider->provideNewUnmanagedDataTO(cudaTO.capacities);
+    try {
+        copyDataTOtoHost(result, cudaTO);
+    } catch (...) {
+        _TOProvider::destroyUnmanagedDataTO(result);
+        throw;
+    }
+    return result;
+}
+
 void _SimulationCudaFacade::copyDataTOtoGpu(TOs const& cudaTO, TOs const& to)
 {
     copyToDevice(cudaTO.numObjects, to.numObjects);
@@ -938,26 +1020,25 @@ void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool force
 
 namespace
 {
-    bool isHeapCleanupNecessary(TimestepResult const& result)
+    bool isHeapCleanupNecessary(TimestepResult const& result, bool memoryExhausted)
     {
-        return result.heapSize > toUInt64(toDouble(result.heapCapacity) * getArrayFillPercentage<uint8_t>(result.heapCapacity));
+        return result.heapSize > calcMaxArrayEntries<uint8_t>(result.heapCapacity, memoryExhausted);
     }
 
-    bool isArrayCheckNecessary(TimestepResult const& result)
+    bool isArrayCheckNecessary(TimestepResult const& result, bool memoryExhausted)
     {
-        return isHeapCleanupNecessary(result)
-            || result.numObjects > toUInt64(toDouble(result.objectCapacity) * getArrayFillPercentage<Object*>(result.objectCapacity))
-            || result.numEnergyParticles > toUInt64(toDouble(result.energyParticleCapacity) * getArrayFillPercentage<Energy*>(result.energyParticleCapacity));
+        return isHeapCleanupNecessary(result, memoryExhausted) || result.numObjects > calcMaxArrayEntries<Object*>(result.objectCapacity, memoryExhausted)
+            || result.numEnergyParticles > calcMaxArrayEntries<Energy*>(result.energyParticleCapacity, memoryExhausted);
     }
 }
 
 void _SimulationCudaFacade::cleanupArraysIfNecessary(TimestepResult const& result)
 {
-    if (isHeapCleanupNecessary(result)) {
+    if (isHeapCleanupNecessary(result, _memoryExhausted)) {
         GarbageCollectorKernelsService::get().cleanupHeap(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
         syncAndCheck();
     }
-    if (isArrayCheckNecessary(result)) {
+    if (isArrayCheckNecessary(result, _memoryExhausted)) {
         resizeArraysIfNecessary();
     }
 }
@@ -988,6 +1069,9 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     }
     while (!_pendingStatistics.empty() && _pendingStatistics.front()->download.content.isFinished()) {
         finishOldestStatistics();
+    }
+    if (_memoryExhausted && !_timestepResult.has_value() && _pendingBatches.empty()) {
+        resizeArraysIfNecessary();  // The arrays may already be filled up to their limit
     }
 
     auto timestep = getCurrentTimestep();
@@ -1049,6 +1133,12 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     if (toInt(_pendingBatches.size()) >= MinPendingBatches && numPendingTimesteps * *_timestepDurationInMs > MaxPendingDurationInMs) {
         return 0;
     }
+    if (_memoryExhausted && isArrayCheckNecessary(*_timestepResult, false)) {
+        if (numPendingTimesteps >= MaxTimestepsWithFullArrays) {
+            return 0;
+        }
+        maxTimesteps = std::min(maxTimesteps, toUInt64(MaxTimestepsWithFullArrays - numPendingTimesteps));
+    }
 
     // Statistics are taken at fixed timesteps
     auto result = EvolutionStatisticsUpdateInterval - toInt(timestep % EvolutionStatisticsUpdateInterval);
@@ -1091,7 +1181,7 @@ void _SimulationCudaFacade::finishOldestBatch()
         std::lock_guard lock(_mutexForSimulationParameters);
         _settings.simulationParameters.externalEnergy.value = result.externalEnergy;
     }
-    if (isArrayCheckNecessary(result)) {
+    if (isArrayCheckNecessary(result, _memoryExhausted)) {
         if (!_pendingBatches.empty()) {
             finishOldestBatch();  // Its result is more recent
             return;
@@ -1120,11 +1210,12 @@ void _SimulationCudaFacade::finishOldestStatistics()
 
 void _SimulationCudaFacade::finishPendingTimesteps()
 {
-    while (!_pendingBatches.empty()) {
-        finishOldestBatch();
-    }
+    // The arrays are enlarged after the last batch, which may fail
     while (!_pendingStatistics.empty()) {
         finishOldestStatistics();
+    }
+    while (!_pendingBatches.empty()) {
+        finishOldestBatch();
     }
 }
 #else
@@ -1133,6 +1224,9 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     KernelProfiler::CategoryScope profilerScope(KernelCategory::Simulation);
 
     checkAndProcessSimulationParameterChanges();
+    if (_memoryExhausted && !_timestepResult.has_value()) {
+        resizeArraysIfNecessary();  // The arrays may already be filled up to their limit
+    }
 
     auto simulationData = getSimulationDataPtrCopy();
     auto timestep = getCurrentTimestep();
@@ -1152,12 +1246,6 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
         _simulationTimestep += batchSize;  // SimulationData::timestep is already updated in the kernels
     }
     auto durationInMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTimepoint).count();
-
-    cleanupArraysIfNecessary(result);
-
-    // The result overestimates the heap usage and underestimates the capacities after a cleanup or resize, which is safe
-    updateBatchEstimates(result, durationInMs, batchSize);
-
     {
         std::lock_guard lock(_mutexForSimulationParameters);
         _settings.simulationParameters.externalEnergy.value = result.externalEnergy;
@@ -1166,6 +1254,12 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
                 cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
         }
     }
+
+    cleanupArraysIfNecessary(result);
+
+    // The result overestimates the heap usage and underestimates the capacities after a cleanup or resize, which is safe
+    updateBatchEstimates(result, durationInMs, batchSize);
+
     if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
         updateStatistics();
         takeUpGenomesBySpawningPointsIfDue();
@@ -1178,6 +1272,9 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     if (GlobalSettings::get().isDebugMode() || forceCellFunctionExecution || !_timestepResult.has_value() || !_timestepDurationInMs.has_value()
         || SimulationParametersUpdateService::get().isUpdateAfterEachTimestepNecessary(_settings.simulationParameters)) {
         return 1;
+    }
+    if (_memoryExhausted && isArrayCheckNecessary(*_timestepResult, false)) {
+        maxTimesteps = std::min(maxTimesteps, toUInt64(MaxTimestepsWithFullArrays));
     }
 
     // Statistics are taken at fixed timesteps
@@ -1222,22 +1319,45 @@ void _SimulationCudaFacade::updateBatchEstimates(TimestepResult const& result, d
     _timestepDurationInMs = _timestepDurationInMs.has_value() ? *_timestepDurationInMs * (1.0 - weight) + durationPerTimestep * weight : durationPerTimestep;
 }
 
-void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDelta)
+void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted)
 {
     log(Priority::Important, "resize arrays");
 
-    _cudaSimulationData->resizeTempObjects(sizeDelta);
+    auto origCapacities = _cudaSimulationData->getCapacities();
+    auto hasData = !_cudaSimulationData->isEmpty();
+    auto isDataInTempArrays = false;
 
-    if (!_cudaSimulationData->isEmpty()) {
-        GarbageCollectorKernelsService::get().copyArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
-        syncAndCheck();
-
+    auto adoptTempCapacities = [&] {
+        if (hasData) {
+            GarbageCollectorKernelsService::get().copyArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
+            isDataInTempArrays = true;
+            syncAndCheck();
+        }
         _cudaSimulationData->resizeObjectsByMatchingTempObjects();
+        if (hasData) {
+            GarbageCollectorKernelsService::get().swapArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
+            isDataInTempArrays = false;
+            syncAndCheck();
+        }
+    };
 
-        GarbageCollectorKernelsService::get().swapArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
-        syncAndCheck();
-    } else {
-        _cudaSimulationData->resizeObjectsByMatchingTempObjects();
+    try {
+        _cudaSimulationData->resizeTempObjects(sizeDelta, memoryExhausted);
+        adoptTempCapacities();
+        checkMemoryForTransfer();
+    } catch (MemoryAllocationException const&) {
+
+        // The simulation continues with the previous capacities
+        if (isDataInTempArrays) {
+            GarbageCollectorKernelsService::get().swapArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
+        }
+        try {
+            _cudaSimulationData->setTempCapacities(origCapacities);
+            adoptTempCapacities();
+        } catch (MemoryAllocationException const& exception) {
+            throw AlienException(exception.what());  // The simulation has lost its memory
+        }
+        throw;
     }
 
     auto cellArraySize = _cudaSimulationData->entities.objects.getCapacity_host();
@@ -1252,6 +1372,18 @@ void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDel
 
     auto const memorySizeAfter = CudaMemoryManager::getInstance().getSizeOfAcquiredMemory();
     log(Priority::Important, std::to_string(memorySizeAfter / (1024 * 1024)) + " MB GPU memory used");
+}
+
+void _SimulationCudaFacade::checkMemoryForTransfer() const
+{
+    // It has to be possible to save the simulation and to load it again. The transfer needs at most as much memory as the content of the heap.
+    auto requiredSize = calcMaxArrayEntries<uint8_t>(_cudaSimulationData->entities.heap.getCapacity_host(), true);
+    auto providedSize = _cudaTOProvider->getSizeOfMemory();
+    if (requiredSize > providedSize) {
+        uint8_t* memory = nullptr;
+        CudaMemoryManager::getInstance().acquireMemory(requiredSize - providedSize, memory);
+        CudaMemoryManager::getInstance().freeMemory(memory);
+    }
 }
 
 void _SimulationCudaFacade::reportProfilingContext()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include <Base/MarkdownDocument.h>
@@ -53,3 +54,7 @@ inline void showMessage(std::string const& title, std::string const& message)
 {
     GenericMessageDialog::get().information(title, message);
 }
+
+// Shows a message if the memory does not suffice for the given function. A caller that fails in every frame leads to only one message.
+// Must only be called within an ImGui frame.
+void showMessageOnMemoryError(void const* caller, std::function<void()> const& func);

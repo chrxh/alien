@@ -1,7 +1,5 @@
 #pragma once
 
-#include <vector>
-
 #include "Entities.cuh"
 #include "WorldGeometry.cuh"
 
@@ -14,10 +12,8 @@ public:
         _world.init(size);
         _size = size;
         CudaMemoryManager::getInstance().acquireMemory<Energy*>(size.x * size.y, _map);
+        CHECK_FOR_DEVICE_ERRORS(cudaMemset(_map, 0, sizeof(Energy*) * size.x * size.y));
         _mapEntries.init();
-
-        std::vector<Energy*> hostMap(size.x * size.y, 0);
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_map, hostMap.data(), sizeof(Energy*) * size.x * size.y, cudaMemcpyHostToDevice));
     }
 
     __host__ __inline__ void resize(int maxEntries) { _mapEntries.resize(maxEntries); }

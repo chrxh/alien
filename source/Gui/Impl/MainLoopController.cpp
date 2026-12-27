@@ -11,6 +11,7 @@
 
 #include <Fonts/IconsFontAwesome5.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/Definitions.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
@@ -100,7 +101,12 @@ void MainLoopController::setup()
 void MainLoopController::process()
 {
     glfwPollEvents();
-    _SimulationFacade::get()->checkAndThrowException();
+    try {
+        _SimulationFacade::get()->checkAndThrowException();
+    } catch (MemoryAllocationException const& exception) {
+        showMessage("Error", exception.what());
+        ConsoleModeController::get().onError(exception.what());
+    }
 
     if (ConsoleModeController::get().isActive()) {
         ConsoleModeController::get().process();
@@ -209,7 +215,17 @@ void MainLoopController::scheduleReadingAutosave()
             SimulationSessionGuiService::get().restoreAutosaveOrigin();
             finishSimulationLoading(data.simulationDesc);
         },
-        [this](auto const&) { scheduleSearchingStartupSimulation(); });
+        [this](std::vector<PersisterErrorInfo> const& errors) {
+            _loadingErrorMessage = "The last simulation could not be loaded";
+
+            // Saving on exit would replace the file
+            if (auto name = LocalLibraryController::get().onAdopt(Const::AutosaveFile, "Last simulation")) {
+                _loadingErrorMessage += " and has been moved to My simulations as \"" + *name + "\"";
+            }
+            _loadingErrorMessage += ".\n" + errors.front().message + "\n";
+            GenericMessageDialog::get().information("Error", _loadingErrorMessage);
+            scheduleSearchingStartupSimulation();
+        });
 }
 
 void MainLoopController::scheduleSearchingStartupSimulation()
@@ -268,7 +284,8 @@ void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc)
 
 void MainLoopController::setupEmptySimulation()
 {
-    GenericMessageDialog::get().information("Error", "The simulation could not be loaded.\nAn empty simulation will be created.");
+    GenericMessageDialog::get().information(
+        "Error", _loadingErrorMessage + "The startup simulation could not be loaded.\nAn empty simulation will be created.");
 
     SimulationDesc emptySim;
     emptySim.worldSize({1000, 500}).timestep(0).zoom(12.0f).center({500.0f, 250.0f}).realTime(std::chrono::milliseconds(0));
@@ -281,7 +298,9 @@ void MainLoopController::finishSimulationLoading(SimulationDesc const& simulatio
 {
     Viewport::get().setCenterInWorldPos(simulationDesc._center);
     Viewport::get().setZoomFactor(simulationDesc._zoom);
-    TemporalControlService::get().createFlashback();
+    if (catchMemoryError([&] { TemporalControlService::get().createFlashback(ContentDesc(simulationDesc._mainData)); })) {
+        log(Priority::Important, "The main memory does not suffice for a flashback of the loaded simulation.");
+    }
 
     _simulationLoadedTimepoint = std::chrono::steady_clock::now();
     _programState = ProgramState::FadeOutLoadingScreen;
@@ -322,7 +341,7 @@ void MainLoopController::processFadeInUI()
 
 void MainLoopController::processOperatingMode()
 {
-    RecorderController::get().processCamera();
+    showMessageOnMemoryError(&RecorderController::get(), [] { RecorderController::get().processCamera(); });
     SimulationView::get().draw();
 
     pushGlobalStyle();
@@ -376,7 +395,10 @@ void MainLoopController::processExiting()
                 _PersisterFacade::get()->fetchSaveSimulationData(*_saveSimRequestId);
                 _saveSimRequestId.reset();
             } else if (requestedSimState.value() == PersisterRequestState::Error) {
+                auto error = _PersisterFacade::get()->fetchError(*_saveSimRequestId);
                 _saveSimRequestId.reset();
+                askForExitingWithoutSaving(error.message);
+                return;
             }
         }
     }
@@ -385,6 +407,17 @@ void MainLoopController::processExiting()
     if (!_saveSimRequestId.has_value() && !LocalLibraryController::get().isSaving()) {
         _programState = ProgramState::Finished;
     }
+}
+
+void MainLoopController::askForExitingWithoutSaving(std::string const& errorMessage)
+{
+    auto window = WindowController::get().getWindowData().window;
+    glfwSetWindowShouldClose(window, GLFW_FALSE);
+    if (glfwGetWindowAttrib(window, GLFW_VISIBLE) == 0) {
+        WindowController::get().showWindow();  // It has been hidden by the console mode
+    }
+    GenericMessageDialog::get().yesNo("Exit", errorMessage + "\nDo you want to exit without saving?", [this] { _programState = ProgramState::Exiting; });
+    _programState = ProgramState::OperatingMode;
 }
 
 namespace
@@ -462,6 +495,11 @@ void MainLoopController::increaseAlphaForFadeInUI()
 }
 
 void MainLoopController::processMenubar()
+{
+    showMessageOnMemoryError(this, [this] { processMenubarIntern(); });
+}
+
+void MainLoopController::processMenubarIntern()
 {
     auto& io = ImGui::GetIO();
 

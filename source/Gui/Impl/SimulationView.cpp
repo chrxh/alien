@@ -6,6 +6,7 @@
 
 #include <imgui.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
 #include <Base/Resources.h>
@@ -15,6 +16,7 @@
 #include <Rendering/Interface/RenderingFacade.h>
 
 #include "AlienGui.h"
+#include "GenericMessageDialog.h"
 #include "SimulationScrollbars.h"
 #include "StyleService.h"
 #include "Viewport.h"
@@ -46,8 +48,18 @@ void SimulationView::resize(IntVector2D const& size)
 void SimulationView::draw()
 {
     if (_renderSimulation) {
-        _RenderingFacade::get()->drawSimulation(createRenderView());
+        try {
+            _RenderingFacade::get()->drawSimulation(createRenderView());
+        } catch (MemoryAllocationException const&) {
+            _renderSimulation = false;
+            showMessage(
+                "Error",
+                "There is not enough GPU memory available to render the simulation. The rendering has been switched off and can be switched on again in the "
+                "view menu.");
+        }
+    }
 
+    if (_renderSimulation) {
         if (_SimulationFacade::get()->getSimulationParameters().markReferenceDomain.value) {
             markReferenceDomain();
         }

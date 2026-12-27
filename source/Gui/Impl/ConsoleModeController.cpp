@@ -7,6 +7,7 @@
 #include <windows.h>
 #endif
 
+#include <Base/AlienExceptions.h>
 #include <Base/Console.h>
 #include <Base/Resources.h>
 
@@ -88,9 +89,14 @@ void ConsoleModeController::process()
     if (!_active) {
         return;
     }
-    LocalLibraryController::get().process();
-    BrowserController::get().process();
-    McpController::get().process();
+    auto memoryError = catchMemoryError([] {
+        LocalLibraryController::get().process();
+        BrowserController::get().process();
+        McpController::get().process();
+    });
+    if (memoryError) {
+        onError(*memoryError);
+    }
     printStatusLine();
 
     auto pressedCharacter = ConsoleInput::readPressedCharacter();
@@ -117,6 +123,15 @@ void ConsoleModeController::onSimulationSaved(std::string const& filename)
     }
     _liveOutput.printMessage(
         "  " + ConsoleWidgets::createText("Simulation saved: ", ConsolePalette::Success) + ConsoleWidgets::createText(filename, ConsolePalette::Value));
+    _lastPrintTimepoint.reset();
+}
+
+void ConsoleModeController::onError(std::string const& message)
+{
+    if (!_active) {
+        return;
+    }
+    _liveOutput.printMessage("  " + ConsoleWidgets::createText(message, ConsolePalette::Error));
     _lastPrintTimepoint.reset();
 }
 

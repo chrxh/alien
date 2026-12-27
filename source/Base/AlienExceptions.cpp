@@ -1,5 +1,7 @@
 #include "AlienExceptions.h"
 
+#include <new>
+
 #include "Callstack.h"
 
 AlienException::AlienException(std::string const& what)
@@ -10,4 +12,20 @@ AlienException::AlienException(std::string const& what)
 std::string const& AlienException::getCallstack() const
 {
     return _callstack;
+}
+
+MemoryAllocationException::MemoryAllocationException(std::string const& what)
+    : AlienException(what)
+{}
+
+std::optional<std::string> catchMemoryError(std::function<void()> const& func)
+{
+    try {
+        func();
+        return std::nullopt;
+    } catch (MemoryAllocationException const& exception) {
+        return exception.what();
+    } catch (std::bad_alloc const&) {
+        return "There is not enough main memory available for this operation.";
+    }
 }

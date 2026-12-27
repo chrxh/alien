@@ -62,6 +62,7 @@ public:
     TOs getInspectedSimulationData(std::vector<uint64_t> entityIds);
     TOs getOverlayData(int2 const& rectUpperLeft, int2 const& rectLowerRight);
     void addAndSelectSimulationData(TOs const& to);
+    void replaceSelectedObjects(TOs const& to);
     void setSimulationData(TOs const& to);
     void removeSelectedObjects(bool includeClusters);
     void relaxSelectedObjects(bool includeClusters);
@@ -92,6 +93,7 @@ public:
     void setSimulationParameters(
         SimulationParameters const& parameters,
         SimulationParametersUpdateConfig const& updateConfig = SimulationParametersUpdateConfig::All);
+    void checkAndProcessSimulationParameterChanges();
 
     ArraySizesForTOs estimateCapacityNeededForTO() const;
 
@@ -128,6 +130,7 @@ public:
     void testOnly_cleanupAfterTimestep();
     void testOnly_cleanupAfterDataManipulation();
     void testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDelta);
+    static void testOnly_setAvailableMemory(uint64_t bytes);
     bool testOnly_isDataValid();
     void testOnly_calcTimestepWithCellTypeFunctions();
     void testOnly_calcTimestepWithCellTypeFunctionsForPreview(bool detailSimulation);
@@ -137,6 +140,8 @@ private:
     void initCuda();
 
     void syncAndCheck();
+    TOs uploadData(TOs const& to, ArraySizesForGpuEntities const& replacedSizes = ArraySizesForGpuEntities());  // Also provides the space for adding it
+    TOs downloadToUnmanagedData(TOs const& cudaTO);
     void copyDataTOtoGpu(TOs const& cudaTO, TOs const& to);
     void copyDataTOtoHost(TOs const& to, TOs const& cudaTO);
     void calcTimestepsInternal(uint64_t timesteps, bool forceUpdateStatistics, bool forceCellFunctionExecution);
@@ -144,8 +149,8 @@ private:
     int calcNumBlocksForTimesteps() const;
     void updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps);
     void cleanupArraysIfNecessary(TimestepResult const& result);
-    void resizeArrays(ArraySizesForGpuEntities const& sizeDelta = ArraySizesForGpuEntities());
-    void checkAndProcessSimulationParameterChanges();
+    void resizeArrays(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted = false);
+    void checkMemoryForTransfer() const;
 
     // Adds the launch configuration, the entity counts and the occupancy of the fluid kernel to the profiling
     // report; no-op outside debug mode
@@ -169,6 +174,8 @@ private:
     // State after the last batch of timesteps
     std::optional<TimestepResult> _timestepResult;
     std::optional<double> _timestepDurationInMs;
+
+    bool _memoryExhausted = false;  // The arrays could not be enlarged
 
 #ifdef USE_WEBGPU
     void finishOldestBatch();

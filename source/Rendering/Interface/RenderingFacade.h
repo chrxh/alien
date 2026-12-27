@@ -46,7 +46,8 @@ public:
     //*********
     virtual void newFrame() = 0;
 
-    // Shows the simulation as background of the current frame
+    // Shows the simulation as background of the current frame. Throws a MemoryAllocationException if the GPU memory did not suffice in the previous
+    // frame.
     virtual void drawSimulation(RenderView const& view) = 0;
 
     // Fills the screen of the current frame with a color instead of the simulation

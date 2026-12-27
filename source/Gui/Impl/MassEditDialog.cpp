@@ -12,8 +12,6 @@
 
 #include <Engine/Interface/SimulationFacade.h>
 
-#include <Persister/Interface/SimulationSessionService.h>
-
 #include "AlienGui.h"
 #include "MutationRatesDialog.h"
 #include "MutationRatesWidget.h"
@@ -257,9 +255,6 @@ void MassEditDialog::colorCheckbox(std::string id, uint32_t cellColor, bool& che
 
 void MassEditDialog::onExecute()
 {
-    auto timestep = static_cast<uint32_t>(_SimulationFacade::get()->getCurrentTimestep());
-    auto parameters = _SimulationFacade::get()->getSimulationParameters();
-    auto worldSize = _SimulationFacade::get()->getWorldSize();
     auto content = [&] {
         if (_restrictToSelectedCreatures) {
             return _SimulationFacade::get()->getSelectedSimulationData(true);
@@ -303,13 +298,9 @@ void MassEditDialog::onExecute()
     }
 
     if (_restrictToSelectedCreatures) {
-        _SimulationFacade::get()->removeSelectedObjects(true);
-        _SimulationFacade::get()->addAndSelectSimulationData(std::move(content));
+        _SimulationFacade::get()->replaceSelectedObjects(std::move(content));
     } else {
-        SimulationSessionService::get().replaceSimulation([&] {
-            _SimulationFacade::get()->newSimulation(timestep, worldSize, parameters);
-            _SimulationFacade::get()->setSimulationData(content);
-        });
+        _SimulationFacade::get()->setSimulationData(content);
     }
 }
 

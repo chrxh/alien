@@ -50,6 +50,7 @@ public:
     //* Methods for selection and manipulation
     //****************************************
     virtual void addAndSelectSimulationData(ContentDesc&& dataToAdd) = 0;
+    virtual void replaceSelectedObjects(ContentDesc&& newData) = 0;  // Including their clusters. The new objects are selected.
     virtual ContentDesc getSelectedSimulationData(bool includeClusters) = 0;
     virtual ContentDesc getInspectedSimulationData(std::vector<uint64_t> objectsIds) = 0;
     virtual void removeSelectedObjects(bool includeClusters) = 0;
@@ -85,7 +86,7 @@ public:
     virtual void pauseSimulation() = 0;
     virtual void applyCataclysm(int power) = 0;
     virtual bool isSimulationRunning() const = 0;
-    virtual void checkAndThrowException() const = 0;
+    virtual void checkAndThrowException() = 0;  // The simulation is only paused if there is not enough GPU memory
     virtual void closeSimulation() = 0;
     virtual uint64_t getCurrentTimestep() const = 0;
     virtual void setCurrentTimestep(uint64_t value) = 0;
@@ -145,6 +146,7 @@ public:
     virtual void testOnly_cleanupAfterTimestep() = 0;
     virtual void testOnly_cleanupAfterDataManipulation() = 0;
     virtual void testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDelta) = 0;
+    virtual void testOnly_setAvailableMemory(uint64_t bytes) = 0;
     virtual bool testOnly_isDataValid() = 0;
     virtual void testOnly_calcTimestepWithCellFunctions() = 0;
     virtual void testOnly_calcTimestepWithCellFunctionsForPreview(bool detailSimulation = false) = 0;

@@ -128,8 +128,8 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     auto sceneCopied = false;
     if (_scene) {
         _scene->updateFunc();
-        sceneImage = &_scene->renderFunc(_commandBuffer);
-        sceneCopied = copySceneIfCaptureDue(*sceneImage);
+        sceneImage = _scene->renderFunc(_commandBuffer);
+        sceneCopied = sceneImage != nullptr && copySceneIfCaptureDue(*sceneImage);
     }
 
     auto framebufferSize = getFramebufferSize();

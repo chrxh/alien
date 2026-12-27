@@ -24,5 +24,11 @@ public:
     };
     void createSimulation(NewSimulationParameters const& parameters);
     std::optional<std::string> loadSimulation(SimulationDesc simulation);
-    void replaceSimulation(std::function<void()> const& setupFunc);
+    void resizeWorld(IntVector2D const& worldSize, bool scaleContent);
+
+private:
+    // If the setup fails, the original simulation is restored
+    void replaceSimulation(SimulationDesc const& origSimulation, std::function<void()> const& setupFunc);
+
+    void replaceSimulationIntern(std::function<void()> const& setupFunc);
 };

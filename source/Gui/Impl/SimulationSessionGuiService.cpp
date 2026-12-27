@@ -49,8 +49,10 @@ std::optional<std::string> SimulationSessionGuiService::loadSimulation(
     auto center = simulation._center;
     auto zoom = simulation._zoom;
     auto errorMessage = SimulationSessionService::get().loadSimulation(std::move(simulation));
-    Viewport::get().setCenterInWorldPos(center);
-    Viewport::get().setZoomFactor(zoom);
+    if (!errorMessage) {
+        Viewport::get().setCenterInWorldPos(center);
+        Viewport::get().setZoomFactor(zoom);
+    }
     _originResourceId = errorMessage ? std::nullopt : originResourceId;
     _nameInLibrary = errorMessage ? std::nullopt : nameInLibrary;
     _localFile = errorMessage ? std::nullopt : localFile;

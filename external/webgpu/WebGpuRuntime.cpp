@@ -50,6 +50,8 @@ namespace
     auto constexpr MaxCounterBytes = 4096u;          // Larger allocations are no counters
     auto constexpr MemoryAlignment = 256u;
     auto constexpr InitialMemoryBytes = 64ull * 1024 * 1024;
+    auto constexpr MinCheckedBytes = 1024ull * 1024;
+    auto constexpr MaxBytesPerPixel = 8ull;
     auto constexpr MaxReserveBytes = 64ull * 1024 * 1024;  // Larger buffers for downloads have exactly the needed size
     auto constexpr MinReadbackBytes = uint64_t(64) * 1024;
     auto constexpr MaxUnusedReadbackBuffers = 8u;
@@ -173,7 +175,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         wgpu::ComputePipeline const& getPipeline(Kernel& kernel);
         wgpu::ComputePipelineDescriptor createPipelineDescriptor(wgpu::ShaderModule const& module);
         wgpu::ShaderModule createShaderModule(std::string const& name, std::string const& code);
-        wgpu::Buffer tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label);
         bool grow(Memory& memory, uint64_t requiredSize);
         Memory& getMemory(uint32_t address);
         Memory& getMemory(webgpu::MemoryUsage usage) { return _memories.at(static_cast<int>(usage)); }
@@ -370,9 +371,47 @@ void WebGpuContext::wait(wgpu::Future future)
     webgpu::suspend([&] { _instance.WaitAny(future, UINT64_MAX); });
 }
 
+wgpu::Buffer WebGpuContext::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
+{
+    if (size > _limits.maxBufferSize) {
+        return nullptr;
+    }
+    wgpu::BufferDescriptor descriptor;
+    descriptor.size = size;
+    descriptor.usage = usage;
+    descriptor.label = wgpu::StringView(label.data(), label.size());
+    wgpu::Buffer result;
+    return isMemorySufficient(size, [&] { result = _device.CreateBuffer(&descriptor); }) ? result : nullptr;
+}
+
+wgpu::Texture WebGpuContext::tryToCreateTexture(wgpu::TextureDescriptor const& descriptor)
+{
+    auto size = MaxBytesPerPixel * descriptor.size.width * descriptor.size.height;
+    wgpu::Texture result;
+    return isMemorySufficient(size, [&] { result = _device.CreateTexture(&descriptor); }) ? result : nullptr;
+}
+
 double WebGpuContext::getIdleMilliseconds() const
 {
     return _numMissingResults > 0 ? 0 : emscripten_get_now() - _lastResultTime;
+}
+
+bool WebGpuContext::isMemorySufficient(uint64_t size, std::function<void()> const& createFunc)
+{
+    if (size < MinCheckedBytes) {
+        createFunc();
+        return true;
+    }
+    _device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
+    createFunc();
+    auto result = true;
+    ++_numMissingResults;
+    wait(_device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly, [&](wgpu::PopErrorScopeStatus, wgpu::ErrorType type, wgpu::StringView) {
+        result = type == wgpu::ErrorType::NoError;
+    }));
+    --_numMissingResults;
+    _lastResultTime = emscripten_get_now();
+    return result;
 }
 
 wgpu::Future WebGpuContext::mapForReading(wgpu::Buffer const& buffer, size_t size, std::function<void(bool)> const& callback)
@@ -681,24 +720,6 @@ float Runtime::getCompilationProgress() const
     return missingCode == 0 ? 1.0f : 1.0f - static_cast<float>(missingCode) / static_cast<float>(_scheduledCode);
 }
 
-wgpu::Buffer Runtime::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
-{
-    auto& context = WebGpuContext::get();
-    auto const& device = context.getDevice();
-    device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
-    wgpu::BufferDescriptor descriptor;
-    descriptor.size = size;
-    descriptor.usage = usage;
-    descriptor.label = wgpu::StringView(label.data(), label.size());
-    auto result = device.CreateBuffer(&descriptor);
-    context.wait(device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly, [&](wgpu::PopErrorScopeStatus, wgpu::ErrorType type, wgpu::StringView) {
-        if (type != wgpu::ErrorType::NoError) {
-            result = nullptr;
-        }
-    }));
-    return result;
-}
-
 bool Runtime::grow(Memory& memory, uint64_t requiredSize)
 {
     if (requiredSize > memory.maxSize) {
@@ -706,10 +727,10 @@ bool Runtime::grow(Memory& memory, uint64_t requiredSize)
     }
     auto constexpr Usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst;
     auto newSize = std::min(std::max(requiredSize, memory.size * 2), memory.maxSize);
-    auto newBuffer = tryToCreateBuffer(newSize, Usage, memory.name);
+    auto newBuffer = WebGpuContext::get().tryToCreateBuffer(newSize, Usage, memory.name);
     if (!newBuffer) {
         newSize = requiredSize;
-        newBuffer = tryToCreateBuffer(newSize, Usage, memory.name);
+        newBuffer = WebGpuContext::get().tryToCreateBuffer(newSize, Usage, memory.name);
     }
     if (!newBuffer) {
         return false;
@@ -949,7 +970,7 @@ wgpu::Buffer Runtime::getReadbackBuffer(uint64_t size)
         return result;
     }
     auto bufferSize = size < MaxReserveBytes ? std::bit_ceil(std::max(size, MinReadbackBytes)) : size;
-    return tryToCreateBuffer(bufferSize, wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst, "readback");
+    return WebGpuContext::get().tryToCreateBuffer(bufferSize, wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst, "readback");
 }
 
 std::shared_ptr<webgpu::DownloadState> Runtime::startDownload(std::vector<webgpu::MemoryRegion> const& regions)

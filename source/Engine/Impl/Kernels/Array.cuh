@@ -24,9 +24,21 @@ __host__ __device__ __inline__ float getArrayFillPercentage(uint64_t capacity)
     return 2.0f / 4.0f;
 }
 
+// Arrays are filled further if there is not enough memory to enlarge them as usual
+float constexpr MaxArrayFillPercentage = 0.8f;
+
 template <typename T>
-__host__ __inline__ uint64_t calcArrayCapacity(uint64_t numEntries)
+__host__ __inline__ uint64_t calcMaxArrayEntries(uint64_t capacity, bool memoryExhausted)
 {
+    return toUInt64(toDouble(capacity) * (memoryExhausted ? MaxArrayFillPercentage : getArrayFillPercentage<T>(capacity)));
+}
+
+template <typename T>
+__host__ __inline__ uint64_t calcArrayCapacity(uint64_t numEntries, bool memoryExhausted)
+{
+    if (memoryExhausted) {
+        return toUInt64(toDouble(numEntries) / MaxArrayFillPercentage) + 1;
+    }
 #ifdef USE_WEBGPU
     auto result = toUInt64(numEntries * 2.5);
     return result * sizeof(T) < LargeArrayBytes ? result : std::max(toUInt64(numEntries * 1.7), LargeArrayBytes / sizeof(T));
@@ -114,6 +126,7 @@ public:
             T* data;
             CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&data, _data, sizeof(T*), cudaMemcpyDeviceToHost));
             CudaMemoryManager::getInstance().freeMemory(data);
+            CHECK_FOR_DEVICE_ERRORS(cudaMemset(_capacity, 0, sizeof(uint64_t)));  // The allocation may fail
         }
         T* newData;
         CudaMemoryManager::getInstance().acquireArrayMemory<T>(newSize, newData);
@@ -144,10 +157,9 @@ public:
     }
     __host__ __inline__ void setNumEntries_host(uint64_t value) { checkCudaErrors(cudaMemcpy(_numEntries, &value, sizeof(uint64_t), cudaMemcpyHostToDevice)); }
 
-    __host__ __inline__ bool shouldResize_host(uint64_t arraySizeInc) const
+    __host__ __inline__ bool shouldResize_host(uint64_t arraySizeInc, bool memoryExhausted) const
     {
-        auto capacity = getCapacity_host();
-        return getNumEntries_host() + arraySizeInc > toUInt64(capacity * getArrayFillPercentage<T>(capacity));
+        return getNumEntries_host() + arraySizeInc > calcMaxArrayEntries<T>(getCapacity_host(), memoryExhausted);
     }
 
     // Methods for device

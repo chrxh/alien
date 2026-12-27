@@ -1345,11 +1345,12 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         arraySizes->objectArray = *to.numObjects;
         arraySizes->energyArray = *to.numEnergyParticles;
         arraySizes->spawningPointArray = *to.numSpawningPoints;
+        // There is one array with all objects, one with genes per genome and one with nodes per gene
         alienAtomicAdd64(
             &arraySizes->heap,
-            *to.numObjects * (sizeof(Object) + GpuMemoryAlignmentBytes) + *to.numEnergyParticles * (sizeof(Energy) + GpuMemoryAlignmentBytes)
-                + *to.numCreatures * (sizeof(Creature) + GpuMemoryAlignmentBytes) + *to.numGenomes * (sizeof(Genome) + GpuMemoryAlignmentBytes)
-                + *to.numGenes * (sizeof(Gene) + GpuMemoryAlignmentBytes) + *to.numNodes * (sizeof(Node) + GpuMemoryAlignmentBytes)
+            *to.numObjects * sizeof(Object) + GpuMemoryAlignmentBytes + *to.numEnergyParticles * (sizeof(Energy) + GpuMemoryAlignmentBytes)
+                + *to.numCreatures * (sizeof(Creature) + GpuMemoryAlignmentBytes) + *to.numGenomes * (sizeof(Genome) + 2 * GpuMemoryAlignmentBytes)
+                + *to.numGenes * (sizeof(Gene) + GpuMemoryAlignmentBytes) + *to.numNodes * sizeof(Node)
                 + *to.numSpawningPoints * (sizeof(SpawningPoint) + GpuMemoryAlignmentBytes));
     }
 
@@ -1358,7 +1359,6 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         uint64_t heapBytes = 0;
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             auto& objectTO = to.objects[index];
-            heapBytes += sizeof(Object) + GpuMemoryAlignmentBytes;
             if (objectTO.type == ObjectType_Cell) {
                 heapBytes += sizeof(NeuralNet) + GpuMemoryAlignmentBytes;
                 if (objectTO.typeData.cell.cellType == CellType_Memory) {

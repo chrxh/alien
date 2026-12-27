@@ -5,6 +5,7 @@
 
 #include <Fonts/IconsFontAwesome5.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/LoggingService.h>
 #include <Base/StringHelper.h>
 #include <Base/UnlockGuard.h>
@@ -142,38 +143,44 @@ void _PersisterWorker::processRequests(std::unique_lock<std::mutex>& lock)
         _inProgressRequests.push_back(request);
 
         std::variant<PersisterRequestResult, PersisterRequestError> processingResult;
-        if (auto const& concreteRequest = std::dynamic_pointer_cast<_SaveSimulationRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReadSimulationRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_LoginRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetNetworkResourcesRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_DownloadNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_UploadNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReplaceNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetSimulationPicturesRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetUserNamesForEmojiRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_DeleteNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_EditNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_MoveNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ToggleReactionNetworkResourceRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetPeakSimulationRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_SaveDeserializedSimulationRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
-        } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReadLocalLibraryRequest>(request)) {
-            processingResult = processRequest(lock, concreteRequest);
+        auto memoryError = catchMemoryError([&] {
+            if (auto const& concreteRequest = std::dynamic_pointer_cast<_SaveSimulationRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReadSimulationRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_LoginRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetNetworkResourcesRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_DownloadNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_UploadNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReplaceNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetSimulationPicturesRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetUserNamesForEmojiRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_DeleteNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_EditNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_MoveNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ToggleReactionNetworkResourceRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_GetPeakSimulationRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_SaveDeserializedSimulationRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReadLocalLibraryRequest>(request)) {
+                processingResult = processRequest(lock, concreteRequest);
+            }
+        });
+        if (memoryError) {
+            processingResult =
+                std::make_shared<_PersisterRequestError>(request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{*memoryError});
         }
         auto inProgressJobsIter = std::ranges::find_if(
             _inProgressRequests, [&](PersisterRequest const& otherRequest) { return otherRequest->getRequestId() == request->getRequestId(); });
@@ -205,6 +212,16 @@ namespace
         } while (std::filesystem::exists(result) && i < 100);
         return result;
     }
+
+    // Names a lack of memory instead of the given reason if it is the exception that is being handled
+    std::string createErrorMessage(std::string const& message, std::string const& reason)
+    {
+        try {
+            return message + ". " + *catchMemoryError([] { throw; });
+        } catch (...) {
+            return message + " because " + reason + ".";
+        }
+    }
 }
 
 auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, SaveSimulationRequest const& request) -> PersisterRequestResultOrError
@@ -230,7 +247,7 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, SaveSi
         return std::make_shared<_PersisterRequestError>(
             request->getRequestId(),
             request->getSenderInfo().senderId,
-            PersisterErrorInfo{"The simulation could not be saved because no valid data could be obtained from the GPU."});
+            PersisterErrorInfo{createErrorMessage("The simulation could not be saved", "no valid data could be obtained from the GPU")});
     }
 
     try {
@@ -256,7 +273,7 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, SaveSi
         return std::make_shared<_PersisterRequestError>(
             request->getRequestId(),
             request->getSenderInfo().senderId,
-            PersisterErrorInfo{"The simulation could not be saved because an error occurred when writing the data to the specified file."});
+            PersisterErrorInfo{createErrorMessage("The simulation could not be saved", "an error occurred when writing the data to the specified file")});
     }
 }
 
@@ -287,7 +304,7 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
         if (requestData.initSimulation) {
             try {
                 initSimulation(deserializedData);
-            } catch (CudaMemoryAllocationException const& exception) {
+            } catch (MemoryAllocationException const& exception) {
                 return std::make_shared<_PersisterRequestError>(
                     request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{exception.what()});
             }
@@ -297,7 +314,9 @@ auto _PersisterWorker::processRequest(std::unique_lock<std::mutex>& lock, ReadSi
             request->getRequestId(), ReadSimulationResultData{std::filesystem::path(requestData.filename).filename(), deserializedData});
     } catch (...) {
         return std::make_shared<_PersisterRequestError>(
-            request->getRequestId(), request->getSenderInfo().senderId, PersisterErrorInfo{"Failed to load simulation."});
+            request->getRequestId(),
+            request->getSenderInfo().senderId,
+            PersisterErrorInfo{createErrorMessage("The simulation could not be loaded", "of an unexpected error")});
     }
 }
 
@@ -450,7 +469,7 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
                 return std::make_shared<_PersisterRequestError>(
                     request->getRequestId(),
                     request->getSenderInfo().senderId,
-                    PersisterErrorInfo{"The simulation could not be uploaded because no valid data could be obtained from the GPU."});
+                    PersisterErrorInfo{createErrorMessage("The simulation could not be uploaded", "no valid data could be obtained from the GPU")});
             }
         }
 
@@ -540,7 +559,7 @@ _PersisterWorker::PersisterRequestResultOrError _PersisterWorker::processRequest
                 return std::make_shared<_PersisterRequestError>(
                     request->getRequestId(),
                     request->getSenderInfo().senderId,
-                    PersisterErrorInfo{"The simulation could not be replaced because no valid data could be obtained from the GPU."});
+                    PersisterErrorInfo{createErrorMessage("The simulation could not be replaced", "no valid data could be obtained from the GPU")});
             }
         }
 

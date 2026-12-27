@@ -8,10 +8,7 @@
 
 #include <Base/NameGeneratorService.h>
 
-#include <Data/DescEditService.h>
-
 #include <Engine/Interface/SimulationFacade.h>
-#include <Engine/Interface/TemporalControlService.h>
 
 #include <Persister/Interface/PersisterFacade.h>
 #include <Persister/Interface/SimulationSessionService.h>
@@ -114,22 +111,7 @@ McpToolResult McpSimulationTools::resizeWorld(boost::json::object const& argumen
     auto scaleContent = McpArguments::getOptionalBool(arguments, "scale_content").value_or(false);
 
     auto origWorldSize = _SimulationFacade::get()->getWorldSize();
-    auto timestep = _SimulationFacade::get()->getCurrentTimestep();
-    auto parameters = _SimulationFacade::get()->getSimulationParameters();
-    auto content = _SimulationFacade::get()->getSimulationData();
-    auto realTime = _SimulationFacade::get()->getRealTime();
-    auto statistics = _SimulationFacade::get()->getStatisticsHistory().getCopiedData();
-
-    SimulationSessionService::get().replaceSimulation([&] {
-        _SimulationFacade::get()->newSimulation(timestep, worldSize, parameters);
-        if (scaleContent) {
-            DescEditService::get().scaleContent(content, origWorldSize, worldSize);
-        }
-        _SimulationFacade::get()->setSimulationData(content);
-        _SimulationFacade::get()->setStatisticsHistory(statistics);
-        _SimulationFacade::get()->setRealTime(realTime);
-    });
-    TemporalControlService::get().createFlashback();
+    SimulationSessionService::get().resizeWorld(worldSize, scaleContent);
     _context->onSelectionChanged();
     _context->showMessage("World resized");
 
