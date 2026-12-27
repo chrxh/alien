@@ -141,6 +141,14 @@ void WindowController::init()
     _contentScaleFactor = getConfiguredContentScaleFactor();
 }
 
+void WindowController::process()
+{
+    // Browsers never start in full screen and leave it on their own, for example if Esc is pressed
+    if constexpr (Const::IsWebApplication) {
+        _mode = glfwGetWindowMonitor(_windowData.window) != nullptr ? DesktopMode : WindowedMode;
+    }
+}
+
 void WindowController::shutdown()
 {
     if (isWindowedMode()) {

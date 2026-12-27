@@ -51,6 +51,10 @@ EM_JS(void, glfw_set_full_screen, (int value), {
     }
 });
 
+EM_JS(int, glfw_is_full_screen, (), {
+    return document.fullscreenElement ? 1 : 0;
+});
+
 EM_JS(void, glfw_set_cursor, (char const* name), {
     Module.canvas.style.cursor = UTF8ToString(name);
 });
@@ -118,6 +122,11 @@ GLFWvidmode const* __wrap_glfwGetVideoMode(GLFWmonitor*)
 void __wrap_glfwSetWindowMonitor(GLFWwindow*, GLFWmonitor* monitor, int, int, int, int, int)
 {
     glfw_set_full_screen(monitor != nullptr);
+}
+
+GLFWmonitor* __wrap_glfwGetWindowMonitor(GLFWwindow*)
+{
+    return glfw_is_full_screen() ? glfwGetPrimaryMonitor() : nullptr;
 }
 
 GLFWcursor* __wrap_glfwCreateStandardCursor(int shape)

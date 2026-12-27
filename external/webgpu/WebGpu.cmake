@@ -91,6 +91,7 @@ foreach(function
     glfwCreateWindow
     glfwGetClipboardString
     glfwGetVideoMode
+    glfwGetWindowMonitor
     glfwSetClipboardString
     glfwSetCursor
     glfwSetInputMode
