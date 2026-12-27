@@ -51,6 +51,12 @@ __inline__ __device__ void ReconnectorProcessor::tryCreateConnection(SimulationD
     float closestDistance = 0;
     data.objectGrid.executeForEach(
         object->pos, cudaSimulationParameters.reconnectorRadius.value[object->color], object->detached(), [&](Object* const& otherObject) {
+            // Skip if a closer cell has already been found
+            auto distance = data.world.getDistance(object->pos, otherObject->pos);
+            if (closestCell && distance >= closestDistance) {
+                return;
+            }
+
             // Skip if already connected or too closely connected
             if (ObjectConnectionProcessor::isConnectedConnected(object, otherObject)) {
                 return;
@@ -117,11 +123,8 @@ __inline__ __device__ void ReconnectorProcessor::tryCreateConnection(SimulationD
                 return;
             }
 
-            auto distance = data.world.getDistance(object->pos, otherObject->pos);
-            if (!closestCell || distance < closestDistance) {
-                closestCell = otherObject;
-                closestDistance = distance;
-            }
+            closestCell = otherObject;
+            closestDistance = distance;
         });
 
     object->typeData.cell.neuralActivity.signals[Channels::ReconnectorSuccess] = 0;
