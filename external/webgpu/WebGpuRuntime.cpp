@@ -17,6 +17,22 @@
 #include <emscripten.h>
 
 // clang-format off
+EM_JS_DEPS(webgpu_runtime, "$UTF8ToString,$stringToNewUTF8");
+
+// WebGPU only reveals the vendor and the architecture of the GPU, but WebGL the model. The result is empty if both do not use the same GPU.
+EM_JS(char*, gpu_get_model, (char const* vendor), {
+    const context = new OffscreenCanvas(1, 1).getContext("webgl2", {powerPreference: "high-performance"});
+    const extension = context?.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(context?.getParameter(extension?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER) ?? "").replace(/[(](R|TM)[)]/g, "");
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
+    if (!renderer.toLowerCase().includes(UTF8ToString(vendor))) {
+        return stringToNewUTF8("");
+    }
+    const isSimilarModel = renderer.includes("or similar");  // Firefox hides the model
+    const pattern = isSimilarModel ? /NVIDIA|AMD|Intel|Apple|Qualcomm/ : /(NVIDIA|AMD|Radeon|Intel|Apple|Qualcomm) (?!NVIDIA|AMD|Intel|Qualcomm|Corporation)[^,()/]+/;
+    return stringToNewUTF8((renderer.match(pattern)?.[0] ?? "").replace(/ Direct3D.*/, "").trim());
+});
+
 // Firefox checks only every 100 ms and after each submission whether the GPU has finished its work. Therefore, empty submissions
 // follow as long as results are missing.
 EM_JS(void, queue_add_missing_results, (WGPUQueue queue, int number), {
@@ -292,7 +308,10 @@ void WebGpuContext::init()
     _adapter.GetInfo(&info);
     _deviceName = toString(info.description);
     if (_deviceName.empty()) {
-        _deviceName = toString(info.vendor) + " " + toString(info.architecture);
+        auto vendor = toString(info.vendor);
+        auto model = gpu_get_model(vendor.c_str());
+        _deviceName = *model != 0 ? std::string(model) : vendor + " " + toString(info.architecture);
+        std::free(model);
     }
 
     wgpu::DeviceDescriptor deviceDescriptor;
