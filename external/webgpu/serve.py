@@ -4,6 +4,8 @@ Browsers only offer WebGPU to secure origins, which includes localhost. Requests
 """
 import http.client
 import http.server
+import pathlib
+import ssl
 import sys
 import urllib.error
 import urllib.request
@@ -11,6 +13,9 @@ import urllib.request
 API_URL = "https://api.alien-project.org"
 DIRECTORY = sys.argv[1] if len(sys.argv) > 1 else "build-web"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8080
+
+# The certificate store of Windows may contain expired certificates, which Python does not skip
+SSL_CONTEXT = ssl.create_default_context(cafile=pathlib.Path(__file__).parents[2] / "resources/ca-bundle.crt")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -46,7 +51,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if body is not None:
             request.add_header("Content-Type", self.headers.get("Content-Type", "application/octet-stream"))
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=120, context=SSL_CONTEXT) as response:
                 self.respond(response.status, response.headers.get("Content-Type"), response.read())
         except urllib.error.HTTPError as error:
             self.respond(error.code, error.headers.get("Content-Type"), error.read())
