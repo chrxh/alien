@@ -80,6 +80,25 @@ struct VkDescriptorSet_T
     std::map<uint32_t, Resource> resources;
 };
 
+// Uniforms of the draw calls of a command buffer. Other command buffers may be submitted while it is recorded.
+class UniformMemory
+{
+public:
+    std::pair<wgpu::Buffer, uint32_t> add(std::vector<uint8_t> const& data);
+
+    // Writes to a buffer take effect in the order of the submissions, so the chunks can be reused after the submission following the upload
+    void upload();
+
+private:
+    struct Chunk
+    {
+        wgpu::Buffer buffer;
+        std::vector<uint8_t> data;
+    };
+    std::vector<Chunk> _chunks;
+    inline static std::vector<Chunk> _unusedChunks;
+};
+
 struct VkCommandBuffer_T
 {
     VkCommandBuffer_T();
@@ -119,6 +138,7 @@ struct VkCommandBuffer_T
     VkExtent2D renderExtent = {};
     VkViewport viewport = {};
     ShaderBinding shader;
+    UniformMemory uniforms;
     VkBuffer vertexBuffer = VK_NULL_HANDLE;
     VkBuffer indexBuffer = VK_NULL_HANDLE;
     VkPipeline computePipeline = VK_NULL_HANDLE;

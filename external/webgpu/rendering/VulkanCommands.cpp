@@ -38,57 +38,6 @@ struct Varyings {
     {
         return (value + alignment - 1) / alignment * alignment;
     }
-
-    // Uniforms of the draw calls that have not been submitted yet. Writes to a buffer take effect in the order of the submissions, so the
-    // buffers can be reused right after each of them.
-    class UniformMemory
-    {
-    public:
-        static UniformMemory& get()
-        {
-            static UniformMemory instance;
-            return instance;
-        }
-
-        std::pair<wgpu::Buffer, uint32_t> add(std::vector<uint8_t> const& data)
-        {
-            auto size = alignUp(static_cast<uint32_t>(data.size()), UniformAlignment);
-            if (_currentChunk < _chunks.size() && _chunks.at(_currentChunk).data.size() + size > UniformChunkSize) {
-                ++_currentChunk;
-            }
-            if (_currentChunk == _chunks.size()) {
-                wgpu::BufferDescriptor descriptor;
-                descriptor.size = UniformChunkSize;
-                descriptor.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
-                _chunks.emplace_back(Chunk{.buffer = WebGpuContext::get().getDevice().CreateBuffer(&descriptor)});
-            }
-            auto& chunk = _chunks.at(_currentChunk);
-            auto offset = static_cast<uint32_t>(chunk.data.size());
-            chunk.data.resize(offset + size);
-            std::memcpy(chunk.data.data() + offset, data.data(), data.size());
-            return {chunk.buffer, offset};
-        }
-
-        void upload()
-        {
-            for (auto& chunk : _chunks) {
-                if (!chunk.data.empty()) {
-                    WebGpuContext::get().getQueue().WriteBuffer(chunk.buffer, 0, chunk.data.data(), chunk.data.size());
-                    chunk.data.clear();
-                }
-            }
-            _currentChunk = 0;
-        }
-
-    private:
-        struct Chunk
-        {
-            wgpu::Buffer buffer;
-            std::vector<uint8_t> data;
-        };
-        std::vector<Chunk> _chunks;
-        size_t _currentChunk = 0;
-    };
 }
 
 /************************************************************************/
@@ -109,6 +58,36 @@ wgpu::Buffer const& VkBuffer_T::getUploadedBuffer()
         }
     }
     return buffer;
+}
+
+std::pair<wgpu::Buffer, uint32_t> UniformMemory::add(std::vector<uint8_t> const& data)
+{
+    auto size = alignUp(static_cast<uint32_t>(data.size()), UniformAlignment);
+    if (_chunks.empty() || _chunks.back().data.size() + size > UniformChunkSize) {
+        if (_unusedChunks.empty()) {
+            wgpu::BufferDescriptor descriptor;
+            descriptor.size = UniformChunkSize;
+            descriptor.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+            _unusedChunks.emplace_back(Chunk{.buffer = WebGpuContext::get().getDevice().CreateBuffer(&descriptor)});
+        }
+        _chunks.emplace_back(std::move(_unusedChunks.back()));
+        _unusedChunks.pop_back();
+    }
+    auto& chunk = _chunks.back();
+    auto offset = static_cast<uint32_t>(chunk.data.size());
+    chunk.data.resize(offset + size);
+    std::memcpy(chunk.data.data() + offset, data.data(), data.size());
+    return {chunk.buffer, offset};
+}
+
+void UniformMemory::upload()
+{
+    for (auto& chunk : _chunks) {
+        WebGpuContext::get().getQueue().WriteBuffer(chunk.buffer, 0, chunk.data.data(), chunk.data.size());
+        chunk.data.clear();
+        _unusedChunks.emplace_back(std::move(chunk));
+    }
+    _chunks.clear();
 }
 
 VkCommandBuffer_T::VkCommandBuffer_T()
@@ -133,7 +112,7 @@ void VkCommandBuffer_T::draw(uint32_t numVertices, bool indexed)
 
     WgslProgram::Header header{.viewportSize = {viewport.width, viewport.height}, .indexed = indexed ? 1u : 0u, .padding = 0};
     std::memcpy(shader.uniformData.data(), &header, sizeof(header));
-    auto [uniformBuffer, uniformOffset] = UniformMemory::get().add(shader.uniformData);
+    auto [uniformBuffer, uniformOffset] = uniforms.add(shader.uniformData);
 
     std::vector<wgpu::BindGroupEntry> entries(WgslProgram::FirstTextureBinding + shader.textures.size());
     for (auto const& [index, entry] : std::views::zip(std::views::iota(0u), entries)) {
@@ -162,7 +141,7 @@ void VkCommandBuffer_T::draw(uint32_t numVertices, bool indexed)
 void VkCommandBuffer_T::submit()
 {
     webgpu::flush();
-    UniformMemory::get().upload();
+    uniforms.upload();
     auto commands = encoder.Finish();
     encoder = nullptr;
     WebGpuContext::get().getQueue().Submit(1, &commands);
