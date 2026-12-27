@@ -59,17 +59,16 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
             RawEnergyHelper::add(*cell, preyColor, energy);
             sumEnergyToTransfer += energy;
         };
+
+        // Only attack other cells which are in a visible cone with respect to the attack cell (expensive, should be checked last)
+        auto isVisible = [&](Object* otherObject) { return !ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject); };
+
         data.objectGrid.executeForEach(
             object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](auto const& otherObject) {
                 if (otherObject->type == ObjectType_Solid || otherObject->type == ObjectType_Fluid) {
                     return;
                 }
                 if (otherObject->isStatic()) {
-                    return;
-                }
-
-                // Only attack other cells which are in a visible cone with respect to the attack cell
-                if (ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject)) {
                     return;
                 }
 
@@ -100,7 +99,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                     energyToTransfer *=
                         ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
 
-                    if (energyToTransfer > NEAR_ZERO) {
+                    if (energyToTransfer > NEAR_ZERO && isVisible(otherObject)) {
                         otherFreeCell->event = CellEvent_Attacked;
                         otherFreeCell->eventCounter = AttackedEventDuration;
                         otherFreeCell->eventPos = object->pos;
@@ -164,7 +163,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                             1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSizeProtection, data, object->pos, otherColor);
                     }
 
-                    if (energyToTransfer > NEAR_ZERO) {
+                    if (energyToTransfer > NEAR_ZERO && isVisible(otherObject)) {
 
                         // Notify attacked cell
                         otherCell->event = CellEvent_Attacked;
