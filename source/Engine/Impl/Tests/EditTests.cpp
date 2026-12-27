@@ -49,17 +49,19 @@ TEST_F(EditTests, getSelectionShallowData_selectCells)
         ObjectDesc().id(1).pos({50, 50}),
         ObjectDesc().id(2).pos({51, 50}),
         ObjectDesc().id(3).pos({52, 50}),
+        ObjectDesc().id(4).pos({51, 50.8f}),
     });
     data.addConnection(1, 2);
     data.addConnection(2, 3);
+    data.addConnection(4, 3);
     _simulationFacade->setSimulationData(data);
 
     _simulationFacade->setSelection({49, 49}, {51.5f, 51});
     auto selectionData = _simulationFacade->getSelectionShallowData();
 
-    EXPECT_EQ(2, selectionData.numObjects);
+    EXPECT_EQ(3, selectionData.numObjects);
     EXPECT_EQ(1, selectionData.numCreatures);
-    EXPECT_EQ(3, selectionData.numClusterCells);
+    EXPECT_EQ(4, selectionData.numClusterCells);
     EXPECT_EQ(0, selectionData.numEnergyParticles);
 }
 

@@ -1234,9 +1234,12 @@ def memory_functions(atomic_memories):
     words = {name: f"{name}[{index}]" for name, index in indices.items()}
     load = {name: f"atomicLoad(&{word})" if name in atomic_memories else word for name, word in words.items()}
     store = {name: f"pendingStores ^= atomicExchange(&{word}, v);" if name in atomic_memories else f"{word} = v;" for name, word in words.items()}
+    # Several threads may store to the same word at the same time, even the same value to the same bits
     store_bits = {
         name: (
-            f"let old = atomicLoad(&{word}); pendingStores ^= atomicXor(&{word}, (old ^ (v << shift)) & (mask << shift));"
+            f"let i = {indices[name]}; var x = atomicLoad(&{name}[i]); for (var iteration = 0u; iteration < 4294967295u; iteration++) {{ "
+            f"let r = atomicCompareExchangeWeak(&{name}[i], x, x ^ ((x ^ (v << shift)) & (mask << shift))); "
+            "pendingStores ^= r.old_value; if r.exchanged { break; } x = r.old_value; }"
             if name in atomic_memories
             else f"let old = {word}; {word} = old ^ ((old ^ (v << shift)) & (mask << shift));"
         )
