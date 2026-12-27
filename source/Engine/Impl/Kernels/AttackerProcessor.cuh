@@ -24,7 +24,8 @@ private:
 
     template <typename ExecFunc>
     __inline__ __device__ static void executeForEachTarget(SimulationData& data, Object* object, ExecFunc const& execFunc);
-    __inline__ __device__ static bool isAttackable(SimulationData& data, Object* object, Object* otherObject);
+    __inline__ __device__ static bool isAttackable(Object* object, Object* otherObject);
+    __inline__ __device__ static bool isVisible(SimulationData& data, Object* object, Object* otherObject);
 
     __inline__ __device__ static float calcAttackableEnergy(Cell* cell);
     __inline__ __device__ static float absorbAttackableEnergy(Cell* cell, float energy);
@@ -47,6 +48,9 @@ __device__ __inline__ void AttackerProcessor::findTargets(SimulationData& data)
         auto firstTargetIndex = -1;
         if (isAttacking(data, operation.object)) {
             executeForEachTarget(data, operation.object, [&](Object* otherObject) {
+                if (!isVisible(data, operation.object, otherObject)) {
+                    return;
+                }
                 auto targetIndex = data.attackerTargets.tryAddEntry({otherObject, firstTargetIndex});
                 if (targetIndex != -1) {
                     firstTargetIndex = targetIndex;
@@ -77,13 +81,13 @@ template <typename ExecFunc>
 __device__ __inline__ void AttackerProcessor::executeForEachTarget(SimulationData& data, Object* object, ExecFunc const& execFunc)
 {
     data.objectGrid.executeForEach(object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](auto const& otherObject) {
-        if (isAttackable(data, object, otherObject)) {
+        if (isAttackable(object, otherObject)) {
             execFunc(otherObject);
         }
     });
 }
 
-__device__ __inline__ bool AttackerProcessor::isAttackable(SimulationData& data, Object* object, Object* otherObject)
+__device__ __inline__ bool AttackerProcessor::isAttackable(Object* object, Object* otherObject)
 {
     if (otherObject->isStatic()) {
         return false;
@@ -117,8 +121,11 @@ __device__ __inline__ bool AttackerProcessor::isAttackable(SimulationData& data,
     } else {
         return false;
     }
+    return true;
+}
 
-    // Only attack other cells which are in a visible cone with respect to the attack cell
+__device__ __inline__ bool AttackerProcessor::isVisible(SimulationData& data, Object* object, Object* otherObject)
+{
     return !ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject);
 }
 
@@ -142,6 +149,15 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
             RawEnergyHelper::add(*cell, preyColor, energy);
             sumEnergyToTransfer += energy;
         };
+
+        // Only attack other cells which are in a visible cone with respect to the attack cell (expensive, should be checked last)
+        auto canAttack = [&](Object* otherObject) {
+#ifdef USE_WEBGPU
+            return true;  // Already checked by findTargets
+#else
+            return isVisible(data, object, otherObject);
+#endif
+        };
         auto attack = [&](Object* otherObject) {
             // Attack Free Cell
             if (attackerMode == AttackerMode_FreeCell) {
@@ -161,7 +177,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                 energyToTransfer *=
                     ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
 
-                if (energyToTransfer > NEAR_ZERO) {
+                if (energyToTransfer > NEAR_ZERO && canAttack(otherObject)) {
                     otherFreeCell->event = CellEvent_Attacked;
                     otherFreeCell->eventCounter = AttackedEventDuration;
                     otherFreeCell->eventPos = object->pos;
@@ -210,7 +226,7 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
                         1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSizeProtection, data, object->pos, otherColor);
                 }
 
-                if (energyToTransfer > NEAR_ZERO) {
+                if (energyToTransfer > NEAR_ZERO && canAttack(otherObject)) {
 
                     // Notify attacked cell
                     otherCell->event = CellEvent_Attacked;
