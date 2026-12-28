@@ -1,19 +1,18 @@
 name: web-build-and-tests
 
-# Builds the web version and runs its tests in headless Chrome. The EngineTests occupy the GPU for
-# several minutes, so they only run at night or if the workflow is started by hand. They need the
-# Windows runner because Chrome finds no GPU on the Linux runner.
-# After that, the tested version is published at https://app.alien-project.org.
+# Builds the web version and runs its quick tests in headless Chrome. The nightly deployment uses this
+# workflow as well and takes the results from its artifacts.
 
 on:
   push:
     branches: [ develop ]
   pull_request:
     branches: [ develop ]
-  schedule:
-    - cron: '0 0 * * *'
-      timezone: 'Europe/Berlin'
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload-artifacts:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,7 +76,7 @@ jobs:
         done
 
     - uses: actions/upload-artifact@v7
-      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      if: inputs.upload-artifacts
       with:
         name: web-engine-tests
         path: |
@@ -86,7 +85,7 @@ jobs:
         retention-days: 1
 
     - uses: actions/upload-artifact@v7
-      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      if: inputs.upload-artifacts
       with:
         name: web-version
         path: |
@@ -95,52 +94,3 @@ jobs:
           build-web/alien.wasm
           build-web/alien.data
         retention-days: 1
-
-  web-engine-tests:
-    needs: web-build-and-tests
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, Windows]
-    timeout-minutes: 120
-
-    steps:
-    - uses: actions/download-artifact@v8
-      with:
-        name: web-engine-tests
-        path: web-engine-tests
-
-    - name: Run EngineTests
-      shell: pwsh
-      run: python web-engine-tests/external/webgpu/run_tests.py web-engine-tests/build-web EngineTests --pages 6 --hardware
-
-  # Needs the private key of the server account alien-deploy as repository secret WEB_DEPLOY_KEY. The server
-  # restricts this key to uploads into the directory of the web version.
-  web-deploy:
-    needs: [web-build-and-tests, web-engine-tests]
-    if: github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: [self-hosted, Linux]
-    timeout-minutes: 15
-
-    steps:
-    - uses: actions/download-artifact@v8
-      with:
-        name: web-version
-        path: ${{ runner.temp }}/web-version
-
-    - name: Upload to app.alien-project.org
-      env:
-        WEB_DEPLOY_KEY: ${{ secrets.WEB_DEPLOY_KEY }}
-        HOST_KEY: app.alien-project.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILXCBqPCIq8H/SlohGBXMBh6v6D0TMXfWnAKJbbsvega
-      run: |
-        if [ -z "$WEB_DEPLOY_KEY" ]; then
-          echo "WEB_DEPLOY_KEY has to be set as repository secret."
-          exit 1
-        fi
-        cd "$RUNNER_TEMP"
-        # The server delivers the compressed files
-        gzip -9 --force --keep web-version/alien.{html,js,wasm,data}
-        (umask 077 && echo "$WEB_DEPLOY_KEY" > deploy-key)
-        echo "$HOST_KEY" > known-hosts
-        # Replaces all files at the end of the transfer because they belong together
-        rsync --recursive --times --delay-updates --stats \
-          -e "ssh -i deploy-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known-hosts" \
-          web-version/ alien-deploy@app.alien-project.org:
