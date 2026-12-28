@@ -88,7 +88,7 @@ cmake --build --preset web-agent
 python external/webgpu/serve.py build-agent-web 8080
 ```
 
-The test suites except `VideoTests` are built as pages with the same name, for example
+The test suites are built as pages with the same name, for example
 `EngineTests.html`. `run_tests.py` runs them in headless Chrome and `--pages` spreads the tests over
 several pages:
 

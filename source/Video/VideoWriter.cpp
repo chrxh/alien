@@ -18,6 +18,8 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#elif defined(__EMSCRIPTEN__)
+#include <WebVideoEncoder.h>
 #else
 #include <cerrno>
 #include <csignal>
@@ -26,19 +28,12 @@
 #include <cstring>
 #endif
 
+#include "VideoEncoder.h"
+
 namespace
 {
     // Frames that wait for the encoding take a lot of memory
     auto constexpr MaxPendingFrames = size_t{4};
-
-    class Encoder
-    {
-    public:
-        virtual ~Encoder() = default;
-
-        virtual void addFrame(RgbImage const& image) = 0;
-        virtual void finish() = 0;
-    };
 
 #ifdef _WIN32
     void checkResult(HRESULT result, std::string const& operation)
@@ -130,7 +125,7 @@ namespace
         MediaFoundationApi _api;
     };
 
-    class MediaFoundationEncoder : public Encoder
+    class MediaFoundationEncoder : public VideoEncoder
     {
     public:
         MediaFoundationEncoder(std::filesystem::path const& filename, IntVector2D const& resolution, int fps, int bitRate)
@@ -233,7 +228,7 @@ namespace
         int _fps = 0;
         int64_t _numFrames = 0;
     };
-#else
+#elif !defined(__EMSCRIPTEN__)
     std::string quoteForShell(std::string const& text)
     {
         std::string result = "'";
@@ -247,7 +242,7 @@ namespace
         return result + "'";
     }
 
-    class FfmpegEncoder : public Encoder
+    class FfmpegEncoder : public VideoEncoder
     {
     public:
         FfmpegEncoder(std::filesystem::path const& filename, IntVector2D const& resolution, int fps, int bitRate)
@@ -308,7 +303,7 @@ namespace
     };
 #endif
 
-    std::unique_ptr<Encoder> createEncoder(std::filesystem::path const& filename, IntVector2D const& resolution, int fps, int bitRate)
+    std::unique_ptr<VideoEncoder> createEncoder(std::filesystem::path const& filename, IntVector2D const& resolution, int fps, int bitRate)
     {
         if (resolution.x <= 0 || resolution.y <= 0 || resolution.x % 2 != 0 || resolution.y % 2 != 0) {
             throw AlienException("The width and height of a video must be positive and even.");
@@ -318,6 +313,8 @@ namespace
         }
 #ifdef _WIN32
         return std::make_unique<MediaFoundationEncoder>(filename, resolution, fps, bitRate);
+#elif defined(__EMSCRIPTEN__)
+        return std::make_unique<WebVideoEncoder>(filename, resolution, fps, bitRate);
 #else
         return std::make_unique<FfmpegEncoder>(filename, resolution, fps, bitRate);
 #endif
@@ -330,7 +327,7 @@ _VideoWriter::_VideoWriter(std::filesystem::path const& filename, IntVector2D co
     std::promise<void> encoderCreated;
     auto encoderCreation = encoderCreated.get_future();
     _thread = std::thread([this, filename, resolution, fps, bitRate, encoderCreated = std::move(encoderCreated)]() mutable {
-        std::unique_ptr<Encoder> encoder;
+        std::unique_ptr<VideoEncoder> encoder;
         try {
             encoder = createEncoder(filename, resolution, fps, bitRate);
             encoderCreated.set_value();

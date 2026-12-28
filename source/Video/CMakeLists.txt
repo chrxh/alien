@@ -6,6 +6,7 @@ add_library(Video
     RecordingSchedule.h
     SmoothCurve.cpp
     SmoothCurve.h
+    VideoEncoder.h
     VideoWriter.cpp
     VideoWriter.h)
 

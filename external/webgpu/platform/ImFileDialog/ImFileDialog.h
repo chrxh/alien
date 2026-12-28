@@ -30,6 +30,7 @@ namespace ifd
 
     private:
         FileDialog();
+        ~FileDialog();
 
         enum class State
         {

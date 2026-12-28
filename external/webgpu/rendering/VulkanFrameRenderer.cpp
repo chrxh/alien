@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <span>
 
@@ -38,6 +39,11 @@ namespace
                 resolve();
             });
         });
+    });
+
+    // The recording of a video keeps its speed in hidden pages
+    EM_JS(int, isRecordingInHiddenPage, (), {
+        return document.hidden && globalThis.alienVideos?.size > 0 ? 1 : 0;
     });
     // clang-format on
 }
@@ -175,7 +181,11 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
         // clang-format on
     }
     context.advanceFrameNumber();
-    webgpu::suspend([] { waitForAnimationFrame(); });
+    if (sceneImage != nullptr && isRecordingInHiddenPage()) {
+        std::this_thread::yield();
+    } else {
+        webgpu::suspend([] { waitForAnimationFrame(); });
+    }
 }
 
 VkFormat VulkanFrameRenderer::getScreenFormat() const

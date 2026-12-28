@@ -10,7 +10,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
-EM_JS_DEPS(file_dialog, "$FS,$UTF8ToString,$stringToNewUTF8");
+EM_JS_DEPS(file_dialog, "$FS,$MEMFS,$UTF8ToString,$stringToNewUTF8");
 
 // clang-format off
 EM_JS(void, file_dialog_open, (char const* directory, char const* extensions), {
@@ -45,6 +45,54 @@ EM_JS(char*, file_dialog_get_result, (), {
     return Module.alienOpenedFile.done ? stringToNewUTF8(Module.alienOpenedFile.path) : 0;
 });
 
+// The browser keeps the content of these files outside the memory of the page, so that long videos fit in. They can only be written.
+EM_JS(void, file_dialog_create_download_directory, (char const* directory), {
+    const folder = UTF8ToString(directory);
+    FS.mkdirTree(folder);
+    const root = FS.mount(MEMFS, {}, folder);
+    const { mknod } = root.node_ops;
+    root.node_ops = { ...root.node_ops };
+    root.node_ops.mknod = (...parameters) => {
+        const file = mknod(...parameters);
+        let content = new Blob();
+        let newData = [];
+        let newSize = 0;
+        file.getContent = () => {
+            content = new Blob([content, ...newData]);
+            newData = [];
+            newSize = 0;
+            return content;
+        };
+        const { setattr } = file.node_ops;
+        file.node_ops = { ...file.node_ops };
+        file.node_ops.setattr = (node, { size, ...attributes }) => {
+            if (size !== undefined) {
+                content = file.getContent().slice(0, size);
+                file.usedBytes = content.size;
+            }
+            setattr(node, attributes);
+        };
+        file.stream_ops = { ...file.stream_ops };
+        file.stream_ops.read = () => { throw new FS.ErrnoError(8); };
+        file.stream_ops.write = (stream, buffer, offset, length, position) => {
+            const data = buffer.slice(offset, offset + length);
+            if (position === file.usedBytes) {
+                newData.push(data);
+                newSize += length;
+                if (newSize > 16 * 1024 * 1024) {
+                    file.getContent();
+                }
+            } else {
+                file.getContent();
+                content = new Blob([content.slice(0, position), data, content.slice(position + length)]);
+            }
+            file.usedBytes = Math.max(file.usedBytes, position + length);
+            return length;
+        };
+        return file;
+    };
+});
+
 // Moves the files that have been written since the last call to the downloads of the browser
 EM_JS(void, file_dialog_download, (char const* directory), {
     const folder = UTF8ToString(directory);
@@ -55,7 +103,7 @@ EM_JS(void, file_dialog_download, (char const* directory), {
             continue;
         }
         const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([FS.readFile(path)]));
+        link.href = URL.createObjectURL(FS.lookupPath(path).node.getContent());
         link.download = name;
         link.click();
         FS.unlink(path);
@@ -87,7 +135,13 @@ ifd::FileDialog& ifd::FileDialog::Instance()
 ifd::FileDialog::FileDialog()
 {
     std::filesystem::create_directories(UploadDirectory);
-    std::filesystem::create_directories(DownloadDirectory);
+    file_dialog_create_download_directory(DownloadDirectory);
+}
+
+// Some files are only finished when the program ends
+ifd::FileDialog::~FileDialog()
+{
+    file_dialog_download(DownloadDirectory);
 }
 
 bool ifd::FileDialog::Open(std::string const& key, std::string const&, std::string const& filter, bool, std::string const&)
