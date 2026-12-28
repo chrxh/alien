@@ -918,7 +918,14 @@ cudaError_t Runtime::allocate(void** pointer, uint64_t size, webgpu::MemoryUsage
             *pointer = reinterpret_cast<void*>(static_cast<uintptr_t>(memory.base + offset));
             return cudaSuccess;
         }
-        if (!grow(memory, memory.size + alignedSize)) {
+        auto requiredSize = memory.size + alignedSize;
+        if (!freeRegions.empty()) {
+            auto [offset, regionSize] = *freeRegions.rbegin();
+            if (offset + regionSize == memory.size) {
+                requiredSize -= regionSize;
+            }
+        }
+        if (!grow(memory, requiredSize)) {
             return cudaErrorMemoryAllocation;
         }
     }

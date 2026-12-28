@@ -1,3 +1,3 @@
 ﻿#pragma once
 
-auto constexpr GpuMemoryAlignmentBytes = 32;
+auto constexpr GpuMemoryAlignmentBytes = 64;

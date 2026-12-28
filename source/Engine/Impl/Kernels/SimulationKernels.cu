@@ -11,6 +11,7 @@
 #include "MemoryProcessor.cuh"
 #include "MutationProcessor.cuh"
 #include "ObjectProcessor.cuh"
+#include "PointerArrayCompactor.cuh"
 #include "ReconnectorProcessor.cuh"
 #include "SensorProcessor.cuh"
 #include "SimulationKernels.cuh"
@@ -30,10 +31,7 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
 {
     data.objectGrid.reset();
     data.energyParticleGrid.reset();
-    data.processMemory.reset();
-    data.tempEntities.energies.reset();
-    data.tempEntities.objects.reset();
-    data.tempEntities.spawningPoints.reset();
+    PointerArrayCompactor::init_oneThread(data);
 
     // Temporary memory
     auto numObjects = data.entities.objects.getNumEntries();
@@ -463,8 +461,7 @@ namespace
 
 __global__ void cudaNextTimestep_finish(SimulationData data, TimestepResult* result)
 {
-    data.entities.energies.swapContent(data.tempEntities.energies);
-    data.entities.objects.swapContent(data.tempEntities.objects);
+    PointerArrayCompactor::adoptNumRemainingEntities_oneThread(data);
     ++(*data.timestep);
 
     // Energy returned to an unused pool is lost

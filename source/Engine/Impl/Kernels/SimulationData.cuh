@@ -27,7 +27,6 @@ struct SimulationData
 
     // Entities
     Entities entities;
-    Entities tempEntities;
 
     // Additional data for cell functions
     double* externalEnergy;
@@ -52,6 +51,9 @@ struct SimulationData
     UnmanagedArray<uint64_t> sensorScanResults;  // Packed matches, same number of entries for each sensor
     UnmanagedArray<AttackerTarget> attackerTargets;
     UnmanagedArray<int> firstAttackerTargets;  // Indices into attackerTargets, same order as the operations of the attackers
+    UnmanagedArray<Object*> remainingObjects;
+    UnmanagedArray<Energy*> remainingEnergies;
+    UnmanagedArray<SpawningPoint*> remainingSpawningPoints;
 
     // Number generators
     CudaNumberGenerator primaryNumberGen;
@@ -62,16 +64,8 @@ struct SimulationData
     bool shouldResize(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted);
     ArraySizesForGpuEntities getNumEntries() const;
     ArraySizesForGpuEntities getCapacities() const;
-    void setTempCapacities(ArraySizesForGpuEntities const& capacities);
-    void resizeTempObjects(ArraySizesForGpuEntities const& size, bool memoryExhausted);
-    void resizeObjectsAndTempObjects(ArraySizesForGpuEntities const& size);
-    void resizeObjectsByMatchingTempObjects();
-    bool isEmpty();
-    void free();
-
-private:
+    ArraySizesForGpuEntities calcEnlargedCapacities(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted) const;
+    void resizeEmptyArrays(ArraySizesForGpuEntities const& size);
     void resizeAuxiliaryData();
-
-    template <typename Entity>
-    void resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities, bool memoryExhausted);
+    void free();
 };

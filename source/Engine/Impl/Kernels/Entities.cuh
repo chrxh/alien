@@ -805,6 +805,7 @@ struct alignas(32) Object
     }
 };
 static_assert(alignof(Object) <= GpuMemoryAlignmentBytes, "Heap allocations must preserve the alignment of objects");
+static_assert(sizeof(Object) % GpuMemoryAlignmentBytes == 0, "Objects in an array must have the alignment of heap allocations");
 
 struct SpawningPointGenome
 {

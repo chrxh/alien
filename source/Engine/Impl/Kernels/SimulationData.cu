@@ -1,10 +1,9 @@
 #include "ConstantMemory.cuh"
-#include "GarbageCollectorKernels.cuh"
+#include "HeapCompactor.cuh"
 
 void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
 {
     entities.init();
-    tempEntities.init();
     preprocessedSimulationData.init(worldSize);
     world.init(worldSize);
     objectGrid.init(worldSize);
@@ -41,6 +40,9 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     sensorScanResults.init();
     attackerTargets.init();
     firstAttackerTargets.init();
+    remainingObjects.init();
+    remainingEnergies.init();
+    remainingSpawningPoints.init();
 }
 
 namespace
@@ -50,6 +52,17 @@ namespace
         auto max = std::max(desiredCellArraySize, desiredParticleArraySize);
         cellArraySizeResult = desiredCellArraySize * 7 / 10 + max * 3 / 10;
         particleArraySizeResult = desiredParticleArraySize * 7 / 10 + max * 3 / 10;
+    }
+
+    template <typename Entity>
+    uint64_t calcEnlargedCapacity(Array<Entity> const& array, uint64_t additionalEntities, bool memoryExhausted)
+    {
+        auto capacity = array.getCapacity_host();
+        if (!array.shouldResize_host(additionalEntities, memoryExhausted)) {
+            return capacity;
+        }
+        auto currentSize = ArrayCapacityHelper::getSizeToEnlarge(array.getNumEntries_host(), capacity, memoryExhausted);
+        return ArrayCapacityHelper::calcCapacity<Entity>(currentSize + additionalEntities, memoryExhausted);
     }
 }
 
@@ -82,26 +95,19 @@ ArraySizesForGpuEntities SimulationData::getCapacities() const
         .spawningPointArray = entities.spawningPoints.getCapacity_host()};
 }
 
-void SimulationData::setTempCapacities(ArraySizesForGpuEntities const& capacities)
-{
-    tempEntities.objects.resize(capacities.objectArray);
-    tempEntities.energies.resize(capacities.energyArray);
-    tempEntities.spawningPoints.resize(capacities.spawningPointArray);
-    tempEntities.heap.resize(capacities.heap);
-}
-
-void SimulationData::resizeTempObjects(ArraySizesForGpuEntities const& size, bool memoryExhausted)
+ArraySizesForGpuEntities SimulationData::calcEnlargedCapacities(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted) const
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
-    calcArraySizes(cellArraySizeResult, particleArraySizeResult, size.objectArray, size.energyArray);
+    calcArraySizes(cellArraySizeResult, particleArraySizeResult, sizeDelta.objectArray, sizeDelta.energyArray);
 
-    resizeTargetIntern(entities.objects, tempEntities.objects, cellArraySizeResult, memoryExhausted);
-    resizeTargetIntern(entities.energies, tempEntities.energies, particleArraySizeResult, memoryExhausted);
-    resizeTargetIntern(entities.spawningPoints, tempEntities.spawningPoints, size.spawningPointArray, memoryExhausted);
-    resizeTargetIntern(entities.heap, tempEntities.heap, size.heap, memoryExhausted);
+    return {
+        .objectArray = calcEnlargedCapacity(entities.objects, cellArraySizeResult, memoryExhausted),
+        .energyArray = calcEnlargedCapacity(entities.energies, particleArraySizeResult, memoryExhausted),
+        .heap = calcEnlargedCapacity(entities.heap, sizeDelta.heap, memoryExhausted),
+        .spawningPointArray = calcEnlargedCapacity(entities.spawningPoints, sizeDelta.spawningPointArray, memoryExhausted)};
 }
 
-void SimulationData::resizeObjectsAndTempObjects(ArraySizesForGpuEntities const& size)
+void SimulationData::resizeEmptyArrays(ArraySizesForGpuEntities const& size)
 {
     uint64_t cellArraySizeResult, particleArraySizeResult;
     calcArraySizes(cellArraySizeResult, particleArraySizeResult, size.objectArray, size.energyArray);
@@ -110,33 +116,13 @@ void SimulationData::resizeObjectsAndTempObjects(ArraySizesForGpuEntities const&
     entities.energies.resize(particleArraySizeResult);
     entities.spawningPoints.resize(size.spawningPointArray);
     entities.heap.resize(size.heap);
-    tempEntities.objects.resize(cellArraySizeResult);
-    tempEntities.energies.resize(particleArraySizeResult);
-    tempEntities.spawningPoints.resize(size.spawningPointArray);
-    tempEntities.heap.resize(size.heap);
 
     resizeAuxiliaryData();
-}
-
-void SimulationData::resizeObjectsByMatchingTempObjects()
-{
-    entities.objects.resize(tempEntities.objects.getCapacity_host());
-    entities.energies.resize(tempEntities.energies.getCapacity_host());
-    entities.spawningPoints.resize(tempEntities.spawningPoints.getCapacity_host());
-    entities.heap.resize(tempEntities.heap.getCapacity_host());
-
-    resizeAuxiliaryData();
-}
-
-bool SimulationData::isEmpty()
-{
-    return 0 == entities.heap.getNumEntries_host();
 }
 
 void SimulationData::free()
 {
     entities.free();
-    tempEntities.free();
     preprocessedSimulationData.free();
     objectGrid.free();
     energyParticleGrid.free();
@@ -163,6 +149,9 @@ void SimulationData::free()
     sensorScanResults.free();
     attackerTargets.free();
     firstAttackerTargets.free();
+    remainingObjects.free();
+    remainingEnergies.free();
+    remainingSpawningPoints.free();
 }
 
 void SimulationData::resizeAuxiliaryData()
@@ -174,19 +163,17 @@ void SimulationData::resizeAuxiliaryData()
     energyParticleGrid.resize(maxEnergyParticles);
 
     auto constexpr NumSubArrays = CellType_Count + 7;
-    processMemory.resize(
-        sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects) + sizeof(CellTypeOperation) * CellType_Count * maxObjects
+    uint64_t requiredSizeForOperations = sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects)
+        + sizeof(CellTypeOperation) * CellType_Count * maxObjects
         + sizeof(int) * 2 * maxEnergyParticles  // For energyParticlesNearSolids and energyParticlesWithContact
         + sizeof(GenomeMutation) * maxObjects + sizeof(uint64_t) * calcMaxSensorScanResults(maxObjects)
         + sizeof(AttackerTarget) * calcMaxAttackerTargets(maxObjects) + sizeof(int) * maxObjects  // For attackerTargets and firstAttackerTargets
-        + GpuMemoryAlignmentBytes * NumSubArrays + 1);
-}
+        + GpuMemoryAlignmentBytes * NumSubArrays + 1;
 
-template <typename Entity>
-void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities, bool memoryExhausted)
-{
-    if (sourceArray.shouldResize_host(additionalEntities, memoryExhausted)) {
-        auto currentSize = ArrayCapacityHelper::getSizeToEnlarge(sourceArray.getNumEntries_host(), sourceArray.getCapacity_host(), memoryExhausted);
-        targetArray.resize(ArrayCapacityHelper::calcCapacity<Entity>(currentSize + additionalEntities, memoryExhausted));
-    }
+    auto constexpr NumPointerArrays = 3;
+    auto maxPointers = maxObjects + maxEnergyParticles + entities.spawningPoints.getCapacity_host();
+    uint64_t requiredSizeForPointers = sizeof(void*) * maxPointers + GpuMemoryAlignmentBytes * NumPointerArrays + 1;
+
+    auto requiredSizeForHeap = HeapCompactor::calcRequiredProcessMemory(entities.heap.getCapacity_host());
+    processMemory.resize(std::max({requiredSizeForOperations, requiredSizeForPointers, requiredSizeForHeap}));
 }

@@ -50,6 +50,7 @@ add_library(EngineKernels
     GeometryKernels.cuh
     HashMap.cuh
     HashSet.cuh
+    HeapCompactor.cuh
     InjectorProcessor.cuh
     LaneHelper.cuh
     LineageIdMap.cuh
@@ -69,6 +70,7 @@ add_library(EngineKernels
     Operations.cuh
     ParameterCalculator.cuh
     Physics.cuh
+    PointerArrayCompactor.cuh
     PreprocessedSimulationData.cuh
     RawEnergyHelper.cuh
     ReconnectorProcessor.cuh
@@ -92,7 +94,6 @@ add_library(EngineKernels
     TOs.cuh
     TOProvider.cu
     TOProvider.cuh
-    Util.cuh
     VoidProcessor.cuh
     WorldGeometry.cuh
     )
