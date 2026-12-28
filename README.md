@@ -128,7 +128,7 @@ The quickest way into ALIEN is your browser. There is nothing to install and no 
 |                             | In your browser | On Windows |
 | --------------------------- | :-------------: | :--------: |
 |                             | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> |
-| **Perfect for**             | a first look | big worlds and long experiments |
+| **Perfect for**             | exploring worlds and building your own | big worlds and long experiments |
 | **Installation**            | not needed | with a small installer |
 | **Graphics card**           | almost any modern one | NVIDIA GeForce GTX 16, RTX 20 or newer |
 | **Speed**                   | smooth in smaller worlds | two to three times as fast |
