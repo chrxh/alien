@@ -12,13 +12,18 @@
     #status.fading { opacity: 0; transition: opacity 0.5s; pointer-events: none; }
     #loading { position: absolute; inset: 0; }
     #consent { max-width: 620px; text-align: left; line-height: 1.5; }
-    #consent h1 { margin: 0; font-size: 26px; color: #ffffff; }
+    #consent h1 { margin: 0; font-size: 26px; color: #50d0c0; }
     #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
     #consent h2 { margin: 20px 0 4px; font-size: 17px; color: #50d0c0; }
     #consent p { margin: 0 0 8px; }
     #consent ul { margin: 8px 0; padding-left: 20px; }
-    #consent details { margin-bottom: 12px; font-size: 14px; }
-    #consent summary { cursor: pointer; }
+    #consent details { margin: 12px 0; border: 1px solid #2c3a66; border-radius: 6px; background: #0a1030; }
+    #consent summary { display: flex; align-items: center; justify-content: space-between; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+    #consent summary::-webkit-details-marker { display: none; }
+    #consent summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0; border: solid #50d0c0; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    #consent details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+    #consent summary:hover { background: #16204a; }
+    #consent details ul { margin: 4px 14px 12px; }
     #consent a { color: #80c0ff; }
     #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
     #consent button { flex: 1; min-width: 180px; }
