@@ -138,9 +138,9 @@ The quickest way into ALIEN is your browser. There is nothing to install and no 
 
 The browser version is still experimental and works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
 
-Not sure which graphics card you have? Then simply start with the browser. The Windows version is updated every night, so the download always contains the latest improvements.
+Not sure which graphics card you have? Then simply start with the browser. At the first start, both versions open a short guide, which leads you to your first living world. If something does not work, have a look at [Troubleshooting](#-troubleshooting).
 
-Both versions open a short guide at the first start, which leads you to your first living world. If something does not work, have a look at [Troubleshooting](#-troubleshooting).
+Both versions are updated every night, so you always get the latest improvements.
 
 ### Command line and cloud
 
