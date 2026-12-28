@@ -8,12 +8,16 @@ and the conditions for open-ended evolution
 </p>
 
 <p align="center">
+<a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a>&nbsp;&nbsp;
+<a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a>
+</p>
+
+<p align="center">
 🏆 <b>First prize at the <a href="https://youtu.be/qwbMGPkoJmg" target="_blank">ALIFE 2024 Virtual Creatures Competition</a></b><br>
 <sub>with the video <i>Emerging Ecosystems</i></sub>
 </p>
 
 <p align="center">
-<a href="#windows-nightly-build"><img src="https://img.shields.io/badge/download-nightly%20build-59DACE?style=flat-square" alt="Download nightly build"></a>
 <a href="https://hub.docker.com/r/chrxh/alien" target="_blank"><img src="https://img.shields.io/badge/docker-chrxh%2Falien-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="resources/docs/getting-started.md"><img src="https://img.shields.io/badge/docs-built--in-8A63D2?style=flat-square" alt="Documentation"></a>
 <a href="https://discord.gg/7bjyZdXXQ2" target="_blank"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord"></a>
@@ -117,28 +121,46 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 
 <a href="https://github.com/user-attachments/assets/0b5c8328-31c7-46bb-816c-d4c0e0315f50"><img width="1920" height="1080" alt="Genome editor" src="https://github.com/user-attachments/assets/0b5c8328-31c7-46bb-816c-d4c0e0315f50" /></a>
 
-## 💻 Installation
+## 🚀 Get started
 
-### Supported platforms
+The quickest way into ALIEN is your browser. There is nothing to install and no account to create. If you like what you see, the version for Windows and Linux offers bigger worlds, more speed and AI agents that build worlds for you.
 
-|                    | NVIDIA GPU                          | Other GPUs                          |
-| ------------------ | ----------------------------------- | ----------------------------------- |
-| **Windows**        | nightly build or build from sources | not available                       |
-| **Linux**          | build from sources                  | not available                       |
-| **Browser**        | build from sources (experimental)   | build from sources (experimental)   |
-| **Cloud instance** | Docker image, CLI only              | not available                       |
+|                             | In your browser | On Windows or Linux |
+| --------------------------- | :-------------: | :--------: |
+|                             | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> |
+| **Perfect for**             | exploring smaller worlds | big worlds and long experiments |
+| **Installation**            | not needed | installer for Windows, [source code](#building-from-the-sources) for Linux |
+| **Graphics card**           | almost any modern one | with CUDA support (GTX 16, RTX 20 or newer) |
+| **Performance**             | 1× | 2× to 3× on the same graphics card |
+| **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
+| **[Work with AI agents](resources/docs/ai-agents.md)** | – | ✅ |
+| **Record videos**           | – | ✅ |
 
-Except for the browser version, ALIEN requires compute capability 7.5 or higher, i.e. GeForce GTX 16 series, RTX 20 series or newer ([list of supported GPUs](https://en.wikipedia.org/wiki/CUDA#GPUs_supported)).
+The browser version is still experimental and works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
 
-### Windows: nightly build
+Not sure which graphics card you have? Then simply start with the browser. At the first start, both versions open a short guide, which leads you to your first living world. If something does not work, have a look at [Troubleshooting](#-troubleshooting).
 
-Download and run https://alien-project.org/files/alien-setup.exe, which is built every night from the `develop` branch. It installs ALIEN for the current user without administrator rights and creates a Start menu entry and, if desired, a desktop shortcut. ALIEN is uninstalled under *Settings > Apps* or with *Uninstall ALIEN* in the Start menu.
+Both versions are updated every night, so you always get the latest improvements.
 
-If the program crashes for an unknown reason, please refer to the [troubleshooting](#-troubleshooting) section below.
+### Command line and cloud
 
-### Cloud and Docker
+ALIEN can also work without a window. The program `alien-cli` runs a simulation for hours or days and saves the result, on your own computer or on a rented one with a powerful graphics card.
 
-For long runs without local hardware, a nightly image containing the [command-line interface](#command-line-interface) is published on Docker Hub as `chrxh/alien:nightly`. It holds `alien-cli` and its resource folder. There is no GUI in the image.
+<details>
+<summary><b>Run a simulation from the command line</b></summary>
+
+The Windows version contains `alien-cli.exe` next to `alien.exe`. For example,
+```
+alien-cli -i example.sim -o output.sim -t 1000
+```
+runs the simulation file `example.sim` for 1000 time steps and writes the result to `output.sim`. Without `-t`, the simulation runs until you press Q or Ctrl+C. With `--mcp`, it can be controlled by [AI agents](resources/docs/ai-agents.md#console-mode-and-command-line). All options are described in the chapter [Files and command line](resources/docs/files.md#command-line-interface).
+
+</details>
+
+<details>
+<summary><b>Use the Docker image in the cloud</b></summary>
+
+The image `chrxh/alien:nightly` on [Docker Hub](https://hub.docker.com/r/chrxh/alien) contains `alien-cli` and is updated every night.
 
 On a rented GPU instance (for example [vast.ai](https://vast.ai)), enter `chrxh/alien:nightly` as the instance image and filter the offers for a GeForce RTX 20 series or newer GPU. Upload your simulation file to `/workspace` on the instance with `scp`, then connect via SSH and start it by hand:
 ```
@@ -151,11 +173,14 @@ Locally, with an NVIDIA GPU and the NVIDIA container toolkit installed:
 docker run --rm --gpus all -v "$PWD":/data --entrypoint alien-cli chrxh/alien:nightly -i /data/example.sim -o /data/output.sim -t 1000
 ```
 
+</details>
+
 ### Building from the sources
 
-Windows and Linux are built the same way, using the cross-platform CMake build system, the **Ninja** build tool and the vcpkg package manager, which is included as a Git submodule.
+You use Linux or want to change ALIEN itself? Then build it from the source code. These steps show you how.
 
-**Getting the sources**
+<details>
+<summary><b>Build for Windows and Linux</b></summary>
 
 Open a command prompt in a suitable directory (which should not contain whitespace characters) and enter:
 ```
@@ -171,7 +196,7 @@ The `--recursive` parameter is necessary to check out the vcpkg submodule as wel
   sudo apt-get install ninja-build libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev libglu-dev libxcb1-dev pkg-config
   ```
 
-**Windows and Linux (CUDA)**
+**Build**
 
 On Windows, just run `build-windows-ninja.bat` from the repository root. It sets up the MSVC environment and locates Ninja and CMake from your Visual Studio installation automatically.
 
@@ -182,25 +207,20 @@ cmake --build --preset ninja-release
 ```
 The executable is written to `build-ninja/Release/` (`alien.exe` on Windows, `alien` on Linux) and has to be started from there, otherwise it will not find the resource folder.
 
-**Browser (WebGPU)**
+</details>
 
-An experimental version of ALIEN runs in browsers that support WebGPU and JavaScript Promise Integration. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Phones and tablets are not supported. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start. The browser version needs neither CUDA nor an installation for its users and is not limited to certain graphics cards, but it is slower than the desktop version. Video recording and the MCP server are not available.
+<details>
+<summary><b>Build the browser version</b></summary>
 
-The build requires the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
+The build needs no CUDA, but the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html), Python 3 and Ninja. Get the sources as described above, set the environment variable `EMSDK` to the directory of the Emscripten SDK and enter:
 ```
 cmake --preset web
 cmake --build --preset web
 python external/webgpu/serve.py
 ```
-The last command makes ALIEN available at http://localhost:8080. After the start, the browser compiles the GPU kernels, an animation shows how far it has come. ALIEN only starts if the permanent storage of simulations and settings in the browser is accepted. The consent can be withdrawn after exiting ALIEN, which deletes these data. Download important simulations as files, because deleting the website data deletes them as well.
+The last command makes ALIEN available at http://localhost:8080.
 
-### Command-line interface
-
-Besides the graphical program, ALIEN includes `alien-cli` (on Windows `alien-cli.exe`), which runs simulations without a window. It is useful for long experiments, performance measurements and the automated evaluation of simulations with different parameters. For example,
-```
-alien-cli -i example.sim -o output.sim -t 1000
-```
-runs the simulation file `example.sim` for 1000 time steps and writes the result to `output.sim`. Without `-t`, the simulation runs until you press Q or Ctrl+C. With `--mcp`, it can be controlled by [AI agents](resources/docs/ai-agents.md#console-mode-and-command-line). All options are described in the chapter [Files and command line](resources/docs/files.md#command-line-interface).
+</details>
 
 ## 📘 Documentation
 
@@ -215,7 +235,7 @@ The same chapters can also be read here on GitHub in [resources/docs](resources/
 ## 🔎 Troubleshooting
 
 If ALIEN does not start or crashes, please make sure that:
-1) You have a supported graphics card: an NVIDIA GPU with compute capability 7.5 or higher (for example GeForce GTX 16 or RTX 20 series).
+1) You have a supported graphics card. The Windows and Linux versions need an NVIDIA GPU with compute capability 7.5 or higher, for example GeForce GTX 16 or RTX 20 series ([list of supported GPUs](https://en.wikipedia.org/wiki/CUDA#GPUs_supported)). The browser version has been tested with NVIDIA and AMD graphics cards.
 2) You have the latest graphics driver installed. It has to support Vulkan 1.3.
 3) The name of the installation directory (including the parent directories) contains no non-English characters. On Windows, the user name should not contain such characters either.
 4) ALIEN has write access to its own directory.

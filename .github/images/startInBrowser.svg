@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="48" viewBox="0 0 212 48">
+    <rect x="0.75" y="0.75" width="210.5" height="46.5" rx="10" fill="#59dace" stroke="#59dace" stroke-width="1.5"/>
+    <path d="M24 14.5v19a1.6 1.6 0 0 0 2.4 1.4l16-9.5a1.6 1.6 0 0 0 0-2.8l-16-9.5a1.6 1.6 0 0 0-2.4 1.4z" fill="#04211e"/>
+    <text x="58" y="30.2" textLength="130" lengthAdjust="spacingAndGlyphs" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#04211e">Start in browser</text>
+</svg>
