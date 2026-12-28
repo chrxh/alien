@@ -194,12 +194,27 @@ target_link_libraries(RenderingImpl PUBLIC RenderingInterface)
 target_link_libraries(RenderingImpl PRIVATE Base Data EngineInterface Shaders Boost::boost imgui::imgui cudart)
 target_compile_definitions(RenderingImpl PRIVATE GLFW_INCLUDE_NONE)
 
+set(ALIEN_PAGE ${CMAKE_BINARY_DIR}/page/alien.html)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/page)
+add_custom_command(
+    OUTPUT ${ALIEN_PAGE}
+    COMMAND ${Python3_EXECUTABLE} ${WEBGPU_DIR}/page/create_page.py ${WEBGPU_DIR}/page/alien.html ${ALIEN_PAGE}
+    DEPENDS
+        ${WEBGPU_DIR}/page/alien.html
+        ${WEBGPU_DIR}/page/create_page.py
+        ${CMAKE_SOURCE_DIR}/external/Fonts/Reef.h
+        ${CMAKE_SOURCE_DIR}/resources/images/logoCore.png
+        ${CMAKE_SOURCE_DIR}/resources/images/logoGlow.png
+        ${CMAKE_SOURCE_DIR}/source/Base/Resources.cpp
+    COMMENT "Creating the page of ALIEN"
+    VERBATIM)
+target_sources(alien PRIVATE ${ALIEN_PAGE})
 alien_configure_web_executable(alien -sEXIT_RUNTIME -lidbfs.js
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/resources@/alien/resources"
-    "SHELL:--shell-file ${WEBGPU_DIR}/page/alien.html"
+    "SHELL:--shell-file ${ALIEN_PAGE}"
     "SHELL:--pre-js ${WEBGPU_DIR}/page/storage.js")
 file(GLOB_RECURSE RESOURCE_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/*)
-set_property(TARGET alien APPEND PROPERTY LINK_DEPENDS ${WEBGPU_DIR}/page/alien.html ${WEBGPU_DIR}/page/storage.js ${RESOURCE_FILES})
+set_property(TARGET alien APPEND PROPERTY LINK_DEPENDS ${ALIEN_PAGE} ${WEBGPU_DIR}/page/storage.js ${RESOURCE_FILES})
 foreach(target BaseTests DataTests EngineTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests)
     alien_configure_web_executable(${target} -sEXIT_RUNTIME "SHELL:--shell-file ${WEBGPU_DIR}/page/tests.html")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${WEBGPU_DIR}/page/tests.html)

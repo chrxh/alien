@@ -9,7 +9,8 @@
     canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
     #status { position: fixed; inset: 0; box-sizing: border-box; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; text-align: center; background: #00001a; }
     #status[hidden], #loading[hidden], #consent[hidden], #notice[hidden] { display: none; }
-    #loading { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    #status.fading { opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+    #loading { position: absolute; inset: 0; }
     #consent { max-width: 620px; text-align: left; line-height: 1.5; }
     #consent h1 { margin: 0; font-size: 26px; color: #ffffff; }
     #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
@@ -21,7 +22,6 @@
     #consent a { color: #80c0ff; }
     #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
     #consent button { flex: 1; min-width: 180px; }
-    #status progress { width: min(320px, 80vw); }
     #status pre { max-width: 90vw; max-height: 40vh; overflow: auto; text-align: left; font-size: 12px; }
     #status button { padding: 8px 20px; font: inherit; }
     #notice { position: fixed; left: 50%; top: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-radius: 6px; background: #502020f0; }
@@ -30,7 +30,7 @@
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
 <div id="status">
-    <div id="loading"><div id="activity">Loading ALIEN</div><progress id="progress"></progress></div>
+    <canvas id="loading" role="img" aria-label="Loading ALIEN" hidden></canvas>
     <div id="consent" hidden>
         <h1>ALIEN in the browser <small>Experimental</small></h1>
         <p>This version is experimental. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Other browsers, operating systems and graphics cards are untested. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start.</p>
@@ -62,6 +62,13 @@
     const isComputer = !isTablet && /Windows|Macintosh|X11/.test(navigator.userAgent);
 
     const status = document.getElementById("status");
+    const loading = document.getElementById("loading");
+    const logoCore = new Image();
+    logoCore.src = "{{{ LOGO_CORE }}}";
+    const logoGlow = new Image();
+    logoGlow.src = "{{{ LOGO_GLOW }}}";
+    const reefFont = new FontFace("Reef", "url({{{ REEF_FONT }}})");
+    let loadingText = "Loading";
     const consentKey = "alien.storageConsent";
     // Has to be increased if the users have to agree again because the text of the consent has changed
     const consentVersion = "1";
@@ -69,6 +76,125 @@
     const log = [];
     let isRunning = false;
     let isStopped = false;
+
+    function hasStorageConsent() {
+        return localStorage.getItem(consentKey)?.startsWith(consentVersion + " ") ?? false;
+    }
+
+    function toColor(hue, saturation, value, alpha) {
+        const channels = [5, 3, 1].map((offset) => {
+            const position = (offset + hue * 6) % 6;
+            return Math.round(255 * value * (1 - saturation * Math.max(0, Math.min(position, 4 - position, 1))));
+        });
+        return `rgb(${channels.join(" ")} / ${alpha})`;
+    }
+
+    function drawText(context, text, size, left, top, color) {
+        const [ascent, height, unitsPerEm] = [2189, 2789, 2048];
+        context.font = `${size * unitsPerEm / height}px Reef`;
+        context.fontKerning = "none";
+        context.fillStyle = color;
+        context.fillText(text, left ?? (innerWidth - context.measureText(text).width) / 2, top + size * ascent / height);
+    }
+
+    // Darkens the background of the helix
+    function drawScrim(context, centerX, centerY) {
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+        for (const [extent, alpha] of [[0, 0.92], [0.45, 0.8], [0.75, 0.38], [1, 0]]) {
+            gradient.addColorStop(extent, toColor(0.66, 1, 0.1, alpha));
+        }
+        context.save();
+        context.translate(centerX, centerY);
+        context.scale(290, 99);
+        context.fillStyle = gradient;
+        context.fillRect(-1, -1, 2, 2);
+        context.restore();
+    }
+
+    function drawHelix(context, centerX, centerY, phase) {
+        const [width, radius, turns, tilt, numSegments, numRungs] = [345, 21, 3, 0.32, 159, 29];
+        const perspectiveDistance = Math.hypot(width / 2, radius) * 3.5;
+        const project = (x, y, z) => {
+            const factor = perspectiveDistance / (perspectiveDistance - z * Math.cos(tilt) + x * Math.sin(tilt));
+            return [(x * Math.cos(tilt) + z * Math.sin(tilt)) * factor, y * factor];
+        };
+        const shift = (project(-width / 2, 0, 0)[0] + project(width / 2, 0, 0)[0]) / 2;
+        const getPoint = (t, strandAngle) => {
+            const angle = t * turns * 2 * Math.PI + phase + strandAngle;
+            const [x, y] = project((t - 0.5) * width, Math.sin(angle) * radius, Math.cos(angle) * radius);
+            return { x: centerX + x - shift, y: centerY + y, depth: (Math.cos(angle) + 1) / 2 };
+        };
+        const drawLine = (start, end, thickness, color) => {
+            context.strokeStyle = color;
+            context.lineWidth = thickness;
+            context.beginPath();
+            context.moveTo(start.x, start.y);
+            context.lineTo(end.x, end.y);
+            context.stroke();
+        };
+        const drawDot = (point, dotRadius, color) => {
+            context.fillStyle = color;
+            context.beginPath();
+            context.arc(point.x, point.y, dotRadius, 0, 2 * Math.PI);
+            context.fill();
+        };
+
+        const primitives = [];
+        for (const [strandAngle, hue] of [[0, 0.61], [Math.PI, 0.79]]) {
+            for (let i = 0; i < numSegments; ++i) {
+                const start = getPoint(i / numSegments, strandAngle);
+                const end = getPoint((i + 1) / numSegments, strandAngle);
+                const depth = (start.depth + end.depth) / 2;
+                primitives.push({ depth, draw: () => drawLine(start, end, 1.5 + depth * 1.2, toColor(hue, 0.72 - depth * 0.2, 0.34 + depth * 0.66, 1)) });
+            }
+            for (let i = 0; i <= numRungs; ++i) {
+                const point = getPoint(i / numRungs, strandAngle);
+                primitives.push({ depth: point.depth + 0.01, draw: () => drawDot(point, 1.4 + point.depth * 1.5, toColor(hue, 0.4, 0.4 + point.depth * 0.6, 1)) });
+            }
+        }
+        for (let i = 0; i <= numRungs; ++i) {
+            const [start, end] = [getPoint(i / numRungs, 0), getPoint(i / numRungs, Math.PI)];
+            primitives.push({ depth: 0.5, draw: () => drawLine(start, end, 1, toColor(0.71, 0.5, 0.62, 0.5)) });
+        }
+        primitives.sort((a, b) => a.depth - b.depth).forEach((primitive) => primitive.draw());
+    }
+
+    // Looks like the loading screen of ALIEN, which takes over with its first frame
+    function drawLoadingScreen() {
+        if (status.hidden || !loading.isConnected) {
+            return;
+        }
+        requestAnimationFrame(drawLoadingScreen);
+        if (loading.hidden) {
+            return;
+        }
+        const seconds = performance.now() / 1000;
+        const [width, height] = [innerWidth, innerHeight];
+        loading.width = Math.round(width * devicePixelRatio);
+        loading.height = Math.round(height * devicePixelRatio);
+        const context = loading.getContext("2d");
+        context.scale(devicePixelRatio, devicePixelRatio);
+
+        const titleTop = height - 200;
+        const logoScale = Math.min(0.6, width / logoCore.width, Math.max(0, titleTop) / logoCore.height);
+        const logoCenter = Math.min(height * 0.59, titleTop - logoCore.height * logoScale / 2);
+        const drawLogo = (image, scale, alpha) => {
+            context.globalAlpha = alpha;
+            context.drawImage(image, (width - image.width * scale) / 2, logoCenter - image.height * scale / 2, image.width * scale, image.height * scale);
+            context.globalAlpha = 1;
+        };
+        const glow = 0.5 + 0.5 * Math.sin(seconds * Math.PI / 2);
+        drawLogo(logoGlow, logoScale * (1 + 0.06 * glow), 0.35 + 0.65 * glow);
+        drawLogo(logoCore, logoScale, 1);
+
+        const version = "Version {{{ VERSION }}}";
+        const titleColor = toColor(0.5, 0.1, 1, 1);
+        drawText(context, "Artificial Life Environment", 48, width / 2 - 175, titleTop, titleColor);
+        drawText(context, version, 24, width / 2 - version.length * 3.4, height - 140, titleColor);
+        drawScrim(context, width / 2, height - 58);
+        drawHelix(context, width / 2, height - 66, seconds * 1.6);
+        drawText(context, loadingText, 16, null, height - 34, toColor(0, 0, 1, 0.82));
+    }
 
     async function getStoredDatabases() {
         const databases = await indexedDB.databases();
@@ -99,6 +225,7 @@
         }
         isStopped = true;
         isRunning = false;
+        status.classList.remove("fading");
         if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => {});
         }
@@ -133,15 +260,6 @@
             status.append(element);
         }
         status.hidden = false;
-    }
-
-    function showProgress(text, value, max) {
-        const progress = document.getElementById("progress");
-        if (progress) {
-            document.getElementById("activity").textContent = text;
-            progress.max = max;
-            progress.value = value;
-        }
     }
 
     // The simulation and the settings are still being stored when the program has ended
@@ -181,10 +299,8 @@
 
     // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
     async function requestStorageConsent() {
-        if (!localStorage.getItem(consentKey)?.startsWith(consentVersion + " ")) {
-            const loading = document.getElementById("loading");
+        if (!hasStorageConsent()) {
             const consent = document.getElementById("consent");
-            loading.hidden = true;
             consent.hidden = false;
             const agreed = await new Promise((resolve) => {
                 document.getElementById("agree").onclick = () => resolve(true);
@@ -200,13 +316,12 @@
         }
 
         // Some browsers ask the user again. Others decide on their own and may delete the files when the disk space gets low.
-        const activity = document.getElementById("activity");
-        activity.textContent = "Waiting for the permission of the browser to store data permanently";
+        loadingText = "Waiting for the permission of the browser to store data permanently";
         if (!await navigator.storage.persist() && (await navigator.permissions.query({ name: "persistent-storage" })).state === "denied") {
             localStorage.removeItem(consentKey);
             throw new Error("Permanent storage denied");
         }
-        activity.textContent = "Loading ALIEN";
+        loadingText = "Loading";
 
         // Browsers only permit full screen after a click, which is missing if the user has already agreed at an earlier start
         enterFullScreen().catch(() => window.addEventListener("click", () => enterFullScreen().catch(() => {}), { once: true }));
@@ -234,7 +349,8 @@
         setStatus: (text) => {
             const match = /^(.*)\((\d+(?:\.\d+)?)\/(\d+)\)$/.exec(text);
             if (match) {
-                showProgress("Loading ALIEN", Number(match[2]), Number(match[3]));
+                const progress = Math.floor(100 * match[2] / match[3]);
+                loadingText = progress < 100 ? `Loading: ${progress} %` : "Loading";
             }
         },
         onAbort: (reason) => showMessage("ALIEN has stopped because of an error.", String(reason) + "\n\n" + log.join("\n")),
@@ -244,7 +360,8 @@
         onFirstFrame: () => {
             if (!isStopped) {
                 isRunning = true;
-                status.hidden = true;
+                status.classList.add("fading");
+                setTimeout(() => status.hidden = !isStopped, 500);
                 Module.canvas.focus();
             }
         },
@@ -264,6 +381,12 @@
         }
     });
     window.addEventListener("paste", (event) => { Module.alienClipboard = event.clipboardData.getData("text/plain"); });
+
+    loading.hidden = !hasStorageConsent();
+    Promise.all([logoCore.decode(), logoGlow.decode(), reefFont.load()]).then(() => {
+        document.fonts.add(reefFont);
+        drawLoadingScreen();
+    }).catch(console.warn);
 
     if (!isComputer) {
         showMessage("ALIEN does not run on phones and tablets. It needs a desktop computer or laptop with a mouse, a keyboard and enough graphics memory.");
