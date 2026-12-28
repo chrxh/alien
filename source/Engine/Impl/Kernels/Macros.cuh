@@ -94,12 +94,8 @@ void checkAndThrowError(T result, bool isAllocation = Const::IsWebApplication)
         ABORT(); \
     }
 
-// Some algorithms require one thread per row. A WebGPU block has a single thread that processes all rows.
-#ifdef USE_WEBGPU
-#define CHECK_BLOCK_SIZE(size)
-#else
-#define CHECK_BLOCK_SIZE(size) DEVICE_CHECK(blockDim.x == (size))
-#endif
+// Some algorithms require one thread per row or a single thread that processes all rows
+#define CHECK_BLOCK_SIZE(size) DEVICE_CHECK(blockDim.x == (size) || blockDim.x == 1)
 
 #define DEVICE_THROW_NOT_IMPLEMENTED() \
     printf("Not implemented error. File: %s, Line: %d\n", __FILE__, __LINE__); \

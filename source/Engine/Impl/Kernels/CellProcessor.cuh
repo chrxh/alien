@@ -16,10 +16,7 @@ public:
 
     __inline__ __device__ static void updateCellEvents(SimulationData& data);
 
-#ifdef USE_WEBGPU
-    // Prepares performEnergyFlow in an own kernel, which is faster because it does not use atomic operations on the entities
-    __inline__ __device__ static void calcEnergyFlow(SimulationData& data);
-#endif
+    __inline__ __device__ static void calcEnergyFlow(SimulationData& data);  // Prepares performEnergyFlow without changing the objects
     __inline__ __device__ static void performEnergyFlow(SimulationData& data);
 
     __inline__ __device__ static void decay(SimulationData& data, bool isPreview);
@@ -298,7 +295,6 @@ __inline__ __device__ void CellProcessor::updateCellEvents(SimulationData& data)
     }
 }
 
-#ifdef USE_WEBGPU
 __inline__ __device__ void CellProcessor::calcEnergyFlow(SimulationData& data)
 {
     auto& objects = data.entities.objects;
@@ -317,7 +313,6 @@ __inline__ __device__ void CellProcessor::calcEnergyFlow(SimulationData& data)
         data.energyFlows.at(index) = flow;
     }
 }
-#endif
 
 __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data)
 {
@@ -326,55 +321,27 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
     auto const timestep = calcTimestepForEnergyFlow(data);
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-#ifdef USE_WEBGPU
         auto energyFlow = data.energyFlows.at(index);
         if (energyFlow.usableEnergy <= 0 && !energyFlow.withRawEnergy) {
             continue;
         }
+        auto object = objects.at(index);
         auto connectedObject = getConnectedObjectForEnergyFlow(object, timestep);
-#else
-        if (object->type != ObjectType_Cell) {
-            continue;
-        }
-        if (object->numConnections == 0) {
-            continue;
-        }
-        //if (object->typeData.cell.cellState == CellState_UnderConstruction || object->typeData.cell.cellState == CellState_BeingActivated) {
-        //    continue;
-        //}
-        auto connectedObject = getConnectedObjectForEnergyFlow(object, timestep);
-        // Skip if connected object is not a Cell
-        if (connectedObject->type != ObjectType_Cell) {
-            continue;
-        }
-#endif
 
         // Flow of usable energy
-        {
-#ifdef USE_WEBGPU
-            auto flow = energyFlow.usableEnergy;
-#else
-            auto flow = calcUsableEnergyFlow(object, connectedObject);
-#endif
-            if (flow > 0) {
-                auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
-                flow = min(2.0f, flow);
-                auto orig = atomicAdd(&object->typeData.cell.usableEnergy, -flow);
-                if (orig < cellMinEnergy) {
-                    atomicAdd(&object->typeData.cell.usableEnergy, flow);
-                } else {
-                    atomicAdd(&connectedObject->typeData.cell.usableEnergy, flow);
-                }
+        if (energyFlow.usableEnergy > 0) {
+            auto cellMinEnergy = ParameterCalculator::calcParameter(cudaSimulationParameters.minCellEnergy, data, object->pos, object->color);
+            auto flow = min(2.0f, energyFlow.usableEnergy);
+            auto orig = atomicAdd(&object->typeData.cell.usableEnergy, -flow);
+            if (orig < cellMinEnergy) {
+                atomicAdd(&object->typeData.cell.usableEnergy, flow);
+            } else {
+                atomicAdd(&connectedObject->typeData.cell.usableEnergy, flow);
             }
         }
 
         // Flow of raw energy
-#ifdef USE_WEBGPU
         if (energyFlow.withRawEnergy) {
-#else
-        if (canRawEnergyFlowIntoDigestor(object, connectedObject)) {
-#endif
             performRawEnergyFlowIntoDigestor(object, connectedObject);
         }
     }
@@ -592,11 +559,7 @@ __inline__ __device__ void CellProcessor::decay(SimulationData& data, bool isPre
                 }
 
                 if (cellDestruction) {
-#ifdef USE_WEBGPU
                     object->typeData.cell.cellState = CellState_Dying;
-#else
-                    atomicExch(&object->typeData.cell.cellState, CellState_Dying);
-#endif
                 }
             }
         }

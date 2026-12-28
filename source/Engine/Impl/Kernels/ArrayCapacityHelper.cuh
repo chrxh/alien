@@ -1,6 +1,9 @@
 #pragma once
 
 #include <algorithm>
+#include <limits>
+
+#include <Base/Resources.h>
 
 #include "Base.cuh"
 
@@ -11,12 +14,7 @@ public:
     template <typename T>
     __host__ __device__ __inline__ static float getFillPercentage(uint64_t capacity)
     {
-#ifdef USE_WEBGPU
-        if (capacity * sizeof(T) >= LargeArrayBytes) {
-            return 0.7f;
-        }
-#endif
-        return 2.0f / 4.0f;
+        return capacity * sizeof(T) < LargeArrayBytes ? 0.5f : 0.7f;
     }
 
     template <typename T>
@@ -25,26 +23,27 @@ public:
         return toUInt64(toDouble(capacity) * (memoryExhausted ? MaxFillPercentage : getFillPercentage<T>(capacity)));
     }
 
+    // Browsers limit the memory of a program to a few GB, arrays therefore grow less there
+    __host__ __inline__ static uint64_t getSizeToEnlarge(uint64_t numEntries, uint64_t capacity, bool memoryExhausted)
+    {
+        return memoryExhausted || Const::IsWebApplication ? numEntries : capacity;
+    }
+
     template <typename T>
     __host__ __inline__ static uint64_t calcCapacity(uint64_t numEntries, bool memoryExhausted)
     {
         if (memoryExhausted) {
             return toUInt64(toDouble(numEntries) / MaxFillPercentage) + 1;
         }
-#ifdef USE_WEBGPU
-        auto result = toUInt64(numEntries * 2.5);
+        auto result = toUInt64(numEntries * CapacityFactor);
         return result * sizeof(T) < LargeArrayBytes ? result : std::max(toUInt64(numEntries * 1.7), LargeArrayBytes / sizeof(T));
-#else
-        return toUInt64(numEntries * 3.0f);
-#endif
     }
 
 private:
     // Arrays are filled further if there is not enough memory to enlarge them as usual
     static float constexpr MaxFillPercentage = 0.8f;
 
-#ifdef USE_WEBGPU
-    // Browsers limit the memory of a program to a few GB, large arrays therefore reserve less
-    static uint64_t constexpr LargeArrayBytes = 256 * 1024 * 1024;
-#endif
+    // Large arrays reserve less in browsers for the same reason
+    static double constexpr CapacityFactor = Const::IsWebApplication ? 2.5 : 3.0;
+    static uint64_t constexpr LargeArrayBytes = Const::IsWebApplication ? 256 * 1024 * 1024 : std::numeric_limits<uint64_t>::max();
 };

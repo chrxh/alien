@@ -5,9 +5,7 @@
 class LockHelper
 {
 public:
-    // Executes the function while the lock is held. On WebGPU the critical section is part of the waiting loop: the invocations of a
-    // subgroup may leave a loop only together, so the owner of the lock would otherwise wait for those that try to get it. For the same
-    // reason both branches have to meet before the end of the loop is checked. Otherwise the waiting invocations may never let the owner run.
+    // Executes the function while the lock is held. In a browser it has to run within the waiting loop, otherwise the threads may block each other.
     template <typename Lockable, typename Function>
     __device__ __inline__ static void executeLocked(Lockable& lockable, Function const& function)
     {

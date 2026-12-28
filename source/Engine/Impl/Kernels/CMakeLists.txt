@@ -14,6 +14,7 @@ add_library(EngineKernels
     ConstructorHelper.cuh
     ConstructorProcessor.cuh
     CounterHelper.cuh
+    CudaEvent.cuh
     CudaGeometryBuffers.cu
     CudaGeometryBuffers.cuh
     CudaMemoryManager.cuh
@@ -50,6 +51,7 @@ add_library(EngineKernels
     HashMap.cuh
     HashSet.cuh
     InjectorProcessor.cuh
+    LaneHelper.cuh
     LineageIdMap.cuh
     List.cuh
     LockHelper.cuh

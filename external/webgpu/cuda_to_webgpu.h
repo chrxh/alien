@@ -287,6 +287,7 @@ enum cudaError
     cudaErrorInsufficientDriver = 35,
     cudaErrorUnsupportedPtxVersion = 222,
     cudaErrorOperatingSystem = 304,
+    cudaErrorNotReady = 600,
     cudaErrorIllegalAddress = 700,
     cudaErrorLaunchFailure = 719,
 };
@@ -305,6 +306,21 @@ struct cudaDeviceProp
     int multiProcessorCount;
     size_t totalGlobalMem;
     int integrated;
+
+    // Not available in WebGPU
+    int maxThreadsPerMultiProcessor;
+    int maxBlocksPerMultiProcessor;
+    int regsPerMultiprocessor;
+    size_t sharedMemPerMultiprocessor;
+    size_t reservedSharedMemPerBlock;
+};
+struct cudaFuncAttributes
+{
+    size_t sharedSizeBytes;
+    size_t localSizeBytes;
+    int numRegs;
+    int ptxVersion;
+    int binaryVersion;
 };
 cudaError_t cudaGetDeviceCount(int* count);
 cudaError_t cudaGetDeviceProperties(cudaDeviceProp* properties, int device);
@@ -314,8 +330,10 @@ cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessor(int* numBlocks, Kernel
     *numBlocks = 64 / threadsPerBlock;
     return cudaSuccess;
 }
+template <typename Kernel>
+cudaError_t cudaFuncGetAttributes(cudaFuncAttributes*, Kernel) { return cudaErrorInitializationError; }
 cudaError_t cudaSetDevice(int device);
-cudaError_t cudaDeviceSynchronize();
+cudaError_t cudaDeviceSynchronize();  // Only submits the launched kernels, use cudaStreamSynchronize to wait for them
 cudaError_t cudaDeviceReset();
 cudaError_t cudaMemGetInfo(size_t* free, size_t* total);
 
@@ -334,28 +352,6 @@ namespace webgpu
     };
     cudaError_t allocate(void** pointer, uint64_t size, MemoryUsage usage);
     cudaError_t copyToSymbol(char const* symbol, void const* source, size_t size);
-    cudaError_t waitForKernels();
-
-    // Reads the GPU heap while the calculations go on. In contrast to cudaMemcpy, the content is only available after a call of wait.
-    struct MemoryRegion
-    {
-        uint32_t address;
-        size_t size;
-    };
-    struct DownloadState;
-    class Download
-    {
-    public:
-        void add(void const* source, size_t size);
-        void start();
-        bool isFinished() const;
-        cudaError_t wait();
-        void const* getContent(int index) const;
-
-    private:
-        std::vector<MemoryRegion> _regions;
-        std::shared_ptr<DownloadState> _state;
-    };
 }
 template <typename T>
 cudaError_t cudaMalloc(T** pointer, uint64_t size)
@@ -412,6 +408,18 @@ using cudaStream_t = WebGpuStream*;
 inline cudaError_t cudaStreamCreate(cudaStream_t* stream) { *stream = nullptr; return cudaSuccess; }
 inline cudaError_t cudaStreamDestroy(cudaStream_t) { return cudaSuccess; }
 cudaError_t cudaStreamSynchronize(cudaStream_t stream);
+
+// Only from the device to the host. The content is written by the first successful query or synchronization of the event that is recorded next.
+cudaError_t cudaMemcpyAsync(void* target, void const* source, size_t size, cudaMemcpyKind kind, cudaStream_t stream);
+
+// --- events ---
+struct WebGpuEvent;
+using cudaEvent_t = WebGpuEvent*;
+cudaError_t cudaEventCreate(cudaEvent_t* event);
+cudaError_t cudaEventDestroy(cudaEvent_t event);
+cudaError_t cudaEventRecord(cudaEvent_t event, cudaStream_t stream);
+cudaError_t cudaEventQuery(cudaEvent_t event);
+cudaError_t cudaEventSynchronize(cudaEvent_t event);
 
 // --- graphs ---
 // Not offered by WebGPU, the kernels are always launched one by one

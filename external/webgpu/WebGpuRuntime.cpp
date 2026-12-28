@@ -147,6 +147,25 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         bool failed = false;
     };
 
+    struct MemoryRegion
+    {
+        void* target = nullptr;
+        uint32_t source = 0;
+        size_t size = 0;
+    };
+
+    // Reads the GPU heap while the calculations go on
+    struct Download
+    {
+        std::vector<MemoryRegion> regions;
+        wgpu::Buffer buffer;
+        uint64_t size = 0;
+        std::optional<wgpu::Future> future;
+        bool finished = false;
+        bool success = false;
+        cudaError_t error = cudaSuccess;
+    };
+
     class Runtime
     {
     public:
@@ -163,8 +182,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         cudaError_t free(void* pointer);
         cudaError_t upload(uint32_t target, void const* source, size_t size);
         cudaError_t download(void* target, uint32_t source, size_t size);
-        std::shared_ptr<webgpu::DownloadState> startDownload(std::vector<webgpu::MemoryRegion> const& regions);
-        cudaError_t finishDownload(webgpu::DownloadState& download, void* target = nullptr);
+        std::shared_ptr<Download> startDownload(std::vector<MemoryRegion> const& regions);
+        cudaError_t finishDownload(Download& download);
+        void requestRegion(MemoryRegion const& region) { _requestedRegions.emplace_back(region); }
+        std::shared_ptr<Download> startDownloadOfRequestedRegions() { return startDownload(std::exchange(_requestedRegions, {})); }
         cudaError_t fill(uint32_t target, size_t pitch, int value, size_t width, size_t height);
         cudaError_t copyToSymbol(std::string const& symbol, void const* source, size_t size);
         cudaError_t map(void** pointer, wgpu::Buffer const& target, size_t size);
@@ -234,6 +255,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         std::vector<uint8_t> _pendingArguments;  // Uploaded by the next flush
         uint32_t _numLaunches = 0;
         std::vector<wgpu::Buffer> _unusedReadbackBuffers;
+        std::vector<MemoryRegion> _requestedRegions;
 
         wgpu::BindGroupLayout _bindGroupLayout;
         wgpu::PipelineLayout _pipelineLayout;
@@ -244,15 +266,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     };
 }
 
-struct webgpu::DownloadState
+struct WebGpuEvent
 {
-    std::vector<MemoryRegion> regions;
-    wgpu::Buffer buffer;
-    uint64_t size = 0;
-    std::optional<wgpu::Future> future;  // Not set if the download could not be started
-    bool finished = false;
-    bool success = false;
-    std::vector<uint8_t> content;
+    std::shared_ptr<Download> download;
 };
 
 /************************************************************************/
@@ -969,15 +985,7 @@ cudaError_t Runtime::download(void* target, uint32_t source, size_t size)
     if (size == 0) {
         return cudaSuccess;
     }
-    auto download = startDownload({webgpu::MemoryRegion{.address = source, .size = size}});
-    if (size % 4 == 0) {
-        return finishDownload(*download, target);
-    }
-    auto result = finishDownload(*download);
-    if (result == cudaSuccess) {
-        std::memcpy(target, download->content.data(), size);
-    }
-    return result;
+    return finishDownload(*startDownload({MemoryRegion{.target = target, .source = source, .size = size}}));
 }
 
 wgpu::Buffer Runtime::getReadbackBuffer(uint64_t size)
@@ -992,35 +1000,35 @@ wgpu::Buffer Runtime::getReadbackBuffer(uint64_t size)
     return WebGpuContext::get().tryToCreateBuffer(bufferSize, wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst, "readback");
 }
 
-std::shared_ptr<webgpu::DownloadState> Runtime::startDownload(std::vector<webgpu::MemoryRegion> const& regions)
+std::shared_ptr<Download> Runtime::startDownload(std::vector<MemoryRegion> const& regions)
 {
     init();
-    auto result = std::make_shared<webgpu::DownloadState>();
+    auto result = std::make_shared<Download>();
     result->regions = regions;
 
-    // The first counter is the trap flag, which is always read back as well
+    // The first counter is the trap flag, which is always read back as well. The regions can only be read at multiples of 8 bytes.
     result->size = 8;
-    for (auto const& [address, size] : regions) {
-        auto const& memory = getMemory(address);
-        if (address % 4 != 0 || address - memory.base + size > memory.size) {
-            _error = cudaErrorIllegalAddress;
+    for (auto const& [target, source, size] : regions) {
+        auto const& memory = getMemory(source);
+        if (source % 4 != 0 || source - memory.base + size > memory.size) {
+            result->error = cudaErrorIllegalAddress;
             return result;
         }
-        result->size += alignUp(size, 4);
+        result->size += alignUp(size, 8);
     }
     result->buffer = getReadbackBuffer(result->size);
     if (!result->buffer) {
-        _error = cudaErrorMemoryAllocation;
+        result->error = cudaErrorMemoryAllocation;
         return result;
     }
     endComputePass();
     auto& encoder = getEncoder();
     encoder.CopyBufferToBuffer(getMemory(webgpu::MemoryUsage::Counter).buffer, 0, result->buffer, 0, 4);
     auto position = uint64_t{8};
-    for (auto const& [address, size] : regions) {
-        auto const& memory = getMemory(address);
-        encoder.CopyBufferToBuffer(memory.buffer, address - memory.base, result->buffer, position, alignUp(size, 4));
-        position += alignUp(size, 4);
+    for (auto const& [target, source, size] : regions) {
+        auto const& memory = getMemory(source);
+        encoder.CopyBufferToBuffer(memory.buffer, source - memory.base, result->buffer, position, alignUp(size, 4));
+        position += alignUp(size, 8);
     }
     flush();
     result->future = WebGpuContext::get().mapForReading(result->buffer, result->size, [result](bool success) {
@@ -1030,27 +1038,35 @@ std::shared_ptr<webgpu::DownloadState> Runtime::startDownload(std::vector<webgpu
     return result;
 }
 
-cudaError_t Runtime::finishDownload(webgpu::DownloadState& download, void* target)
+cudaError_t Runtime::finishDownload(Download& download)
 {
-    if (!download.future) {
-        return takeError();
+    if (download.error != cudaSuccess) {
+        return download.error;
     }
     if (!download.finished) {
         WebGpuContext::get().wait(*download.future);
     }
     if (!download.success) {
-        return _error = cudaErrorLaunchFailure;
+        return _error = download.error = cudaErrorLaunchFailure;
     }
     if (!download.buffer) {
         return cudaSuccess;
     }
     auto trapped = uint32_t{0};
     download.buffer.ReadMappedRange(0, &trapped, sizeof(trapped));
-    if (!target) {
-        download.content.resize(download.size - 8);
-        target = download.content.data();
+    auto position = uint64_t{8};
+    for (auto const& [target, source, size] : download.regions) {
+        auto alignedSize = size / 8 * 8;
+        if (alignedSize > 0) {
+            download.buffer.ReadMappedRange(position, target, alignedSize);
+        }
+        if (alignedSize < size) {
+            auto tail = uint64_t{0};
+            download.buffer.ReadMappedRange(position + alignedSize, &tail, alignUp(size - alignedSize, 4));
+            std::memcpy(static_cast<uint8_t*>(target) + alignedSize, &tail, size - alignedSize);
+        }
+        position += alignUp(size, 8);
     }
-    download.buffer.ReadMappedRange(8, target, download.size - 8);
     download.buffer.Unmap();
     if (download.buffer.GetSize() <= MaxReserveBytes && _unusedReadbackBuffers.size() < MaxUnusedReadbackBuffers) {
         _unusedReadbackBuffers.emplace_back(download.buffer);
@@ -1061,7 +1077,7 @@ cudaError_t Runtime::finishDownload(webgpu::DownloadState& download, void* targe
     if (trapped != 0) {
         uint32_t zero = 0;
         WebGpuContext::get().getQueue().WriteBuffer(getMemory(webgpu::MemoryUsage::Counter).buffer, 0, &zero, sizeof(zero));
-        return _error = cudaErrorLaunchFailure;
+        return _error = download.error = cudaErrorLaunchFailure;
     }
     return cudaSuccess;
 }
@@ -1217,47 +1233,9 @@ cudaError_t webgpu::allocate(void** pointer, uint64_t size, MemoryUsage usage)
     return Runtime::get().allocate(pointer, size, usage);
 }
 
-// In contrast to cudaDeviceSynchronize, which only submits the kernels
-cudaError_t webgpu::waitForKernels()
-{
-    auto& context = WebGpuContext::get();
-    cudaDeviceSynchronize();
-    context.wait(context.getQueue().OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {}));
-    return cudaGetLastError();
-}
-
 cudaError_t webgpu::copyToSymbol(char const* symbol, void const* source, size_t size)
 {
     return Runtime::get().copyToSymbol(symbol, source, size);
-}
-
-void webgpu::Download::add(void const* source, size_t size)
-{
-    _regions.emplace_back(toAddress(source), size);
-}
-
-void webgpu::Download::start()
-{
-    _state = Runtime::get().startDownload(_regions);
-}
-
-bool webgpu::Download::isFinished() const
-{
-    return _state->finished || !_state->future;
-}
-
-cudaError_t webgpu::Download::wait()
-{
-    return Runtime::get().finishDownload(*_state);
-}
-
-void const* webgpu::Download::getContent(int index) const
-{
-    auto offset = size_t{0};
-    for (int i = 0; i < index; ++i) {
-        offset += alignUp(_regions.at(i).size, 4);
-    }
-    return _state->content.data() + offset;
 }
 
 void webgpu::startKernelCompilation()
@@ -1324,6 +1302,8 @@ cudaError_t cudaGetDeviceProperties(cudaDeviceProp* properties, int)
     *properties = {};
     auto& context = WebGpuContext::get();
     std::snprintf(properties->name, sizeof(properties->name), "%s", context.getDeviceName().c_str());
+    properties->major = 7;  // WebGPU does not have a compute capability, the lowest supported one is given instead
+    properties->minor = 5;
     properties->multiProcessorCount = 32;  // Not available in WebGPU
     properties->totalGlobalMem = static_cast<size_t>(std::min<uint64_t>(context.getLimits().maxStorageBufferBindingSize, SIZE_MAX));
     return cudaSuccess;
@@ -1344,7 +1324,48 @@ cudaError_t cudaDeviceSynchronize()
 
 cudaError_t cudaStreamSynchronize(cudaStream_t)
 {
-    return cudaDeviceSynchronize();
+    auto& context = WebGpuContext::get();
+    cudaDeviceSynchronize();
+    context.wait(context.getQueue().OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {}));
+    return cudaGetLastError();
+}
+
+cudaError_t cudaMemcpyAsync(void* target, void const* source, size_t size, cudaMemcpyKind kind, cudaStream_t)
+{
+    if (kind != cudaMemcpyDeviceToHost) {
+        return cudaErrorInitializationError;
+    }
+    Runtime::get().requestRegion(MemoryRegion{.target = target, .source = toAddress(source), .size = size});
+    return cudaSuccess;
+}
+
+cudaError_t cudaEventCreate(cudaEvent_t* event)
+{
+    *event = new WebGpuEvent();
+    return cudaSuccess;
+}
+
+cudaError_t cudaEventDestroy(cudaEvent_t event)
+{
+    delete event;
+    return cudaSuccess;
+}
+
+cudaError_t cudaEventRecord(cudaEvent_t event, cudaStream_t)
+{
+    event->download = Runtime::get().startDownloadOfRequestedRegions();
+    return event->download->error;
+}
+
+cudaError_t cudaEventQuery(cudaEvent_t event)
+{
+    auto isReady = !event->download || event->download->finished || event->download->error != cudaSuccess;
+    return isReady ? cudaEventSynchronize(event) : cudaErrorNotReady;
+}
+
+cudaError_t cudaEventSynchronize(cudaEvent_t event)
+{
+    return event->download ? Runtime::get().finishDownload(*event->download) : cudaSuccess;
 }
 
 cudaError_t cudaDeviceReset()

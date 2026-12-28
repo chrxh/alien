@@ -27,7 +27,8 @@ public:
     __inline__ __device__ static void checkForces(SimulationData& data);
     __inline__ __device__ static void applyForces(SimulationData& data);  // Prerequisite: data from calcCollisions_reconnectCells_correctOverlap
 
-    __inline__ __device__ static void calcConnectionForces(SimulationData& data, bool calcAngularForces, bool tearOverstretchedConnections);
+    template <bool CalcAngularForces>
+    __inline__ __device__ static void calcConnectionForces(SimulationData& data, bool tearOverstretchedConnections);
     __inline__ __device__ static void verletPositionUpdate(SimulationData& data);
     __inline__ __device__ static void verletVelocityUpdate(SimulationData& data);
 
@@ -51,10 +52,7 @@ __inline__ __device__ void ObjectProcessor::init(SimulationData& data)
     auto& objects = data.entities.objects;
     auto partition = calcSystemThreadPartition(objects.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-
-        data.objectGrid.resetRecordLink(index);
-        object->tempValue1.as_uint64 = 0;
+        objects.at(index)->tempValue1.as_uint64 = 0;
     }
 }
 
@@ -64,11 +62,9 @@ __inline__ __device__ void ObjectProcessor::updateGrids(SimulationData& data)
     Object** objectPointers = &data.entities.objects.at(partition.startIndex);
     data.objectGrid.set_block(partition.startIndex, partition.numElements(), objectPointers);
     data.solidGrid.set_block(partition.numElements(), objectPointers);
-#ifdef USE_WEBGPU
-    if (blockIdx.x == 0) {
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
         data.objectGrid.setNumObjects(data.entities.objects.getNumEntries());
     }
-#endif
 }
 
 __inline__ __device__ void ObjectProcessor::clearDensityGrid(SimulationData& data)
@@ -483,7 +479,8 @@ __inline__ __device__ void ObjectProcessor::applyForces(SimulationData& data)
     }
 }
 
-__inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData& data, bool calcAngularForces, bool tearOverstretchedConnections)
+template <bool CalcAngularForces>
+__inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData& data, bool tearOverstretchedConnections)
 {
     auto& objects = data.entities.objects;
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
@@ -499,7 +496,7 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
         auto cellStiffnessSquared = object->stiffness * object->stiffness;
 
         auto numConnections = object->numConnections;
-        auto prevAngle = calcAngularForces ? Math::angleOfVector(prevDisplacement) : 0.0f;
+        auto prevAngle = CalcAngularForces ? Math::angleOfVector(prevDisplacement) : 0.0f;
         for (int i = 0; i < numConnections; ++i) {
             auto connectedObject = object->connections[i].object;
             auto connectedObjectStiffnessSquared = connectedObject->stiffness * connectedObject->stiffness;
@@ -520,7 +517,7 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             auto deviation = actualDistance - bondDistance;
             auto direction = actualDistance > NEAR_ZERO ? displacement / actualDistance : float2{1.0f, 0.0f};
             force = force + direction * deviation * (cellStiffnessSquared + connectedObjectStiffnessSquared) / 6;
-            if (calcAngularForces) {
+            if constexpr (CalcAngularForces) {
                 auto lastIndex = (i + numConnections - 1) % numConnections;
                 auto lastConnectedObject = object->connections[lastIndex].object;
 
@@ -554,14 +551,12 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
 
             prevDisplacement = displacement;
         }
-#ifdef USE_WEBGPU
-        if (!calcAngularForces) {
+        if constexpr (CalcAngularForces) {
+            atomicAdd(&object->tempValue1.as_float2.x, force.x);
+            atomicAdd(&object->tempValue1.as_float2.y, force.y);
+        } else {
             object->tempValue1.as_float2 += force;  // No other thread changes the value
-            continue;
         }
-#endif
-        atomicAdd(&object->tempValue1.as_float2.x, force.x);
-        atomicAdd(&object->tempValue1.as_float2.y, force.y);
     }
 }
 

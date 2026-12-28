@@ -38,21 +38,20 @@ struct SimulationData
     float* externalEnergyInflowPerSpawnedSeedByColor;
     PreprocessedSimulationData preprocessedSimulationData;
 
-    // Temporary memory for operations
+    // Temporary memory for operations, its size follows from the maximum numbers of entries (heuristics)
+    __host__ __device__ __inline__ static int calcMaxStructuralOperations(int numObjects) { return 1000 + numObjects / 2; }
+    __host__ __device__ __inline__ static int calcMaxSensorScanResults(int numObjects) { return 1000 + numObjects * 4; }
+    __host__ __device__ __inline__ static int calcMaxAttackerTargets(int numObjects) { return 1000 + numObjects * 8; }
     Heap processMemory;
     UnmanagedArray<StructuralOperation> structuralOperations;
     UnmanagedArray<CellTypeOperation> cellTypeOperations[CellType_Count];
-    UnmanagedArray<int> energyParticlesNearSolids;  // Indices into entities.energies
-#ifdef USE_WEBGPU
     Array<EnergyFlow> energyFlows;                   // Same order as entities.objects
+    UnmanagedArray<int> energyParticlesNearSolids;   // Indices into entities.energies
     UnmanagedArray<int> energyParticlesWithContact;  // Indices into entities.energies
-    UnmanagedArray<AttackerTarget> attackerTargets;
     UnmanagedArray<GenomeMutation> genomeMutations;
-    UnmanagedArray<SensorScanResult> sensorScanResults;  // Same number of entries for each sensor
-#endif
-
-    // For running gene graph kernels after mutations
-    UnmanagedArray<Genome*> mutatedGenomes;
+    UnmanagedArray<uint64_t> sensorScanResults;  // Packed matches, same number of entries for each sensor
+    UnmanagedArray<AttackerTarget> attackerTargets;
+    UnmanagedArray<int> firstAttackerTargets;  // Indices into attackerTargets, same order as the operations of the attackers
 
     // Number generators
     CudaNumberGenerator primaryNumberGen;

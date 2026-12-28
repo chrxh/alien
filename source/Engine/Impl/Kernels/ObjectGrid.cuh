@@ -28,10 +28,8 @@ public:
 
     __device__ __inline__ void reset() { _mapEntries.reset(); }
 
-#ifdef USE_WEBGPU
     __device__ __inline__ void setNumObjects(int value) { _mapEntries.setNumEntries(value); }
     __device__ __inline__ int getNumObjects() const { return _mapEntries.getNumEntries(); }
-#endif
 
     __host__ __inline__ void free()
     {
@@ -46,16 +44,7 @@ public:
             return;
         }
 
-#ifdef USE_WEBGPU
-        auto entrySubarray = _mapEntries.getArray() + baseIndex;
-#else
-        __shared__ int* entrySubarray;
-        if (0 == threadIdx.x) {
-            entrySubarray = _mapEntries.getSubArray(numEntities);
-        }
-        __syncthreads();
-#endif
-
+        auto entries = _mapEntries.getArray();
         auto records = _records.getArray();
         auto partition = calcThreadBlockPartition(numEntities);
         for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
@@ -68,20 +57,9 @@ public:
             int2 posInt = {floorInt(object->pos.x), floorInt(object->pos.y)};
             _world.correctPosition(posInt);
             auto slot = posInt.x + posInt.y * _size.x;
-#ifdef USE_WEBGPU
-            // Atomic operations on the records would slow down all accesses of the kernel to them
             record.nextObjectIndex = atomicExch(&_mapHead[slot], globalIndex);
-#else
-            int slotIndex = atomicCAS(&_mapHead[slot], -1, globalIndex);
-            for (int level = 0; level < 10; ++level) {
-                if (slotIndex < 0) {
-                    break;
-                }
-                slotIndex = atomicCAS(&records[slotIndex].nextObjectIndex, -1, globalIndex);
-            }
-#endif
 
-            entrySubarray[index] = slot;
+            entries[globalIndex] = slot;
         }
         __syncthreads();
     }
@@ -96,8 +74,6 @@ public:
     __device__ __inline__ int getFirstIndex(int2 const& pos) const { return _mapHead[pos.x + pos.y * _size.x]; }
 
     __device__ __inline__ LightObject* getRecords() const { return _records.getArray(); }
-
-    __device__ __inline__ void resetRecordLink(int index) { _records.at(index).nextObjectIndex = -1; }
 
     __device__ __inline__ Object* getFirst(float2 const& pos) const
     {

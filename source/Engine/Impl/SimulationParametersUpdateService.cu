@@ -39,23 +39,6 @@ SimulationParameters SimulationParametersUpdateService::integrateChanges(
     return result;
 }
 
-bool SimulationParametersUpdateService::isUpdateAfterEachTimestepNecessary(SimulationParameters const& parameters) const
-{
-    for (int i = 0; i < parameters.numSources; ++i) {
-        auto const& velocity = parameters.sourceVelocity.sourceValues[i];
-        if (abs(velocity.x) > NEAR_ZERO || abs(velocity.y) > NEAR_ZERO) {
-            return true;
-        }
-    }
-    for (int i = 0; i < parameters.numLayers; ++i) {
-        auto const& velocity = parameters.layerVelocity.layerValues[i];
-        if (abs(velocity.x) > NEAR_ZERO || abs(velocity.y) > NEAR_ZERO) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool SimulationParametersUpdateService::updateSimulationParametersAfterTimestep(SettingsForSimulation& settings)
 {
     auto result = false;

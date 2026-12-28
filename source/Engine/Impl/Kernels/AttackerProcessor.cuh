@@ -11,63 +11,47 @@
 class AttackerProcessor
 {
 public:
-#ifdef USE_WEBGPU
-    // Collects the targets for process in an own kernel, which is faster because it does not use atomic operations on the entities
+    // Collects the targets for process. It does not modify the objects, which makes it considerably faster on WebGPU.
     __inline__ __device__ static void findTargets(SimulationData& data);
-#endif
     __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& result);
 
 private:
-    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, CellTypeOperation const& operation);
-
     __inline__ __device__ static bool isAttacking(SimulationData& data, Object* object);
 
-    template <typename ExecFunc>
-    __inline__ __device__ static void executeForEachTarget(SimulationData& data, Object* object, ExecFunc const& execFunc);
+    __inline__ __device__ static int findTargets(SimulationData& data, Object* object);
     __inline__ __device__ static bool isAttackable(Object* object, Object* otherObject);
-    __inline__ __device__ static bool isVisible(SimulationData& data, Object* object, Object* otherObject);
+    __inline__ __device__ static float calcEnergyFraction(SimulationData& data, Object* object, Object* otherObject);
+
+    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int firstTargetIndex);
+    __inline__ __device__ static float attackFreeCell(Object* object, AttackerTarget const& target);
+    __inline__ __device__ static float attackCell(Object* object, AttackerTarget const& target);
 
     __inline__ __device__ static float calcAttackableEnergy(Cell* cell);
     __inline__ __device__ static float absorbAttackableEnergy(Cell* cell, float energy);
     __inline__ __device__ static float absorbEnergy(float* energy, float maxEnergy);
 
-    __inline__ __device__ static int countDefenderCells(SimulationStatistics& statistics, Object* object);
+    __inline__ __device__ static int countDefenderCells(Object* object);
 };
 
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
 
-#ifdef USE_WEBGPU
 __device__ __inline__ void AttackerProcessor::findTargets(SimulationData& data)
 {
     auto& operations = data.cellTypeOperations[CellType_Attacker];
     auto partition = calcSystemThreadPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        auto& operation = operations.at(i);
-        auto firstTargetIndex = -1;
-        if (isAttacking(data, operation.object)) {
-            executeForEachTarget(data, operation.object, [&](Object* otherObject) {
-                if (!isVisible(data, operation.object, otherObject)) {
-                    return;
-                }
-                auto targetIndex = data.attackerTargets.tryAddEntry({otherObject, firstTargetIndex});
-                if (targetIndex != -1) {
-                    firstTargetIndex = targetIndex;
-                }
-            });
-        }
-        operation.preparedData = firstTargetIndex;
+        data.firstAttackerTargets.at(i) = findTargets(data, operations.at(i).object);
     }
 }
-#endif
 
 __device__ __inline__ void AttackerProcessor::process(SimulationData& data, SimulationStatistics& result)
 {
     auto& operations = data.cellTypeOperations[CellType_Attacker];
     auto partition = calcSystemThreadPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        processCell(data, result, operations.at(i));
+        processCell(data, result, operations.at(i).object, data.firstAttackerTargets.at(i));
     }
 }
 
@@ -77,14 +61,32 @@ __device__ __inline__ bool AttackerProcessor::isAttacking(SimulationData& data, 
         && object->typeData.cell.getRawEnergy() < SimulationParameters::attackerMaxRawEnergyThreshold;
 }
 
-template <typename ExecFunc>
-__device__ __inline__ void AttackerProcessor::executeForEachTarget(SimulationData& data, Object* object, ExecFunc const& execFunc)
+// Returns the index of the first target or -1
+__device__ __inline__ int AttackerProcessor::findTargets(SimulationData& data, Object* object)
 {
+    auto result = -1;
+    if (!isAttacking(data, object)) {
+        return result;
+    }
     data.objectGrid.executeForEach(object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](auto const& otherObject) {
-        if (isAttackable(object, otherObject)) {
-            execFunc(otherObject);
+        if (!isAttackable(object, otherObject)) {
+            return;
+        }
+        auto energyFraction = calcEnergyFraction(data, object, otherObject);
+        if (energyFraction <= 0) {
+            return;
+        }
+
+        // Only attack other cells which are in a visible cone with respect to the attack cell (expensive, should be checked last)
+        if (ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject)) {
+            return;
+        }
+        auto targetIndex = data.attackerTargets.tryAddEntry({otherObject, result, energyFraction});
+        if (targetIndex != -1) {
+            result = targetIndex;
         }
     });
+    return result;
 }
 
 __device__ __inline__ bool AttackerProcessor::isAttackable(Object* object, Object* otherObject)
@@ -124,14 +126,42 @@ __device__ __inline__ bool AttackerProcessor::isAttackable(Object* object, Objec
     return true;
 }
 
-__device__ __inline__ bool AttackerProcessor::isVisible(SimulationData& data, Object* object, Object* otherObject)
+// Fraction of the energy of the other object that is transferred by an attack
+__device__ __inline__ float AttackerProcessor::calcEnergyFraction(SimulationData& data, Object* object, Object* otherObject)
 {
-    return !ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject);
+    auto color = calcMod(object->color, MAX_COLORS);
+    auto otherColor = calcMod(otherObject->color, MAX_COLORS);
+
+    auto result = min(1.0f, cudaSimulationParameters.attackerStrength.value * TIMESTEPS_PER_CELL_FUNCTION);
+
+    // Evaluate food chain color matrix
+    result *= ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
+
+    if (otherObject->type == ObjectType_Cell) {
+        auto const& creature = object->typeData.cell.creature;
+        auto const& otherCreature = otherObject->typeData.cell.creature;
+
+        // Evaluate defender strength
+        auto numDefenderCells = countDefenderCells(otherObject);
+        if (numDefenderCells > 0) {
+            result /= powf(cudaSimulationParameters.defenderAntiAttackerStrength.value[color] + 1.0f, numDefenderCells);
+        }
+
+        // Evaluate lineage
+        if (creature->isSameLineage(otherCreature)) {
+            result *= 1.0f - cudaSimulationParameters.attackerRelatedLineageProtection.value[object->color];
+        }
+
+        // There is a slight systematic disadvantage for smaller creatures. This factor balances that out.
+        if (otherCreature->numCells > creature->numCells) {
+            result *= 1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSizeProtection, data, object->pos, otherColor);
+        }
+    }
+    return result;
 }
 
-__device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, CellTypeOperation const& operation)
+__device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int firstTargetIndex)
 {
-    auto object = operation.object;
     auto const& cell = &object->typeData.cell;
     if (isAttacking(data, object)) {
 
@@ -142,111 +172,14 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
             return;
         }
 
-        auto const& attackerMode = cell->cellTypeData.attacker.mode;
-
         auto sumEnergyToTransfer = 0.0f;
-        auto gainRawEnergy = [&](float energy, uint8_t preyColor) {
-            RawEnergyHelper::add(*cell, preyColor, energy);
-            sumEnergyToTransfer += energy;
-        };
-
-        // Only attack other cells which are in a visible cone with respect to the attack cell (expensive, should be checked last)
-        auto canAttack = [&](Object* otherObject) {
-#ifdef USE_WEBGPU
-            return true;  // Already checked by findTargets
-#else
-            return isVisible(data, object, otherObject);
-#endif
-        };
-        auto attack = [&](Object* otherObject) {
-            // Attack Free Cell
-            if (attackerMode == AttackerMode_FreeCell) {
-                auto const& otherFreeCell = &otherObject->typeData.freeCell;
-
-                // Calc base energy for attacking
-                auto energyToTransfer =
-                    atomicAdd(&otherFreeCell->energy, 0) * min(1.0f, cudaSimulationParameters.attackerStrength.value * TIMESTEPS_PER_CELL_FUNCTION);
-
-                if (energyToTransfer < 0) {
-                    return;
-                }
-
-                // Evaluate food chain color matrix
-                auto color = calcMod(object->color, MAX_COLORS);
-                auto otherColor = calcMod(otherObject->color, MAX_COLORS);
-                energyToTransfer *=
-                    ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
-
-                if (energyToTransfer > NEAR_ZERO && canAttack(otherObject)) {
-                    otherFreeCell->event = CellEvent_Attacked;
-                    otherFreeCell->eventCounter = AttackedEventDuration;
-                    otherFreeCell->eventPos = object->pos;
-
-                    // Absorb energy from attacked cell
-                    auto origEnergy = atomicAdd(&otherFreeCell->energy, -energyToTransfer);
-                    if (origEnergy > energyToTransfer) {
-                        gainRawEnergy(energyToTransfer, otherObject->color);
-                    }
-
-                    // Revert
-                    else {
-                        atomicAdd(&otherFreeCell->energy, energyToTransfer);
-                    }
-                }
-            }
-
-            // Attack Cell
-            else if (attackerMode == AttackerMode_Creature) {
-                auto const& otherCell = &otherObject->typeData.cell;
-                // Calculate energy gain
-                auto energyToTransfer =
-                    calcAttackableEnergy(otherCell) * min(1.0f, cudaSimulationParameters.attackerStrength.value * TIMESTEPS_PER_CELL_FUNCTION);
-
-                auto color = calcMod(object->color, MAX_COLORS);
-                auto otherColor = calcMod(otherObject->color, MAX_COLORS);
-
-                // Evaluate defender strength
-                auto numDefenderCells = countDefenderCells(statistics, otherObject);
-                auto defendStrength =
-                    numDefenderCells == 0 ? 1.0f : powf(cudaSimulationParameters.defenderAntiAttackerStrength.value[color] + 1.0f, numDefenderCells);
-                energyToTransfer /= defendStrength;
-
-                // Evaluate food chain color matrix
-                energyToTransfer *=
-                    ParameterCalculator::calcParameter(cudaSimulationParameters.attackerFoodChainColorMatrix, data, object->pos, color, otherColor);
-
-                // Evaluate lineage
-                if (cell->creature->isSameLineage(otherCell->creature)) {
-                    energyToTransfer *= (1.0f - cudaSimulationParameters.attackerRelatedLineageProtection.value[object->color]);
-                }
-
-                // There is a slight systematic disadvantage for smaller creatures. This factor balances that out.
-                if (otherCell->creature->numCells > cell->creature->numCells) {
-                    energyToTransfer *=
-                        1.0f - ParameterCalculator::calcParameter(cudaSimulationParameters.attackerSizeProtection, data, object->pos, otherColor);
-                }
-
-                if (energyToTransfer > NEAR_ZERO && canAttack(otherObject)) {
-
-                    // Notify attacked cell
-                    otherCell->event = CellEvent_Attacked;
-                    otherCell->eventCounter = AttackedEventDuration;
-                    otherCell->eventPos = object->pos;
-
-                    // Absorb energy from attacked cell
-                    gainRawEnergy(absorbAttackableEnergy(otherCell, energyToTransfer), otherObject->color);
-                }
-            }
-        };
-#ifdef USE_WEBGPU
-        for (int i = operation.preparedData; i != -1;) {
+        for (int i = firstTargetIndex; i != -1;) {
             auto const& target = data.attackerTargets.at(i);
-            attack(target.object);
+            auto energyToTransfer = target.object->type == ObjectType_FreeCell ? attackFreeCell(object, target) : attackCell(object, target);
+            RawEnergyHelper::add(*cell, target.object->color, energyToTransfer);
+            sumEnergyToTransfer += energyToTransfer;
             i = target.nextTargetIndex;
         }
-#else
-        executeForEachTarget(data, object, attack);
-#endif
 
         // Energy gain
         if (sumEnergyToTransfer > NEAR_ZERO) {
@@ -264,6 +197,43 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         // Output (signal is already present since attacker can only be manually triggered)
         cell->neuralActivity.signals[Channels::AttackerSuccess] = min(1.0f, max(0.0f, sumEnergyToTransfer / 10));
     }
+}
+
+__device__ __inline__ float AttackerProcessor::attackFreeCell(Object* object, AttackerTarget const& target)
+{
+    auto& freeCell = target.object->typeData.freeCell;
+    auto energyToTransfer = alienAtomicRead(&freeCell.energy) * target.energyFraction;
+    if (energyToTransfer <= NEAR_ZERO) {
+        return 0.0f;
+    }
+
+    freeCell.event = CellEvent_Attacked;
+    freeCell.eventCounter = AttackedEventDuration;
+    freeCell.eventPos = object->pos;
+
+    auto origEnergy = atomicAdd(&freeCell.energy, -energyToTransfer);
+    if (origEnergy > energyToTransfer) {
+        return energyToTransfer;
+    }
+
+    // Revert
+    atomicAdd(&freeCell.energy, energyToTransfer);
+    return 0.0f;
+}
+
+__device__ __inline__ float AttackerProcessor::attackCell(Object* object, AttackerTarget const& target)
+{
+    auto& cell = target.object->typeData.cell;
+    auto energyToTransfer = calcAttackableEnergy(&cell) * target.energyFraction;
+    if (energyToTransfer <= NEAR_ZERO) {
+        return 0.0f;
+    }
+
+    cell.event = CellEvent_Attacked;
+    cell.eventCounter = AttackedEventDuration;
+    cell.eventPos = object->pos;
+
+    return absorbAttackableEnergy(&cell, energyToTransfer);
 }
 
 __inline__ __device__ float AttackerProcessor::calcAttackableEnergy(Cell* cell)
@@ -308,7 +278,7 @@ __inline__ __device__ float AttackerProcessor::absorbEnergy(float* energy, float
     return 0.0f;
 }
 
-__inline__ __device__ int AttackerProcessor::countDefenderCells(SimulationStatistics& statistics, Object* object)
+__inline__ __device__ int AttackerProcessor::countDefenderCells(Object* object)
 {
     int result = 0;
     if (object->typeData.cell.cellType == CellType_Defender && object->typeData.cell.cellTypeData.defender.mode == DefenderMode_DefendAgainstAttacker) {

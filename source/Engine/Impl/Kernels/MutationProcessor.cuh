@@ -19,20 +19,14 @@ namespace cg_mutation = cooperative_groups;
 class MutationProcessor
 {
 public:
-    __inline__ __device__ static void applyMutations(SimulationData& data, SimulationStatistics& statistics, Creature* creature, Genome* genome);
-
-    // Consecutive parts of applyMutations
+    // The mutations are applied in this order by a block. They are distributed among several kernels because a single one takes long to compile.
     __inline__ __device__ static void applyNodeMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
     __inline__ __device__ static void applyNumNodesMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
     __inline__ __device__ static void applyNodeSectionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
     __inline__ __device__ static void applyRepetitionMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
     __inline__ __device__ static void applyGeneMutations(SimulationData& data, Genome* genome, float& accumulatedMutations);
-    __inline__ __device__ static void updateAccumulatedMutationsAndLineageId(
-        SimulationData& data,
-        SimulationStatistics& statistics,
-        Creature* creature,
-        Genome* genome,
-        float& accumulatedMutations);
+
+    __inline__ __device__ static void adoptMutatedGenome(SimulationData& data, SimulationStatistics& statistics, GenomeMutation const& mutation);
 
 private:
     // Upper bounds to avoid heap exhaustion.
@@ -106,6 +100,9 @@ private:
     __inline__ __device__ static void removeNode(SimulationData& data, Gene& gene, int position);
     __inline__ __device__ static void correctGenome(SimulationData& data, Genome* genome);
 
+    __inline__ __device__ static void
+    updateAccumulatedMutationsAndLineageId(SimulationData& data, SimulationStatistics& statistics, GenomeMutation const& mutation);
+
     __inline__ __device__ static float generateGaussian(SimulationData& data);
     __inline__ __device__ static bool isRandomEvent(SimulationData& data, float probability);
 
@@ -115,38 +112,6 @@ private:
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
-__inline__ __device__ void MutationProcessor::applyMutations(SimulationData& data, SimulationStatistics& statistics, Creature* creature, Genome* genome)
-{
-    __shared__ float accumulatedMutations;
-    auto block = cg_mutation::this_thread_block();
-
-    if (block.thread_rank() == 0) {
-        accumulatedMutations = 0.0f;
-    }
-    block.sync();
-
-    applyNodeMutations(data, genome, accumulatedMutations);
-
-    // Sync since following mutations may change entire genes
-    block.sync();
-    applyNumNodesMutations(data, genome, accumulatedMutations);
-
-    // Sync since the copy-node-section mutation reads whole genes and rebuilds target genes (changing gene->nodes and numNodes)
-    block.sync();
-    applyNodeSectionMutations(data, genome, accumulatedMutations);
-
-    // Sync since the roll out and compact gene mutations rebuild genes and change the constructors in other genes
-    block.sync();
-    applyRepetitionMutations(data, genome, accumulatedMutations);
-
-    // Sync since the following mutations may add or remove whole genes (changing genome->genes and numGenes)
-    block.sync();
-    applyGeneMutations(data, genome, accumulatedMutations);
-
-    block.sync();
-    updateAccumulatedMutationsAndLineageId(data, statistics, creature, genome, accumulatedMutations);
-}
-
 __inline__ __device__ void MutationProcessor::applyNodeMutations(SimulationData& data, Genome* genome, float& accumulatedMutations)
 {
     if (genome->applyMetaMutations) {
@@ -2612,28 +2577,29 @@ __inline__ __device__ void MutationProcessor::applyMutations_meta(SimulationData
     }
 }
 
-__inline__ __device__ void MutationProcessor::updateAccumulatedMutationsAndLineageId(
-    SimulationData& data,
-    SimulationStatistics& statistics,
-    Creature* creature,
-    Genome* genome,
-    float& accumulatedMutations)
+__inline__ __device__ void MutationProcessor::adoptMutatedGenome(SimulationData& data, SimulationStatistics& statistics, GenomeMutation const& mutation)
 {
-    auto laneId = cg_mutation::this_thread_block().thread_rank();
-    if (laneId == 0) {
-        auto numberOfNodes = getNumberOfNodes(genome);
-        auto denominator = numberOfNodes > 0 ? toFloat(numberOfNodes) : 1.0f;
+    updateAccumulatedMutationsAndLineageId(data, statistics, mutation);
+    mutation.creature->genome = mutation.genome;
+    mutation.creature->updateGenomeColorBitset();
+}
 
-        auto delta = accumulatedMutations / denominator;
-        creature->accumulatedMutations += delta;
-        creature->accumulatedMutationsInLineage += delta;
-        if (delta > 0) {
-            statistics.addMutations(creature->lineageId, creature->genomeColorBitset, delta);
-        }
-        if (creature->accumulatedMutationsInLineage > cudaSimulationParameters.newLineageThreshold.value) {
-            creature->lineageId = data.primaryNumberGen.createLineageId();
-            creature->accumulatedMutationsInLineage = 0;
-        }
+__inline__ __device__ void
+MutationProcessor::updateAccumulatedMutationsAndLineageId(SimulationData& data, SimulationStatistics& statistics, GenomeMutation const& mutation)
+{
+    auto numberOfNodes = getNumberOfNodes(mutation.genome);
+    auto denominator = numberOfNodes > 0 ? toFloat(numberOfNodes) : 1.0f;
+
+    auto delta = mutation.accumulatedMutations / denominator;
+    auto creature = mutation.creature;
+    creature->accumulatedMutations += delta;
+    creature->accumulatedMutationsInLineage += delta;
+    if (delta > 0) {
+        statistics.addMutations(creature->lineageId, creature->genomeColorBitset, delta);
+    }
+    if (creature->accumulatedMutationsInLineage > cudaSimulationParameters.newLineageThreshold.value) {
+        creature->lineageId = data.primaryNumberGen.createLineageId();
+        creature->accumulatedMutationsInLineage = 0;
     }
 }
 

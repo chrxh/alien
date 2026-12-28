@@ -17,6 +17,7 @@
 #include <Base/KernelProfiler.h>
 #include <Base/LoggingService.h>
 #include <Base/Macros.h>
+#include <Base/Resources.h>
 #include <Base/StringHelper.h>
 
 #include <Base/Ids.h>
@@ -31,6 +32,7 @@
 #include <sstream>
 #include <Engine/Impl/Kernels/Base.cuh>
 #include <Engine/Impl/Kernels/ConstantMemory.cuh>
+#include <Engine/Impl/Kernels/CudaEvent.cuh>
 #include <Engine/Impl/Kernels/CudaGeometryBuffers.cuh>
 
 #include <Engine/Impl/Kernels/CudaMemoryManager.cuh>
@@ -66,12 +68,9 @@ namespace
     auto constexpr EvolutionStatisticsUpdateInterval = 10;
     auto constexpr MaxBatchDurationInMs = 4.0;
     auto constexpr MaxTimestepsWithFullArrays = 2;  // With little memory, the arrays are filled further than usual and have to be checked more often
-#ifdef USE_WEBGPU
-    // Browsers need several milliseconds to deliver the result of a batch, the GPU calculates further batches in the meantime
     auto constexpr MaxPendingDurationInMs = 6.0;
     auto constexpr MinPendingBatches = 2;  // Otherwise the GPU would wait after each batch if a timestep takes long
     auto constexpr MinExpectedLineageEntries = 256u;
-#endif
     auto constexpr TimestepsForDurationAverage = 30.0;
     ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000, 100};
     ArraySizesForTOs const PreviewCapacityTO{1000, 1000, 1000, 10000, 10000, 10000, 10000000};
@@ -137,6 +136,8 @@ _SimulationCudaFacade::~_SimulationCudaFacade() noexcept
     } else {
         try {
             selectDeviceForCurrentThread();
+            _pendingBatches.clear();
+            _pendingStatistics.clear();
             _cudaGeometryBuffers->release();
             _cudaSimulationData->free();
             _cudaPreviewData->free();
@@ -304,9 +305,7 @@ void _SimulationCudaFacade::setSimulationData(TOs const& to)
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
     syncAndCheck();
-#ifdef USE_WEBGPU
     _cudaTOProvider->release();
-#endif
 
     updateStatistics();
 }
@@ -491,15 +490,10 @@ ArraySizesForTOs _SimulationCudaFacade::estimateCapacityNeededForTO() const
 
 void _SimulationCudaFacade::updateStatistics()
 {
-    StatisticsKernelsService::get().updateStatistics(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics);
-    syncAndCheck();
-
-    auto statisticsEntry = _cudaSimulationStatistics->getStatisticsEntry();
-    {
-        std::lock_guard lock(_mutexForStatistics);
-        _statisticsEntry = statisticsEntry;
+    startStatisticsUpdate();
+    while (!_pendingStatistics.empty()) {
+        finishOldestStatistics();
     }
-    StatisticsService::get().addDataPoint(_statisticsHistory, statisticsEntry, getCurrentTimestep());
 }
 
 void _SimulationCudaFacade::takeUpGenomesBySpawningPointsIfDue()
@@ -508,9 +502,7 @@ void _SimulationCudaFacade::takeUpGenomesBySpawningPointsIfDue()
     if (interval <= 0 || interval == Infinity<int>::value || getCurrentTimestep() % interval >= EvolutionStatisticsUpdateInterval) {
         return;
     }
-#ifdef USE_WEBGPU
     finishPendingTimesteps();
-#endif
     SimulationKernelsService::get().takeUpGenomesBySpawningPoints(_settings, getSimulationDataPtrCopy());
     syncAndCheck();
     resizeArraysIfNecessary();
@@ -818,11 +810,7 @@ namespace
 {
     std::string getArchitectureDescription(cudaDeviceProp const& prop)
     {
-#if defined(USE_WEBGPU)
-        return "WebGPU";
-#else
-        return "compute capability " + std::to_string(prop.major) + "." + std::to_string(prop.minor);
-#endif
+        return Const::IsWebApplication ? "WebGPU" : "compute capability " + std::to_string(prop.major) + "." + std::to_string(prop.minor);
     }
 }
 
@@ -874,11 +862,9 @@ auto _SimulationCudaFacade::checkAndReturnGpuInfo() -> GpuInfo
             std::memcpy(result.gpuUuid.data(), &prop.uuid, result.gpuUuid.size());
         }
     }
-#if !defined(USE_WEBGPU)
     if (selectedComputeCapability < 705) {
         throw std::runtime_error("No CUDA device with compute capability of 7.5 or higher found.");
     }
-#endif
 
     // Only a successful check is cached, so that each call reports a failure
     cachedResult = result;
@@ -1010,9 +996,7 @@ void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool force
     while (remainingTimesteps > 0) {
         remainingTimesteps -= calcTimestepBatch(remainingTimesteps, forceCellFunctionExecution);
     }
-#ifdef USE_WEBGPU
     finishPendingTimesteps();
-#endif
     if (forceUpdateStatistics) {
         updateStatistics();
     }
@@ -1027,7 +1011,8 @@ namespace
 
     bool isArrayCheckNecessary(TimestepResult const& result, bool memoryExhausted)
     {
-        return isHeapCleanupNecessary(result, memoryExhausted) || result.numObjects > ArrayCapacityHelper::calcMaxEntries<Object*>(result.objectCapacity, memoryExhausted)
+        return isHeapCleanupNecessary(result, memoryExhausted)
+            || result.numObjects > ArrayCapacityHelper::calcMaxEntries<Object*>(result.objectCapacity, memoryExhausted)
             || result.numEnergyParticles > ArrayCapacityHelper::calcMaxEntries<Energy*>(result.energyParticleCapacity, memoryExhausted);
     }
 }
@@ -1043,19 +1028,19 @@ void _SimulationCudaFacade::cleanupArraysIfNecessary(TimestepResult const& resul
     }
 }
 
-#ifdef USE_WEBGPU
 struct _SimulationCudaFacade::PendingBatch
 {
     int numTimesteps = 0;
     int numCellFunctionExecutions = 0;
     std::chrono::steady_clock::time_point launchTimepoint;
-    webgpu::Download result;
+    TimestepResult result;
+    CudaEvent event;
 };
 
 struct _SimulationCudaFacade::PendingStatistics
 {
     uint64_t timestep = 0;
-    SimulationStatistics::Download download;
+    std::shared_ptr<SimulationStatistics::Download> download;
 };
 
 int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution)
@@ -1064,12 +1049,7 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
 
     checkAndProcessSimulationParameterChanges();
 
-    while (!_pendingBatches.empty() && _pendingBatches.front()->result.isFinished()) {
-        finishOldestBatch();
-    }
-    while (!_pendingStatistics.empty() && _pendingStatistics.front()->download.content.isFinished()) {
-        finishOldestStatistics();
-    }
+    finishAvailableResults();
     if (_memoryExhausted && !_timestepResult.has_value() && _pendingBatches.empty()) {
         resizeArraysIfNecessary();  // The arrays may already be filled up to their limit
     }
@@ -1080,6 +1060,8 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
         finishOldestBatch();
         batchSize = calcBatchSize(maxTimesteps, timestep, forceCellFunctionExecution);
     }
+
+    reportProfilingContext();
 
     auto simulationData = getSimulationDataPtrCopy();
     auto numBlocks = calcNumBlocksForTimesteps();
@@ -1098,7 +1080,7 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
                 cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
         }
     }
-    batch->result = SimulationKernelsService::get().startResultDownload();
+    SimulationKernelsService::get().startResultDownload(batch->result, batch->event);
     _pendingBatches.emplace_back(batch);
     CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
     {
@@ -1106,13 +1088,10 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
         _simulationTimestep += batchSize;  // SimulationData::timestep is already updated in the kernels
     }
 
+    finishAvailableResults();
+
     if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
-        StatisticsKernelsService::get().updateStatistics(
-            _settings.kernelLaunchSettings, simulationData, *_cudaSimulationStatistics, _lineageAccumulatorGCNeeded);
-        auto statistics = std::make_shared<PendingStatistics>();
-        statistics->timestep = getCurrentTimestep();
-        statistics->download = _cudaSimulationStatistics->startDownload(std::max(MinExpectedLineageEntries, _numExpectedLineageEntries));
-        _pendingStatistics.emplace_back(statistics);
+        startStatisticsUpdate();
         takeUpGenomesBySpawningPointsIfDue();
     }
     return batchSize;
@@ -1146,10 +1125,10 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     result = std::max(1, toInt(std::min(toUInt64(result), maxTimesteps)));
 
     // The heap is only cleaned up after the result of a batch has arrived. The number of timesteps with cell functions until then is limited,
-    // so that the content of the heap may grow by at least the same factor in each of them as without batches.
+    // so that the content of the heap may nearly double in each of them.
     auto maxHeapFill = ArrayCapacityHelper::getFillPercentage<uint8_t>(_timestepResult->heapCapacity);
     auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
-    auto maxCellFunctionExecutions = heapFill > maxHeapFill / 2 ? 1 : 2;
+    auto maxCellFunctionExecutions = heapFill > maxHeapFill / 2 ? 1 : (heapFill > maxHeapFill / 4 ? 2 : 3);
     for (int i = 0; i < result; ++i) {
         if ((timestep + i) % TIMESTEPS_PER_CELL_FUNCTION != 0) {
             continue;
@@ -1164,13 +1143,26 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     return result;
 }
 
+void _SimulationCudaFacade::finishAvailableResults()
+{
+    // Browsers need several milliseconds to deliver a result, the GPU calculates further batches in the meantime
+    auto isAvailable = [](CudaEvent const& event) { return !Const::IsWebApplication || event.isFinished(); };
+
+    while (!_pendingBatches.empty() && isAvailable(_pendingBatches.front()->event)) {
+        finishOldestBatch();
+    }
+    while (!_pendingStatistics.empty() && isAvailable(_pendingStatistics.front()->download->event)) {
+        finishOldestStatistics();
+    }
+}
+
 void _SimulationCudaFacade::finishOldestBatch()
 {
     auto batch = _pendingBatches.front();
     _pendingBatches.pop_front();
-    CHECK_FOR_DEVICE_ERRORS(batch->result.wait());
+    batch->event.wait();
     CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
-    auto result = *static_cast<TimestepResult const*>(batch->result.getContent(0));
+    auto const& result = batch->result;
 
     // The GPU calculates the batches one after another
     auto finishTimepoint = std::chrono::steady_clock::now();
@@ -1193,13 +1185,25 @@ void _SimulationCudaFacade::finishOldestBatch()
     }
 }
 
+void _SimulationCudaFacade::startStatisticsUpdate()
+{
+    StatisticsKernelsService::get().updateStatistics(
+        _settings.kernelLaunchSettings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics, _lineageAccumulatorGCNeeded);
+
+    auto statistics = std::make_shared<PendingStatistics>();
+    statistics->timestep = getCurrentTimestep();
+    statistics->download = _cudaSimulationStatistics->startDownload(std::max(MinExpectedLineageEntries, _numExpectedLineageEntries));
+    _pendingStatistics.emplace_back(statistics);
+    CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
+}
+
 void _SimulationCudaFacade::finishOldestStatistics()
 {
     auto statistics = _pendingStatistics.front();
     _pendingStatistics.pop_front();
 
-    auto statisticsEntry = _cudaSimulationStatistics->getStatisticsEntry(statistics->download);
-    _lineageAccumulatorGCNeeded = SimulationStatistics::isLineageAccumulatorGCNeeded(statistics->download);
+    auto statisticsEntry = _cudaSimulationStatistics->getStatisticsEntry(*statistics->download);
+    _lineageAccumulatorGCNeeded = SimulationStatistics::isLineageAccumulatorGCNeeded(*statistics->download);
     _numExpectedLineageEntries = static_cast<uint32_t>(statisticsEntry.colorGroupEntries.size() * 2);
     {
         std::lock_guard lock(_mutexForStatistics);
@@ -1218,86 +1222,6 @@ void _SimulationCudaFacade::finishPendingTimesteps()
         finishOldestBatch();
     }
 }
-#else
-int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution)
-{
-    KernelProfiler::CategoryScope profilerScope(KernelCategory::Simulation);
-
-    checkAndProcessSimulationParameterChanges();
-    if (_memoryExhausted && !_timestepResult.has_value()) {
-        resizeArraysIfNecessary();  // The arrays may already be filled up to their limit
-    }
-
-    auto simulationData = getSimulationDataPtrCopy();
-    auto timestep = getCurrentTimestep();
-    auto batchSize = calcBatchSize(maxTimesteps, timestep, forceCellFunctionExecution);
-    auto numBlocks = calcNumBlocksForTimesteps();
-    reportProfilingContext();
-
-    auto startTimepoint = std::chrono::steady_clock::now();
-    for (int i = 0; i < batchSize; ++i) {
-        SimulationKernelsService::get().launchTimestep(
-            _settings, numBlocks, simulationData, *_cudaSimulationStatistics, timestep + i, forceCellFunctionExecution);
-    }
-    auto result = SimulationKernelsService::get().finishTimesteps();
-    CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
-    {
-        std::lock_guard lock(_mutexForSimulationData);
-        _simulationTimestep += batchSize;  // SimulationData::timestep is already updated in the kernels
-    }
-    auto durationInMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTimepoint).count();
-    {
-        std::lock_guard lock(_mutexForSimulationParameters);
-        _settings.simulationParameters.externalEnergy.value = result.externalEnergy;
-        if (SimulationParametersUpdateService::get().updateSimulationParametersAfterTimestep(_settings)) {
-            CHECK_FOR_DEVICE_ERRORS(
-                cudaMemcpyToSymbol(cudaSimulationParameters, &_settings.simulationParameters, sizeof(SimulationParameters), 0, cudaMemcpyHostToDevice));
-        }
-    }
-
-    cleanupArraysIfNecessary(result);
-
-    // The result overestimates the heap usage and underestimates the capacities after a cleanup or resize, which is safe
-    updateBatchEstimates(result, durationInMs, batchSize);
-
-    if (getCurrentTimestep() % EvolutionStatisticsUpdateInterval == 0) {
-        updateStatistics();
-        takeUpGenomesBySpawningPointsIfDue();
-    }
-    return batchSize;
-}
-
-int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const
-{
-    if (GlobalSettings::get().isDebugMode() || forceCellFunctionExecution || !_timestepResult.has_value() || !_timestepDurationInMs.has_value()
-        || SimulationParametersUpdateService::get().isUpdateAfterEachTimestepNecessary(_settings.simulationParameters)) {
-        return 1;
-    }
-    if (_memoryExhausted && isArrayCheckNecessary(*_timestepResult, false)) {
-        maxTimesteps = std::min(maxTimesteps, toUInt64(MaxTimestepsWithFullArrays));
-    }
-
-    // Statistics are taken at fixed timesteps
-    auto result = EvolutionStatisticsUpdateInterval - toInt(timestep % EvolutionStatisticsUpdateInterval);
-
-    // Other threads wait for the batch before they get access
-    result = std::min(result, toInt(MaxBatchDurationInMs / *_timestepDurationInMs));
-
-    // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep.
-    // A timestep with cell functions therefore ends the batch unless the heap is filled so little that it stays below
-    // the fill percentage of the array, and it starts a batch if the heap may already be filled up to this percentage.
-    auto maxHeapFill = ArrayCapacityHelper::getFillPercentage<uint8_t>(_timestepResult->heapCapacity);
-    auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
-    auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
-    if (heapFill > maxHeapFill / 2) {
-        result = std::min(result, std::max(1, timestepsUntilCellFunctions));
-    } else if (heapFill > maxHeapFill / 4) {
-        result = std::min(result, timestepsUntilCellFunctions + 1);
-    }
-
-    return std::max(1, toInt(std::min(toUInt64(result), maxTimesteps)));
-}
-#endif
 
 int _SimulationCudaFacade::calcNumBlocksForTimesteps() const
 {
@@ -1425,7 +1349,6 @@ void _SimulationCudaFacade::reportProfilingContext()
     auto const numBlocks = std::max(1, _settings.kernelLaunchSettings.numBlocks);
     profiler.setReportEntry("objects per block", std::to_string(entities.objects.getNumEntries_host() / static_cast<uint64_t>(numBlocks)));
 
-#if !defined(USE_WEBGPU)
     // Blackwell keeps a single block resident per SM for the fluid kernels even though the budgets below allow far
     // more, which is what made them collapse there. The table shows what each block size buys on the machine at
     // hand and therefore why KernelLaunchSettingsService picked the entry reported as "fluid warps per block".
@@ -1453,16 +1376,18 @@ void _SimulationCudaFacade::reportProfilingContext()
         profiler.setReportEntry("SM budget: shared [B]", std::to_string(prop.sharedMemPerMultiprocessor));
         profiler.setReportEntry("SM budget: reserved shared [B]", std::to_string(prop.reservedSharedMemPerBlock));
     }
-#endif
 }
 
 void _SimulationCudaFacade::checkAndProcessSimulationParameterChanges()
 {
-#ifdef USE_WEBGPU
-    if (_newSimulationParameters) {
-        finishPendingTimesteps();  // Their results contain the previous external energy
+    {
+        std::lock_guard lock(_mutexForSimulationParameters);
+        if (!_newSimulationParameters) {
+            return;
+        }
     }
-#endif
+    finishPendingTimesteps();  // Their results contain the previous external energy
+
     std::lock_guard lock(_mutexForSimulationParameters);
     if (_newSimulationParameters) {
         _settings.simulationParameters = SimulationParametersUpdateService::get().integrateChanges(

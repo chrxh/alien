@@ -5,16 +5,13 @@
 #include "ObjectConnectionProcessor.cuh"
 #include "TestKernels.cuh"
 
-#ifdef USE_WEBGPU
 // Followed by the kernels that apply the mutations
 __global__ void cudaTestPrepareMutation(SimulationData data, uint64_t objectId)
 {
-    if (blockIdx.x > 0) {
-        return;
-    }
+    DEVICE_CHECK(blockDim.x == 1 && gridDim.x == 1);
+
     data.processMemory.reset();
     data.genomeMutations.setMemory(data.processMemory.getTypedSubArray<GenomeMutation>(1), 1);
-    data.mutatedGenomes.setMemory(data.processMemory.getTypedSubArray<Genome*>(1), 1);
 
     auto& objects = data.entities.objects;
     for (int index = 0; index < objects.getNumEntries(); ++index) {
@@ -25,37 +22,6 @@ __global__ void cudaTestPrepareMutation(SimulationData data, uint64_t objectId)
         }
     }
 }
-#else
-__global__ void cudaTestMutate(SimulationData data, SimulationStatistics statistics, uint64_t objectId)
-{
-    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
-
-    auto block = cooperative_groups::this_thread_block();
-    auto laneId = block.thread_rank();
-
-    auto& objects = data.entities.objects;
-    auto partition = calcBlockPartition(objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
-        auto& object = objects.at(index);
-
-        __shared__ bool shouldMutate;
-        if (laneId == 0) {
-            DEVICE_CHECK(object->type == ObjectType_Cell);
-            shouldMutate = (object->id == objectId);
-        }
-        block.sync();
-
-        if (shouldMutate) {
-            MutationProcessor::applyMutations(data, statistics, object->typeData.cell.creature, object->typeData.cell.creature->genome);
-            if (laneId == 0) {
-                object->typeData.cell.creature->updateGenomeColorBitset();
-            }
-        }
-        block.sync();
-    }
-}
-#endif
 
 __global__ void cudaTestVoidUnreachableNodes(SimulationData data, uint64_t objectId)
 {
@@ -189,7 +155,7 @@ __global__ void cudaTestCreateConnection(SimulationData data, uint64_t objectId1
         data.processMemory.reset();
 
         // Heuristics
-        auto maxStructureOperations = 1000 + data.entities.objects.getNumEntries() / 2;
+        auto maxStructureOperations = SimulationData::calcMaxStructuralOperations(data.entities.objects.getNumEntries());
         auto maxCellTypeOperations = data.entities.objects.getNumEntries();
 
         data.structuralOperations.setMemory(data.processMemory.getTypedSubArray<StructuralOperation>(maxStructureOperations), maxStructureOperations);

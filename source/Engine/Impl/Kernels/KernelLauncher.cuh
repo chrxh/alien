@@ -43,15 +43,7 @@ void launchKernel(char const* name, Kernel kernel, LaunchConfig const& config, c
     KernelTracer::get().traceBegin(name);
     auto const start = std::chrono::steady_clock::now();
     launch();
-#ifdef USE_WEBGPU
-    CHECK_FOR_DEVICE_ERRORS(webgpu::waitForKernels());
-#else
-    if (stream != nullptr) {
-        CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(stream));
-    } else {
-        CHECK_FOR_DEVICE_ERRORS(cudaDeviceSynchronize());
-    }
-#endif
+    CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(stream));
     auto const duration = std::chrono::steady_clock::now() - start;
     KernelProfiler::get().record(name, duration, config.gridSize, config.blockSize);
     KernelTracer::get().traceEnd(duration);

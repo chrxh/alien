@@ -48,10 +48,10 @@ public:
     ~_SimulationCudaFacade() noexcept;
 
     void calcTimesteps(uint64_t timesteps, bool forceUpdateStatistics);
-    int calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution = false);  // Returns the number of calculated timesteps
-#ifdef USE_WEBGPU
-    void finishPendingTimesteps();  // calcTimestepBatch returns before the GPU has finished
-#endif
+
+    // Returns the number of launched timesteps, the GPU may still calculate them
+    int calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution = false);
+    void finishPendingTimesteps();
     void applyCataclysm(int power);
 
     Ids getMaxIds() const;
@@ -145,6 +145,10 @@ private:
     void copyDataTOtoGpu(TOs const& cudaTO, TOs const& to);
     void copyDataTOtoHost(TOs const& to, TOs const& cudaTO);
     void calcTimestepsInternal(uint64_t timesteps, bool forceUpdateStatistics, bool forceCellFunctionExecution);
+    void finishAvailableResults();
+    void finishOldestBatch();
+    void startStatisticsUpdate();
+    void finishOldestStatistics();
     int calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const;
     int calcNumBlocksForTimesteps() const;
     void updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps);
@@ -177,10 +181,6 @@ private:
 
     bool _memoryExhausted = false;  // The arrays could not be enlarged
 
-#ifdef USE_WEBGPU
-    void finishOldestBatch();
-    void finishOldestStatistics();
-
     struct PendingBatch;
     std::deque<std::shared_ptr<PendingBatch>> _pendingBatches;
     std::chrono::steady_clock::time_point _lastBatchTimepoint;
@@ -189,7 +189,6 @@ private:
     std::deque<std::shared_ptr<PendingStatistics>> _pendingStatistics;
     bool _lineageAccumulatorGCNeeded = false;
     uint32_t _numExpectedLineageEntries = 0;
-#endif
 
     uint64_t _previewTimestep = 0;
     std::shared_ptr<SimulationData> _cudaPreviewData;

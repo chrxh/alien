@@ -12,18 +12,15 @@
 class ConstructorProcessor
 {
 public:
-    // The steps are distributed among two kernels in browsers because they need long to compile them in a single one
     enum class ConstructionStep
     {
-        All,
         StartBranches,
         ContinueBranches
     };
 
     __inline__ __device__ static void processSpawnedSeeds(SimulationData& data);
-    __inline__ __device__ static void checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
-    __inline__ __device__ static void adoptMutatedGenome(SimulationData& data, Creature* creature, Genome* mutatedGenome);
-    template <ConstructionStep Step = ConstructionStep::All>
+    __inline__ __device__ static void checkReadyAndPrepareMutations(SimulationData& data, bool isPreview);
+    template <ConstructionStep Step>
     __inline__ __device__ static void construct(SimulationData& data, SimulationStatistics& statistics, bool isPreview);
     __inline__ __device__ static void countConstructorsNeedingEnergy(SimulationData& data);
     __inline__ __device__ static void provideExternalEnergy(SimulationData& data);
@@ -54,10 +51,10 @@ private:
         float neededUsableEnergy;
         float neededReservedEnergy;
     };
-    __inline__ __device__ static void mutateCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview);
+    __inline__ __device__ static bool isReadyToConstruct(SimulationData& data, Object* object, bool isPreview);
     template <ConstructionStep Step>
     __inline__ __device__ static void constructCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview);
-    __inline__ __device__ static void mutateGenome(SimulationData& data, SimulationStatistics& statistics, Object* object);
+    __inline__ __device__ static void prepareMutation(SimulationData& data, Creature* creature);
     __inline__ __device__ static Creature* findOrCreateNewCreature(SimulationData& data, SimulationStatistics& statistics, Object* object);
     __inline__ __device__ static ConstructionData createConstructionData(Object* object);
 
@@ -131,38 +128,21 @@ __inline__ __device__ void ConstructorProcessor::processSpawnedSeeds(SimulationD
     }
 }
 
-__inline__ __device__ void ConstructorProcessor::checkReadyAndMutate(SimulationData& data, SimulationStatistics& statistics, bool isPreview)
+// Important: the host genome is mutated before it is cloned for the offspring
+__inline__ __device__ void ConstructorProcessor::checkReadyAndPrepareMutations(SimulationData& data, bool isPreview)
 {
-    // One thread block per constructor cell so that the whole block is available for genome mutation (see mutateCell).
-    // The mutation requires NEURAL_NET_INPUTS threads, so the kernel is always launched with that block size.
-    CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
-
-    auto const partition = calcBlockPartition(data.entities.objects.getNumOrigEntries());
-    for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
+    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumOrigEntries());
+    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
         auto object = data.entities.objects.at(i);
-        if (object->type != ObjectType_Cell) {
+        if (object->type != ObjectType_Cell || !object->typeData.cell.constructorAvailable) {
             continue;
         }
-        if (!object->typeData.cell.constructorAvailable) {
-            continue;
+        auto& constructor = object->typeData.cell.constructor;
+        constructor.energyNeeded = false;
+        constructor.readyToConstruct = isReadyToConstruct(data, object, isPreview);
+        if (constructor.readyToConstruct && ConstructorHelper::createsNewCreature(constructor)) {
+            prepareMutation(data, object->typeData.cell.creature);
         }
-        if (threadIdx.x == 0) {
-            object->typeData.cell.constructor.energyNeeded = false;
-            object->typeData.cell.constructor.readyToConstruct = false;
-        }
-        if (object->typeData.cell.cellState == CellState_InstantDying && object->typeData.cell.constructor.isSpawnedSeed()) {
-            continue;
-        }
-        if (!CellProcessor::isCellReady(data, object)) {
-            continue;
-        }
-        if (isSpawnedSeedWaitingForEnergy(object)) {
-            if (threadIdx.x == 0) {
-                requestExternalEnergyForSpawnedSeed(data, object);
-            }
-            continue;
-        }
-        mutateCell(data, statistics, object, isPreview);
     }
 }
 
@@ -257,31 +237,28 @@ __inline__ __device__ void ConstructorProcessor::provideExternalEnergy(Simulatio
     }
 }
 
-__inline__ __device__ void ConstructorProcessor::mutateCell(SimulationData& data, SimulationStatistics& statistics, Object* object, bool isPreview)
+__inline__ __device__ bool ConstructorProcessor::isReadyToConstruct(SimulationData& data, Object* object, bool isPreview)
 {
-    auto& constructor = object->typeData.cell.constructor;
-
-    __syncthreads();
-
-    __shared__ bool readyToConstruct;
-    if (threadIdx.x == 0) {
-        auto* genome = constructor.offspring != nullptr ? constructor.offspring->genome : object->typeData.cell.creature->genome;
-        readyToConstruct = NeuronProcessor::isAutoOrManuallyTriggered(data, object, constructor.autoTriggerInterval, isPreview);
-        if (readyToConstruct) {
-            readyToConstruct = !ConstructorHelper::isFinished(object, *genome);
-        }
-        if (readyToConstruct) {
-            readyToConstruct = checkHostEnergyAndRequestExternalEnergyIfNeeded(data, object);
-        }
-        constructor.readyToConstruct = readyToConstruct;
+    auto const& cell = object->typeData.cell;
+    auto const& constructor = cell.constructor;
+    if (cell.cellState == CellState_InstantDying && constructor.isSpawnedSeed()) {
+        return false;
     }
-    __syncthreads();
-    if (!readyToConstruct) {
-        return;
+    if (!CellProcessor::isCellReady(data, object)) {
+        return false;
     }
-
-    // Important: mutate the host genome before it is cloned for the offspring.
-    mutateGenome(data, statistics, object);
+    if (isSpawnedSeedWaitingForEnergy(object)) {
+        requestExternalEnergyForSpawnedSeed(data, object);
+        return false;
+    }
+    if (!NeuronProcessor::isAutoOrManuallyTriggered(data, object, constructor.autoTriggerInterval, isPreview)) {
+        return false;
+    }
+    auto genome = constructor.offspring != nullptr ? constructor.offspring->genome : cell.creature->genome;
+    if (ConstructorHelper::isFinished(object, *genome)) {
+        return false;
+    }
+    return checkHostEnergyAndRequestExternalEnergyIfNeeded(data, object);
 }
 
 template <ConstructorProcessor::ConstructionStep Step>
@@ -289,7 +266,7 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
 {
     auto& constructor = object->typeData.cell.constructor;
 
-    if constexpr (Step != ConstructionStep::ContinueBranches) {
+    if constexpr (Step == ConstructionStep::StartBranches) {
         constructor.offspring = findOrCreateNewCreature(data, statistics, object);
     }
 
@@ -334,44 +311,14 @@ __inline__ __device__ void ConstructorProcessor::constructCell(SimulationData& d
     }
 }
 
-__inline__ __device__ void ConstructorProcessor::mutateGenome(SimulationData& data, SimulationStatistics& statistics, Object* object)
+__inline__ __device__ void ConstructorProcessor::prepareMutation(SimulationData& data, Creature* creature)
 {
-    auto& cell = object->typeData.cell;
-    auto& constructor = cell.constructor;
-
-    __shared__ Genome* clonedGenome;
-    if (threadIdx.x == 0) {
-        clonedGenome = nullptr;
-        if (ConstructorHelper::createsNewCreature(constructor)) {
-            auto& creature = cell.creature;
-            int origMutationState = atomicExch(&creature->mutationState, MutationState_Mutated);
-            if (origMutationState == MutationState_NotMutated) {
-                EntityFactory factory;
-                factory.init(&data);
-                clonedGenome = factory.cloneGenome(creature->genome);
-            }
-        }
+    int origMutationState = atomicExch(&creature->mutationState, MutationState_Mutated);
+    if (origMutationState == MutationState_NotMutated) {
+        EntityFactory factory;
+        factory.init(&data);
+        data.genomeMutations.tryAddEntry({creature, factory.cloneGenome(creature->genome), 0.0f});
     }
-    __syncthreads();
-
-    if (clonedGenome != nullptr) {
-#ifdef USE_WEBGPU
-        data.genomeMutations.tryAddEntry({cell.creature, clonedGenome, 0.0f});
-#else
-        MutationProcessor::applyMutations(data, statistics, cell.creature, clonedGenome);
-        if (threadIdx.x == 0) {
-            adoptMutatedGenome(data, cell.creature, clonedGenome);
-        }
-#endif
-    }
-    __syncthreads();
-}
-
-__inline__ __device__ void ConstructorProcessor::adoptMutatedGenome(SimulationData& data, Creature* creature, Genome* mutatedGenome)
-{
-    creature->genome = mutatedGenome;
-    creature->updateGenomeColorBitset();
-    data.mutatedGenomes.tryAddEntry(mutatedGenome);
 }
 
 __inline__ __device__ Creature* ConstructorProcessor::findOrCreateNewCreature(SimulationData& data, SimulationStatistics& statistics, Object* object)
@@ -466,7 +413,7 @@ ConstructorProcessor::tryConstructCell(SimulationData& data, SimulationStatistic
     if (!hostObject->tryLock()) {
         return nullptr;
     }
-    if (Step == ConstructionStep::StartBranches || (Step == ConstructionStep::All && constructionData.isFirstNodeOfFirstConcatenation)) {
+    if constexpr (Step == ConstructionStep::StartBranches) {
         auto newObject = startConstructionOnNewBranch(data, statistics, hostObject, constructionData);
 
         hostObject->releaseLock();

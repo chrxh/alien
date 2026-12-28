@@ -13,6 +13,8 @@ add_library(EngineImpl
     GarbageCollectorKernelsService.cuh
     GeometryKernelsService.cu
     GeometryKernelsService.cuh
+    KernelCompilationHelper.cpp
+    KernelCompilationHelper.h
     KernelLaunchSettingsService.cu
     KernelLaunchSettingsService.cuh
     SelectionKernelsService.cu

@@ -7,9 +7,7 @@
 
 #include <Engine/Interface/GeometryBuffers.h>
 
-#ifdef USE_WEBGPU
-#include <WebGpuContext.h>
-#endif
+#include "KernelCompilationHelper.h"
 
 void _SimulationFacadeImpl::set(SimulationFacade const& instance)
 {
@@ -71,20 +69,12 @@ GpuUuid _SimulationFacadeImpl::getGpuUuid() const
 
 float _SimulationFacadeImpl::getKernelCompilationProgress() const
 {
-#ifdef USE_WEBGPU
-    return webgpu::getKernelCompilationProgress();
-#else
-    return 1.0f;
-#endif
+    return KernelCompilationHelper::getProgress();
 }
 
 bool _SimulationFacadeImpl::areDisplayKernelsCompiled() const
 {
-#ifdef USE_WEBGPU
-    return webgpu::isKernelGroupReady(webgpu::KernelGroup::Display);
-#else
-    return true;
-#endif
+    return KernelCompilationHelper::isFinishedForDisplay();
 }
 
 bool _SimulationFacadeImpl::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const

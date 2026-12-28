@@ -42,24 +42,21 @@ struct StructuralOperation
 struct CellTypeOperation
 {
     Object* object;
-#ifdef USE_WEBGPU
-    int preparedData;  // Passed from the first to the second kernel of a cell type
-#endif
 };
 
-#ifdef USE_WEBGPU
-// Energy that flows from a cell to a connected cell in a timestep
-struct EnergyFlow
-{
-    float usableEnergy;
-    int withRawEnergy;  // Smaller types need atomic operations in a browser
-};
-
-// Linked list with the objects in the reach of an attacker
+// Linked list with the objects that an attacker reaches
 struct AttackerTarget
 {
     Object* object;
     int nextTargetIndex;
+    float energyFraction;
+};
+
+// Energy that flows from a cell to a connected cell in a timestep
+struct EnergyFlow
+{
+    float usableEnergy;
+    int withRawEnergy;  // Writing smaller types needs atomic operations in browsers
 };
 
 // Genome that is mutated by several kernels before the creature adopts it
@@ -69,11 +66,3 @@ struct GenomeMutation
     Genome* genome;
     float accumulatedMutations;
 };
-
-// Packed matches found by one thread of a sensor
-struct SensorScanResult
-{
-    uint64_t lookupResult;
-    uint64_t nearRangeResult;
-};
-#endif

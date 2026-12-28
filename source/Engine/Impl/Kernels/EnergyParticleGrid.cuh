@@ -20,9 +20,7 @@ public:
 
     __device__ __inline__ void reset() { _mapEntries.reset(); }
 
-#ifdef USE_WEBGPU
     __device__ __inline__ void setNumParticles(int value) { _mapEntries.setNumEntries(value); }
-#endif
 
     __host__ __inline__ void free()
     {
@@ -36,16 +34,7 @@ public:
             return;
         }
 
-#ifdef USE_WEBGPU
-        auto entrySubarray = _mapEntries.getArray() + baseIndex;
-#else
-        __shared__ int* entrySubarray;
-        if (0 == threadIdx.x) {
-            entrySubarray = _mapEntries.getSubArray(numEntities);
-        }
-        __syncthreads();
-#endif
-
+        auto entries = _mapEntries.getArray();
         auto partition = calcThreadBlockPartition(numEntities);
         for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
             auto const& entity = entities[index];
@@ -53,7 +42,7 @@ public:
             _world.correctPosition(posInt);
             auto mapEntry = posInt.x + posInt.y * _size.x;
             _map[mapEntry] = entity;
-            entrySubarray[index] = mapEntry;
+            entries[baseIndex + index] = mapEntry;
         }
         __syncthreads();
     }

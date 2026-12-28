@@ -23,12 +23,8 @@ private:
 
 __device__ __inline__ bool ClusterProcessor::isSolid(SimulationData& data, int objectIndex)
 {
-#ifdef USE_WEBGPU
-    // Loads of the entities are slower in kernels with atomic operations on them
+    // The compact copies in the grid are faster to read than the objects. Objects created in the current timestep are not contained and never solids.
     return objectIndex < data.objectGrid.getNumObjects() && data.objectGrid.getRecords()[objectIndex].type == ObjectType_Solid;
-#else
-    return data.entities.objects.at(objectIndex)->type == ObjectType_Solid;
-#endif
 }
 
 __device__ __inline__ void ClusterProcessor::initClusterData(SimulationData& data)

@@ -3,6 +3,7 @@
 #include <Data/CellTypeConstants.h>
 #include <Data/DistanceSignal.h>
 
+#include "LaneHelper.cuh"
 #include "LockHelper.cuh"
 #include "ObjectConnectionProcessor.cuh"
 #include "SimulationStatistics.cuh"
@@ -33,19 +34,8 @@ private:
 __device__ __inline__ void CommunicatorProcessor::process(SimulationData& data, SimulationStatistics& result)
 {
     auto& operations = data.cellTypeOperations[CellType_Communicator];
-#ifdef USE_WEBGPU
-    // The threads of a CUDA block are separate invocations
-    auto constexpr NumLanes = 64;
-    auto partition = calcSystemThreadPartition(operations.getNumEntries() * NumLanes);
-    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        processCell(data, result, operations.at(i / NumLanes).object, i % NumLanes, NumLanes);
-    }
-#else
-    auto partition = calcBlockPartition(operations.getNumEntries());
-    for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        processCell(data, result, operations.at(i).object, toInt(threadIdx.x), toInt(blockDim.x));
-    }
-#endif
+    LaneHelper::executeForEachEntity<64>(
+        operations.getNumEntries(), [&](int index, int lane, int numLanes) { processCell(data, result, operations.at(index).object, lane, numLanes); });
 }
 
 __device__ __inline__ void CommunicatorProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int lane, int numLanes)

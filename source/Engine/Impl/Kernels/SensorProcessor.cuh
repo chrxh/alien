@@ -8,22 +8,11 @@
 class SensorProcessor
 {
 public:
-#ifdef USE_WEBGPU
-    // Replaces process. WebGPU invocations cannot share the scan of a sensor like the threads of a CUDA block, so its lanes are processed separately.
-    __inline__ __device__ static void prepareScan_oneThread(SimulationData& data);
-    __inline__ __device__ static void scan_system(SimulationData& data);
-    __inline__ __device__ static void publish_system(SimulationData& data);
-#else
-    __inline__ __device__ static void process(SimulationData& data);
-#endif
-    __inline__ __device__ static void registerDetections(SimulationData& data);
+    __inline__ __device__ static void scan(SimulationData& data);
+    __inline__ __device__ static void publishAndRegisterDetections(SimulationData& data);
     __inline__ __device__ static void resetSensorDetections(SimulationData& data);
 
 private:
-#ifdef USE_WEBGPU
-    __inline__ __device__ static float calcSeedAngle(SimulationData& data, Object* object);
-#endif
-
     static int constexpr MaxSameNearCreatureCells = 9 * 9;
 
     struct ScanState
@@ -32,9 +21,6 @@ private:
         Object* nearSameCreatureCells[MaxSameNearCreatureCells];
         int numNearSameCreatureCells;
         float seedAngle;
-#ifdef USE_WEBGPU
-        uint64_t nearRangeResult;
-#endif
     };
 
     // The rays or positions of a scan are distributed among several threads
@@ -44,11 +30,15 @@ private:
         int numLanes;
     };
 
+    __inline__ __device__ static int calcNumScanParts(SimulationData& data);
+    __inline__ __device__ static uint64_t getBestScanResult(SimulationData& data, int operationIndex, int numScanParts);
+
     __inline__ __device__ static bool shouldScan(SimulationData& data, Object* object);
     __inline__ __device__ static bool shouldRelocateLastMatch(Object* object);
     __inline__ __device__ static bool shouldRegisterDetections(Object* object);
 
-    // Calculates the best match of the lane or of all lanes if they share the state
+    // Calculates the best match of the lanes that share the state
+    __inline__ __device__ static float calcSeedAngle(SimulationData& data, Object* object);
     __inline__ __device__ static void initialScan(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane);
     __inline__ __device__ static void
     scanSolid(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane, float startRadius, float endRadius);
@@ -68,7 +58,8 @@ private:
     __inline__ __device__ static bool isRelocatedMatchValid(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static uint64_t getRelocationMatchInfo(SimulationData& data, Object* object, float2 const& scanPos);
 
-    __inline__ __device__ static void publish(SimulationData& data, CellTypeOperation& operation, uint64_t lookupResult);
+    // Returns true if detections have to be registered
+    __inline__ __device__ static bool publish(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static void publishMatch(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static void publishNoMatch(Object* object);
 
@@ -110,7 +101,6 @@ private:
 
     static uint64_t constexpr NoMatch = 0xffffffffffffffff;
     static int constexpr NumScanRays = 64;
-    static int constexpr MaxScanResultsPerObject = 5;
     static int constexpr RelocationSearchRadius = 32;  // Search grid is (2*radius) x (2*radius) = 64x64
     static float constexpr ScanStep = 8.0f;
     static float constexpr RayBlockingTestLength = 10.0f;
@@ -132,90 +122,28 @@ private:
 /* Implementation                                                       */
 /************************************************************************/
 
-#ifdef USE_WEBGPU
-__inline__ __device__ void SensorProcessor::prepareScan_oneThread(SimulationData& data)
-{
-    auto numOperations = data.cellTypeOperations[CellType_Sensor].getNumEntries();
-    auto maxResults = data.entities.objects.getNumEntries() * MaxScanResultsPerObject + 500;
-    auto numLanes = max(1, min(NumScanRays, toInt(maxResults / max(1, numOperations))));
-    auto numResults = numOperations * numLanes;
-    data.sensorScanResults.setMemory(data.processMemory.getTypedSubArray<SensorScanResult>(numResults), numResults);
-    data.sensorScanResults.tryGetEntries(numResults);
-}
-
-__inline__ __device__ void SensorProcessor::scan_system(SimulationData& data)
-{
-    auto& operations = data.cellTypeOperations[CellType_Sensor];
-    auto numResults = data.sensorScanResults.getNumEntries();
-    auto numLanes = numResults / max(1, operations.getNumEntries());
-
-    auto partition = calcSystemThreadPartition(numResults);
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = operations.at(index / numLanes).object;
-        ScanLane lane{index % numLanes, numLanes};
-
-        ScanState state;
-        state.lookupResult = NoMatch;
-        state.nearRangeResult = NoMatch;
-        if (shouldScan(data, object)) {
-            if (shouldRelocateLastMatch(object)) {
-                relocateLastMatch(data, object, state.lookupResult, lane);
-            } else {
-                state.seedAngle = calcSeedAngle(data, object);
-                state.numNearSameCreatureCells = 0;
-                initialScan(data, object, state, lane);
-            }
-        }
-        data.sensorScanResults.at(index) = {state.lookupResult, state.nearRangeResult};
-    }
-}
-
-__inline__ __device__ void SensorProcessor::publish_system(SimulationData& data)
-{
-    auto& operations = data.cellTypeOperations[CellType_Sensor];
-    auto numLanes = data.sensorScanResults.getNumEntries() / max(1, operations.getNumEntries());
-
-    auto partition = calcSystemThreadPartition(operations.getNumEntries());
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        SensorScanResult result{NoMatch, NoMatch};
-        for (int lane = 0; lane < numLanes; ++lane) {
-            auto const& laneResult = data.sensorScanResults.at(index * numLanes + lane);
-            result.lookupResult = min(result.lookupResult, laneResult.lookupResult);
-            result.nearRangeResult = min(result.nearRangeResult, laneResult.nearRangeResult);
-        }
-        // The other lanes do not know the matches in the near range, which take precedence over those of the rays
-        publish(data, operations.at(index), result.nearRangeResult != NoMatch ? result.nearRangeResult : result.lookupResult);
-    }
-}
-
-// Pseudorandom angle that is the same for all lanes of a scan
-__inline__ __device__ float SensorProcessor::calcSeedAngle(SimulationData& data, Object* object)
-{
-    auto hash = static_cast<uint32_t>(object->id) * 2654435761u ^ static_cast<uint32_t>(*data.timestep) * 2246822519u;
-    hash = (hash ^ (hash >> 15)) * 3266489917u;
-    hash ^= hash >> 16;
-    return 360.0f * toFloat(hash >> 8) / toFloat(1 << 24);
-}
-#else
-__inline__ __device__ void SensorProcessor::process(SimulationData& data)
+// If the blocks have fewer threads than a scan has rays, the lanes of a scan are divided into several parts
+__inline__ __device__ void SensorProcessor::scan(SimulationData& data)
 {
     __shared__ ScanState state;
-    ScanLane lane{toInt(threadIdx.x), toInt(blockDim.x)};
 
     auto& operations = data.cellTypeOperations[CellType_Sensor];
-    auto partition = calcBlockPartition(operations.getNumEntries());
-    for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        auto object = operations.at(i).object;
+    auto numParts = calcNumScanParts(data);
+    auto blockSize = toInt(blockDim.x);
+    auto partition = calcBlockPartition(operations.getNumEntries() * numParts);
+    for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
+        auto object = operations.at(index / numParts).object;
         auto isTriggered = shouldScan(data, object);
         auto relocate = shouldRelocateLastMatch(object);
         if (threadIdx.x == 0) {
             state.lookupResult = NoMatch;
-            state.seedAngle = isTriggered && !relocate ? data.primaryNumberGen.random(360.0f) : 0.0f;
+            state.seedAngle = calcSeedAngle(data, object);
             state.numNearSameCreatureCells = 0;
         }
         __syncthreads();
 
         if (isTriggered) {
+            ScanLane lane{index % numParts * blockSize + toInt(threadIdx.x), numParts * blockSize};
             if (relocate) {
                 relocateLastMatch(data, object, state.lookupResult, lane);
             } else {
@@ -225,21 +153,27 @@ __inline__ __device__ void SensorProcessor::process(SimulationData& data)
         __syncthreads();
 
         if (threadIdx.x == 0) {
-            publish(data, operations.at(i), state.lookupResult);
+            data.sensorScanResults.at(index) = state.lookupResult;
         }
         __syncthreads();
     }
 }
-#endif
 
-// Must run after the matches have been published
-__inline__ __device__ void SensorProcessor::registerDetections(SimulationData& data)
+__inline__ __device__ void SensorProcessor::publishAndRegisterDetections(SimulationData& data)
 {
+    __shared__ bool withDetections;
+
     auto& operations = data.cellTypeOperations[CellType_Sensor];
+    auto numParts = calcNumScanParts(data);
     auto partition = calcBlockPartition(operations.getNumEntries());
-    for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        auto object = operations.at(i).object;
-        if (object != nullptr) {
+    for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
+        auto object = operations.at(index).object;
+        if (threadIdx.x == 0) {
+            withDetections = publish(data, object, getBestScanResult(data, index, numParts));
+        }
+        __syncthreads();
+
+        if (withDetections) {
             registerDetections(data, object);
         }
         __syncthreads();
@@ -259,6 +193,21 @@ __inline__ __device__ void SensorProcessor::resetSensorDetections(SimulationData
     }
 }
 
+__inline__ __device__ int SensorProcessor::calcNumScanParts(SimulationData& data)
+{
+    auto numOperations = max(1, data.cellTypeOperations[CellType_Sensor].getNumEntries());
+    return max(1, min(NumScanRays / toInt(blockDim.x), data.sensorScanResults.getSize() / numOperations));
+}
+
+__inline__ __device__ uint64_t SensorProcessor::getBestScanResult(SimulationData& data, int operationIndex, int numScanParts)
+{
+    auto result = NoMatch;
+    for (int part = 0; part < numScanParts; ++part) {
+        result = min(result, data.sensorScanResults.at(operationIndex * numScanParts + part));
+    }
+    return result;
+}
+
 __inline__ __device__ bool SensorProcessor::shouldScan(SimulationData& data, Object* object)
 {
     auto const& cell = object->typeData.cell;
@@ -275,6 +224,15 @@ __inline__ __device__ bool SensorProcessor::shouldRegisterDetections(Object* obj
 {
     auto const& sensor = object->typeData.cell.cellTypeData.sensor;
     return sensor.tagForAttackers && sensor.mode == SensorMode_DetectCreature && sensor.lastMatchAvailable;
+}
+
+// Pseudorandom angle that is the same for all lanes of a scan
+__inline__ __device__ float SensorProcessor::calcSeedAngle(SimulationData& data, Object* object)
+{
+    auto hash = static_cast<uint32_t>(object->id) * 2654435761u ^ static_cast<uint32_t>(*data.timestep) * 2246822519u;
+    hash = (hash ^ (hash >> 15)) * 3266489917u;
+    hash ^= hash >> 16;
+    return 360.0f * toFloat(hash >> 8) / toFloat(1 << 24);
 }
 
 __inline__ __device__ void SensorProcessor::initialScan(SimulationData& data, Object* object, ScanState& state, ScanLane const& lane)
@@ -352,9 +310,6 @@ SensorProcessor::scanCreature(SimulationData& data, Object* object, ScanState& s
 {
     scanCreatureNearRange(data, object, state, lane, startRadius, endRadius);
     __syncthreads();
-#ifdef USE_WEBGPU
-    state.nearRangeResult = state.lookupResult;
-#endif
 
     if (state.lookupResult == NoMatch) {
         scanRays(data, object, state, lane, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
@@ -486,21 +441,17 @@ __inline__ __device__ uint64_t SensorProcessor::getRelocationMatchInfo(Simulatio
     return NoMatch;
 }
 
-// Only operations with detections that have to be registered are kept
-__inline__ __device__ void SensorProcessor::publish(SimulationData& data, CellTypeOperation& operation, uint64_t lookupResult)
+__inline__ __device__ bool SensorProcessor::publish(SimulationData& data, Object* object, uint64_t lookupResult)
 {
-    auto object = operation.object;
-    auto isTriggered = shouldScan(data, object);
-    if (isTriggered) {
-        if (lookupResult != NoMatch && (!shouldRelocateLastMatch(object) || isRelocatedMatchValid(data, object, lookupResult))) {
-            publishMatch(data, object, lookupResult);
-        } else {
-            publishNoMatch(object);
-        }
+    if (!shouldScan(data, object)) {
+        return false;
     }
-    if (!isTriggered || !shouldRegisterDetections(object)) {
-        operation.object = nullptr;
+    if (lookupResult != NoMatch && (!shouldRelocateLastMatch(object) || isRelocatedMatchValid(data, object, lookupResult))) {
+        publishMatch(data, object, lookupResult);
+    } else {
+        publishNoMatch(object);
     }
+    return shouldRegisterDetections(object);
 }
 
 __inline__ __device__ void SensorProcessor::publishMatch(SimulationData& data, Object* object, uint64_t lookupResult)

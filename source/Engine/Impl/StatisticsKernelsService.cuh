@@ -1,7 +1,5 @@
 #pragma once
 
-#include <optional>
-
 #include <Base/Singleton.h>
 
 #include <Engine/Interface/KernelLaunchSettings.h>
@@ -22,7 +20,7 @@ public:
         KernelLaunchSettings const& launchSettings,
         SimulationData const& data,
         SimulationStatistics const& simulationStatistics,
-        std::optional<bool> const& lineageAccumulatorGCNeeded = std::nullopt);  // Is read from the GPU if not given
+        bool lineageAccumulatorGCNeeded);
 
 private:
     StatisticsKernelsService() = default;

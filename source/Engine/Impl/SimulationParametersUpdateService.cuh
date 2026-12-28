@@ -17,6 +17,5 @@ public:
         SimulationParameters const& changedParameters,
         SimulationParametersUpdateConfig const& updateConfig) const;
 
-    bool isUpdateAfterEachTimestepNecessary(SimulationParameters const& parameters) const;
     bool updateSimulationParametersAfterTimestep(SettingsForSimulation& settings);  // Returns true if parameters have been changed
 };

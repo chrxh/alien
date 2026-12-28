@@ -34,15 +34,13 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].init();
     }
-    mutatedGenomes.init();
-    energyParticlesNearSolids.init();
-#ifdef USE_WEBGPU
     energyFlows.init();
+    energyParticlesNearSolids.init();
     energyParticlesWithContact.init();
-    attackerTargets.init();
     genomeMutations.init();
     sensorScanResults.init();
-#endif
+    attackerTargets.init();
+    firstAttackerTargets.init();
 }
 
 namespace
@@ -158,45 +156,37 @@ void SimulationData::free()
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].free();
     }
-    mutatedGenomes.free();
-    energyParticlesNearSolids.free();
-#ifdef USE_WEBGPU
     energyFlows.free();
+    energyParticlesNearSolids.free();
     energyParticlesWithContact.free();
-    attackerTargets.free();
     genomeMutations.free();
     sensorScanResults.free();
-#endif
+    attackerTargets.free();
+    firstAttackerTargets.free();
 }
 
 void SimulationData::resizeAuxiliaryData()
 {
-    auto estimatedMaxActiveCells = entities.objects.getCapacity_host();
-    objectGrid.resize(estimatedMaxActiveCells);
-#ifdef USE_WEBGPU
-    energyFlows.resize(estimatedMaxActiveCells);
-#endif
-    auto estimatedMaxActiveParticles = entities.energies.getCapacity_host();
-    energyParticleGrid.resize(estimatedMaxActiveParticles);
+    auto maxObjects = entities.objects.getCapacity_host();
+    objectGrid.resize(maxObjects);
+    energyFlows.resize(maxObjects);
+    auto maxEnergyParticles = entities.energies.getCapacity_host();
+    energyParticleGrid.resize(maxEnergyParticles);
 
-    auto upperBoundDynamicMemory =
-        (sizeof(StructuralOperation) + sizeof(CellTypeOperation) * CellType_Count + sizeof(Genome*) + 200) * (estimatedMaxActiveCells + 1000)  // Heuristics
-        + sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesNearSolids
-#ifdef USE_WEBGPU
-    upperBoundDynamicMemory += sizeof(int) * estimatedMaxActiveParticles + GpuMemoryAlignmentBytes;  // For energyParticlesWithContact
-#endif
-    processMemory.resize(upperBoundDynamicMemory);
+    auto constexpr NumSubArrays = CellType_Count + 7;
+    processMemory.resize(
+        sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects) + sizeof(CellTypeOperation) * CellType_Count * maxObjects
+        + sizeof(int) * 2 * maxEnergyParticles  // For energyParticlesNearSolids and energyParticlesWithContact
+        + sizeof(GenomeMutation) * maxObjects + sizeof(uint64_t) * calcMaxSensorScanResults(maxObjects)
+        + sizeof(AttackerTarget) * calcMaxAttackerTargets(maxObjects) + sizeof(int) * maxObjects  // For attackerTargets and firstAttackerTargets
+        + GpuMemoryAlignmentBytes * NumSubArrays + 1);
 }
 
 template <typename Entity>
 void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<Entity>& targetArray, uint64_t additionalEntities, bool memoryExhausted)
 {
     if (sourceArray.shouldResize_host(additionalEntities, memoryExhausted)) {
-#ifdef USE_WEBGPU
-        auto currentSize = sourceArray.getNumEntries_host();
-#else
-        auto currentSize = memoryExhausted ? sourceArray.getNumEntries_host() : sourceArray.getCapacity_host();
-#endif
+        auto currentSize = ArrayCapacityHelper::getSizeToEnlarge(sourceArray.getNumEntries_host(), sourceArray.getCapacity_host(), memoryExhausted);
         targetArray.resize(ArrayCapacityHelper::calcCapacity<Entity>(currentSize + additionalEntities, memoryExhausted));
     }
 }

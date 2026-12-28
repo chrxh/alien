@@ -8,8 +8,8 @@
 class MuscleProcessor
 {
 public:
-    // The modes are distributed among two kernels in browsers because they need long to compile them in a single one
-    template <bool WithBending = true, bool WithMovement = true>
+    // Processes either the bending muscles or the ones for movement
+    template <bool Bending>
     __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& statistics);
 
     __inline__ __device__ static float getInitialAngleFromPrevious(
@@ -19,7 +19,7 @@ public:
 
 private:
     __inline__ __device__ static bool isBending(Object* object);
-    template <bool WithBending, bool WithMovement>
+    template <bool Bending>
     __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object);
 
     __inline__ __device__ static void autoBending(SimulationData& data, SimulationStatistics& statistics, Object* object);
@@ -60,15 +60,15 @@ private:
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
-template <bool WithBending, bool WithMovement>
+template <bool Bending>
 __device__ __inline__ void MuscleProcessor::process(SimulationData& data, SimulationStatistics& statistics)
 {
     auto& operations = data.cellTypeOperations[CellType_Muscle];
     auto partition = calcSystemThreadPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
         auto object = operations.at(i).object;
-        if ((WithBending && WithMovement) || isBending(object) == WithBending) {
-            processCell<WithBending, WithMovement>(data, statistics, object);
+        if (isBending(object) == Bending) {
+            processCell<Bending>(data, statistics, object);
         }
     }
 }
@@ -118,7 +118,7 @@ __device__ __inline__ void MuscleProcessor::restoreInitialAngleFromPrevious(Obje
     }
 }
 
-template <bool WithBending, bool WithMovement>
+template <bool Bending>
 __device__ __inline__ void MuscleProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object)
 {
     if (object->isStatic()) {
@@ -127,37 +127,31 @@ __device__ __inline__ void MuscleProcessor::processCell(SimulationData& data, Si
     object->typeData.cell.cellTypeData.muscle.lastMovementX = 0;
     object->typeData.cell.cellTypeData.muscle.lastMovementY = 0;
 
-    switch (object->typeData.cell.cellTypeData.muscle.mode % MuscleMode_Count) {
-    case MuscleMode_AutoBending: {
-        if constexpr (WithBending) {
+    auto mode = object->typeData.cell.cellTypeData.muscle.mode % MuscleMode_Count;
+    if constexpr (Bending) {
+        switch (mode) {
+        case MuscleMode_AutoBending: {
             autoBending(data, statistics, object);
-        }
-    } break;
-    case MuscleMode_ManualBending: {
-        if constexpr (WithBending) {
+        } break;
+        case MuscleMode_ManualBending: {
             manualBending(data, statistics, object);
-        }
-    } break;
-    case MuscleMode_AngleBending: {
-        if constexpr (WithBending) {
+        } break;
+        case MuscleMode_AngleBending: {
             angleBending(data, statistics, object);
+        } break;
         }
-    } break;
-    case MuscleMode_AutoCrawling: {
-        if constexpr (WithMovement) {
+    } else {
+        switch (mode) {
+        case MuscleMode_AutoCrawling: {
             autoCrawling(data, statistics, object);
-        }
-    } break;
-    case MuscleMode_ManualCrawling: {
-        if constexpr (WithMovement) {
+        } break;
+        case MuscleMode_ManualCrawling: {
             manualCrawling(data, statistics, object);
-        }
-    } break;
-    case MuscleMode_DirectMovement: {
-        if constexpr (WithMovement) {
+        } break;
+        case MuscleMode_DirectMovement: {
             directMovement(data, statistics, object);
+        } break;
         }
-    } break;
     }
 }
 
@@ -269,8 +263,7 @@ __inline__ __device__ void MuscleProcessor::autoBending(SimulationData& data, Si
     } else {
         angleDelta *= powf(1.0f - forwardBackwardRatio, 4.0f);
     }
-    auto acceleration =
-        direction * angleDelta * cudaSimulationParameters.muscleBendingAcceleration.value[object->color] / 10.0f;
+    auto acceleration = direction * angleDelta * cudaSimulationParameters.muscleBendingAcceleration.value[object->color] / 10.0f;
     applyAcceleration(statistics, object, acceleration);
 
     radiate(data, object, activation * executedFraction);
@@ -363,8 +356,7 @@ __inline__ __device__ void MuscleProcessor::manualBending(SimulationData& data, 
     } else {
         angleDelta *= powf(bending.forwardBackwardRatio, 4.0f);
     }
-    auto acceleration =
-        direction * angleDelta * cudaSimulationParameters.muscleBendingAcceleration.value[object->color] / 10.0f;
+    auto acceleration = direction * angleDelta * cudaSimulationParameters.muscleBendingAcceleration.value[object->color] / 10.0f;
     applyAcceleration(statistics, object, acceleration);
 
     radiate(data, object, activation * executedFraction);
