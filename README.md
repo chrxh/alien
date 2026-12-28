@@ -131,7 +131,7 @@ The quickest way into ALIEN is your browser. There is nothing to install and no 
 | **Perfect for**             | exploring worlds and building your own | big worlds and long experiments |
 | **Installation**            | not needed | with a small installer |
 | **Graphics card**           | almost any modern one | NVIDIA GeForce GTX 16, RTX 20 or newer |
-| **Speed**                   | smooth in smaller worlds | two to three times as fast |
+| **Performance**             | 1× | 2× to 3× on the same graphics card |
 | **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
 | **[Work with AI agents](resources/docs/ai-agents.md)** | – | ✅ |
 | **Record videos**           | – | ✅ |
