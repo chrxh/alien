@@ -142,6 +142,7 @@ add_executable(EngineInterfaceTests)
 add_executable(McpToolsTests)
 add_executable(NetworkTests)
 add_executable(PersisterTests)
+add_executable(VideoTests)
 
 add_subdirectory(source/Apps/Alien)
 add_subdirectory(source/Base)
@@ -168,6 +169,11 @@ add_subdirectory(source/Persister/Interface/Tests)
 add_subdirectory(source/Rendering/Impl/Shaders)
 add_subdirectory(source/Rendering/Interface)
 add_subdirectory(source/Video)
+add_subdirectory(source/Video/Tests)
+
+target_sources(Video PRIVATE
+    ${WEBGPU_DIR}/platform/Mp4Writer.cpp
+    ${WEBGPU_DIR}/platform/WebVideoEncoder.cpp)
 
 # The renderer of the desktop version on top of a WebGPU implementation of the part of the Vulkan API that it uses. The files in
 # WEBGPU_DIR/rendering replace those that create the device, the shaders and the frames.
@@ -218,7 +224,7 @@ alien_configure_web_executable(alien -sEXIT_RUNTIME -lidbfs.js
     "SHELL:--pre-js ${WEBGPU_DIR}/page/storage.js")
 file(GLOB_RECURSE RESOURCE_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/*)
 set_property(TARGET alien APPEND PROPERTY LINK_DEPENDS ${ALIEN_PAGE} ${WEBGPU_DIR}/page/storage.js ${RESOURCE_FILES})
-foreach(target BaseTests DataTests EngineTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests)
+foreach(target BaseTests DataTests EngineTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests VideoTests)
     alien_configure_web_executable(${target} -sEXIT_RUNTIME "SHELL:--shell-file ${WEBGPU_DIR}/page/tests.html")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${WEBGPU_DIR}/page/tests.html)
 endforeach()

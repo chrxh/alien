@@ -71,7 +71,7 @@ jobs:
 
     - name: Run tests
       run: |
-        for suite in BaseTests DataTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests; do
+        for suite in BaseTests DataTests EngineInterfaceTests McpToolsTests NetworkTests PersisterTests VideoTests; do
           python3 external/webgpu/run_tests.py build-web "$suite"
         done
 

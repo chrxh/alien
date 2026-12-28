@@ -13,8 +13,8 @@
 
 #include "Definitions.h"
 
-// Encodes images into a video file on an own thread. On Windows, Media Foundation writes an MP4 file with H.264. Other systems pipe the
-// images to ffmpeg, which needs to be installed.
+// Encodes images into a video file on an own thread. On Windows, Media Foundation writes an MP4 file with H.264, in browsers WebCodecs does
+// the encoding. Other systems pipe the images to ffmpeg, which needs to be installed.
 class _VideoWriter
 {
 public:

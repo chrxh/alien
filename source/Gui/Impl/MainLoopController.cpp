@@ -719,11 +719,9 @@ void MainLoopController::processMenubarIntern()
     AlienGui::BeginMenu(" " ICON_FA_TOOLS "  Tools ", _toolsMenuOpened);
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Mass operations").keyAlt(true).key(ImGuiKey_H), [&] { MassEditDialog::get().open(); });
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Image converter").keyAlt(true).key(ImGuiKey_Y), [&] { ImageToPatternDialog::get().show(); });
-    if constexpr (!Const::IsWebApplication) {
-        AlienGui::MenuItem(
-            AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
-            [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
-    }
+    AlienGui::MenuItem(
+        AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
+        [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
     AlienGui::EndMenu();
 
     AlienGui::BeginMenu(" " ICON_FA_COG "  Settings ", _settingsMenuOpened, false);
