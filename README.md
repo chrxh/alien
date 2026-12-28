@@ -134,7 +134,7 @@ The quickest way into ALIEN is your browser. There is nothing to install and no 
 | **Performance**             | 1× | 2× to 3× on the same graphics card |
 | **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
 | **[Work with AI agents](resources/docs/ai-agents.md)** | – | ✅ |
-| **Record videos**           | – | ✅ |
+| **Record videos**           | ✅ | ✅ |
 
 The browser version is still experimental and works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
 
