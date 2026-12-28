@@ -36,6 +36,9 @@ public:
     // Firefox compiles one shader after another and delivers neither pictures nor results in the meantime
     bool isCompilingInParallel() const { return !_isFirefox; }
 
+    // Some kernels hang on Intel GPUs if their loops do not count the iterations
+    bool needsLoopCounters() const { return _isIntel; }
+
     // Time since mapForReading had to deliver a result the last time
     double getIdleMilliseconds() const;
 
@@ -56,6 +59,7 @@ private:
     std::string _error;
     bool _deviceLost = false;
     bool _isFirefox = false;
+    bool _isIntel = false;
     int _numMissingResults = 0;
     double _lastResultTime = 0;
 };
