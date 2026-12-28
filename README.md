@@ -142,7 +142,7 @@ Not sure which graphics card you have? Then simply start with the browser. The W
 
 Both versions open a short guide at the first start, which leads you to your first living world. If something does not work, have a look at [Troubleshooting](#-troubleshooting).
 
-### For long experiments
+### Command line and cloud
 
 ALIEN can also work without a window. The program `alien-cli` runs a simulation for hours or days and saves the result, on your own computer or on a rented one with a powerful graphics card.
 
