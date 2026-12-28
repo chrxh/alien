@@ -9,7 +9,7 @@ and the conditions for open-ended evolution
 
 <p align="center">
 <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a>&nbsp;&nbsp;
-<a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a>
+<a href="https://app.alien-project.org"><img src=".github/images/startInBrowserExperimental.svg" alt="Start in browser (experimental)" height="48"></a>
 </p>
 
 <p align="center">
