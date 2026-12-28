@@ -121,8 +121,8 @@ _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimul
     SimulationKernelsService::get().init();
 
     // Default array sizes for empty simulation (will be resized later if not sufficient)
-    _cudaSimulationData->resizeObjectsAndTempObjects({100000, 100000, 10000000, 1000});
-    _cudaPreviewData->resizeObjectsAndTempObjects(PreviewCapacityGpu);
+    _cudaSimulationData->resizeEmptyArrays({100000, 100000, 10000000, 1000});
+    _cudaPreviewData->resizeEmptyArrays(PreviewCapacityGpu);
 
     auto memory = CudaMemoryManager::getInstance().getSizeOfAcquiredMemory();
     log(Priority::Important, std::to_string(memory / (1024 * 1024)) + " MB GPU memory used");
@@ -557,7 +557,7 @@ void _SimulationCudaFacade::resizeArraysIfNecessary(ArraySizesForGpuEntities con
 
     // A larger heap needs to be cleaned up less often
     auto sizeDeltaWithReserve = sizeDelta;
-    sizeDeltaWithReserve.heap += sizeDelta.objectArray * (sizeof(Object) + GpuMemoryAlignmentBytes);
+    sizeDeltaWithReserve.heap += Heap::calcNumBytes<Object>(sizeDelta.objectArray);
 
     if (!_cudaSimulationData->shouldResize(_memoryExhausted ? sizeDelta : sizeDeltaWithReserve, _memoryExhausted)) {
         return;
@@ -1248,41 +1248,37 @@ void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDel
     log(Priority::Important, "resize arrays");
 
     auto origCapacities = _cudaSimulationData->getCapacities();
-    auto hasData = !_cudaSimulationData->isEmpty();
-    auto isDataInTempArrays = false;
+    auto enlargedCapacities = _cudaSimulationData->calcEnlargedCapacities(sizeDelta, memoryExhausted);
 
-    auto adoptTempCapacities = [&] {
-        if (hasData) {
-            GarbageCollectorKernelsService::get().copyArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
-            isDataInTempArrays = true;
-            syncAndCheck();
-        }
-        _cudaSimulationData->resizeObjectsByMatchingTempObjects();
-        if (hasData) {
-            GarbageCollectorKernelsService::get().swapArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
-            isDataInTempArrays = false;
-            syncAndCheck();
-        }
+    GarbageCollectorKernelsService::get().cleanupAfterDataManipulation(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
+    syncAndCheck();
+
+    auto origHeap = _cudaSimulationData->entities.heap.getArray_host();
+    auto changeCapacities = [&](ArraySizesForGpuEntities const& capacities) {
+        _cudaSimulationData->processMemory.freeContent();
+        GarbageCollectorKernelsService::get().changeCapacities(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), capacities);
+        _cudaSimulationData->resizeAuxiliaryData();
+    };
+    auto relocateHeapPointers = [&] {
+        GarbageCollectorKernelsService::get().relocateHeapPointers(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), origHeap);
+        syncAndCheck();
     };
 
     try {
-        _cudaSimulationData->resizeTempObjects(sizeDelta, memoryExhausted);
-        adoptTempCapacities();
+        changeCapacities(enlargedCapacities);
         checkMemoryForTransfer();
     } catch (MemoryAllocationException const&) {
 
         // The simulation continues with the previous capacities
-        if (isDataInTempArrays) {
-            GarbageCollectorKernelsService::get().swapArrays(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
-        }
         try {
-            _cudaSimulationData->setTempCapacities(origCapacities);
-            adoptTempCapacities();
+            changeCapacities(origCapacities);
         } catch (MemoryAllocationException const& exception) {
             throw AlienException(exception.what());  // The simulation has lost its memory
         }
+        relocateHeapPointers();
         throw;
     }
+    relocateHeapPointers();
 
     auto cellArraySize = _cudaSimulationData->entities.objects.getCapacity_host();
     auto particleArraySize = _cudaSimulationData->entities.energies.getCapacity_host();

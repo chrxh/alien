@@ -12,7 +12,6 @@
 #include "Definitions.cuh"
 #include "HashSet.cuh"
 #include "Macros.cuh"
-#include "Util.cuh"
 
 template <typename T>
 __device__ __host__ inline float toFloat(T value)

@@ -1273,9 +1273,9 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto& object = objects.at(index);
         if (object->type == ObjectType_Cell) {
-            heapBytes += sizeof(NeuralNet) + GpuMemoryAlignmentBytes;
+            heapBytes += Heap::calcNumBytes<NeuralNet>(1);
             if (object->typeData.cell.cellType == CellType_Memory) {
-                heapBytes += sizeof(SignalEntry) * object->typeData.cell.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                heapBytes += Heap::calcNumBytes<SignalEntry>(object->typeData.cell.cellTypeData.memory.numSignalEntries);
             }
             if (object->typeData.cell.creature) {
                 auto const& creature = object->typeData.cell.creature;
@@ -1290,7 +1290,7 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
                             for (int k = 0; k < gene.numNodes; ++k) {
                                 auto& node = gene.nodes[k];
                                 if (node.cellType == CellType_Memory) {
-                                    heapBytes += sizeof(SignalEntryGenome) * node.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                                    heapBytes += Heap::calcNumBytes<SignalEntryGenome>(node.cellTypeData.memory.numSignalEntries);
                                 }
                             }
                         }
@@ -1316,7 +1316,7 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
     auto const spawningPointPartition = calcSystemThreadPartition(spawningPoints.getNumEntries());
     for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
         auto const& spawningPoint = spawningPoints.at(index);
-        spawningPointHeapBytes += sizeof(SpawningPointGenomeTO) * spawningPoint->numGenomes + GpuMemoryAlignmentBytes;
+        spawningPointHeapBytes += sizeof(SpawningPointGenomeTO) * spawningPoint->numGenomes + alignof(SpawningPointGenomeTO);
         for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
             auto const& genome = spawningPoint->genomes[i].genome;
             ++numSpawningPointGenomes;
@@ -1327,7 +1327,7 @@ __global__ void cudaEstimateCapacityNeededForTO_step2(SimulationData data, Array
                 for (int k = 0; k < gene.numNodes; ++k) {
                     auto const& node = gene.nodes[k];
                     if (node.cellType == CellType_Memory) {
-                        spawningPointHeapBytes += sizeof(SignalEntryGenome) * node.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                        spawningPointHeapBytes += Heap::calcNumBytes<SignalEntryGenome>(node.cellTypeData.memory.numSignalEntries);
                     }
                 }
             }
@@ -1348,10 +1348,10 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         // There is one array with all objects, one with genes per genome and one with nodes per gene
         alienAtomicAdd64(
             &arraySizes->heap,
-            *to.numObjects * sizeof(Object) + GpuMemoryAlignmentBytes + *to.numEnergyParticles * (sizeof(Energy) + GpuMemoryAlignmentBytes)
-                + *to.numCreatures * (sizeof(Creature) + GpuMemoryAlignmentBytes) + *to.numGenomes * (sizeof(Genome) + 2 * GpuMemoryAlignmentBytes)
+            Heap::calcNumBytes<Object>(*to.numObjects) + *to.numEnergyParticles * Heap::calcNumBytes<Energy>(1)
+                + *to.numCreatures * Heap::calcNumBytes<Creature>(1) + *to.numGenomes * (Heap::calcNumBytes<Genome>(1) + GpuMemoryAlignmentBytes)
                 + *to.numGenes * (sizeof(Gene) + GpuMemoryAlignmentBytes) + *to.numNodes * sizeof(Node)
-                + *to.numSpawningPoints * (sizeof(SpawningPoint) + GpuMemoryAlignmentBytes));
+                + *to.numSpawningPoints * Heap::calcNumBytes<SpawningPoint>(1));
     }
 
     {
@@ -1360,9 +1360,9 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             auto& objectTO = to.objects[index];
             if (objectTO.type == ObjectType_Cell) {
-                heapBytes += sizeof(NeuralNet) + GpuMemoryAlignmentBytes;
+                heapBytes += Heap::calcNumBytes<NeuralNet>(1);
                 if (objectTO.typeData.cell.cellType == CellType_Memory) {
-                    heapBytes += sizeof(SignalEntry) * objectTO.typeData.cell.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                    heapBytes += Heap::calcNumBytes<SignalEntry>(objectTO.typeData.cell.cellTypeData.memory.numSignalEntries);
                 }
             }
         }
@@ -1375,7 +1375,7 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
             auto& nodeTO = to.nodes[index];
             if (nodeTO.cellType == CellType_Memory) {
-                heapBytes += sizeof(SignalEntryGenome) * nodeTO.cellTypeData.memory.numSignalEntries + GpuMemoryAlignmentBytes;
+                heapBytes += Heap::calcNumBytes<SignalEntryGenome>(nodeTO.cellTypeData.memory.numSignalEntries);
             }
         }
         alienAtomicAdd64(&arraySizes->heap, heapBytes);
@@ -1385,7 +1385,7 @@ __global__ void cudaEstimateCapacityNeededForGpu(TOs to, ArraySizesForGpuEntitie
         auto partition = calcSystemThreadPartition(*to.numSpawningPoints);
         uint64_t heapBytes = 0;
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-            heapBytes += sizeof(SpawningPointGenome) * to.spawningPoints[index].numGenomes + GpuMemoryAlignmentBytes;
+            heapBytes += Heap::calcNumBytes<SpawningPointGenome>(to.spawningPoints[index].numGenomes);
         }
         alienAtomicAdd64(&arraySizes->heap, heapBytes);
     }

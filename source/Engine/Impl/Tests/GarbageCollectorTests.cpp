@@ -200,7 +200,18 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_cellsAndPar
                                         .vel({numberGen.getRandomFloat(-1.0f, 1.0f), numberGen.getRandomFloat(-1.0f, 1.0f)})
                                         .energy(numberGen.getRandomFloat(0.0f, 100.0f)));
     }
-    _simulationFacade->setSimulationData(data);
+    std::vector<ObjectDesc> cells;
+    for (int i = 0; i < 50; ++i) {
+        cells.emplace_back(ObjectDesc().pos({200.0f + toFloat(i), 100.0f}).type(CellDesc().cellType(MemoryDesc().signalEntries({SignalEntryDesc()}))));
+    }
+    auto genome = GenomeDesc().genes({GeneDesc().nodes({NodeDesc().cellType(MemoryGenomeDesc().signalEntries({SignalEntryGenomeDesc()})), NodeDesc()})});
+    data.addCreature(cells, CreatureDesc(), genome);
+
+    auto dataWithRemovedObjects = CreatorService::get().createHexagon(CreatorService::ObjectProperties(), {500.0f, 500.0f}, 10, 1.0f);
+    dataWithRemovedObjects.add(ContentDesc(data), false);
+    _simulationFacade->setSimulationData(dataWithRemovedObjects);
+    _simulationFacade->setSelection({450.0f, 450.0f}, {550.0f, 550.0f});
+    _simulationFacade->removeSelectedObjects(true);
 
     switch (cleanupAction) {
     case CleanupAction::CleanupAfterTimestep:
@@ -210,10 +221,11 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_cellsAndPar
         _simulationFacade->testOnly_cleanupAfterDataManipulation();
         break;
     case CleanupAction::ResizeArrays:
-        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 10000000});
         break;
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
+    EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
 }
 
 TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
@@ -247,7 +259,7 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointsWithMemoryNodes)
         break;
     case CleanupAction::ResizeArrays:
         _simulationFacade->testOnly_resizeArrays(
-            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 10000000, .spawningPointArray = 100000});
         break;
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
@@ -276,7 +288,7 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, spawningPointWithManyGenomes)
         break;
     case CleanupAction::ResizeArrays:
         _simulationFacade->testOnly_resizeArrays(
-            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 10000000, .spawningPointArray = 100000});
         break;
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
@@ -306,7 +318,7 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, boundConstructorFollowsSpawningP
         break;
     case CleanupAction::ResizeArrays:
         _simulationFacade->testOnly_resizeArrays(
-            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000, .spawningPointArray = 100000});
+            ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 10000000, .spawningPointArray = 100000});
         break;
     }
     _simulationFacade->changeSpawningPoint(spawningPoint.numConcatenations(5));
@@ -345,7 +357,7 @@ TEST_P(GarbageCollectorTests_AllCleanupActions, cleanupAfterTimestep_memoryCells
         _simulationFacade->testOnly_cleanupAfterDataManipulation();
         break;
     case CleanupAction::ResizeArrays:
-        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 1000000});
+        _simulationFacade->testOnly_resizeArrays(ArraySizesForGpuEntities{.objectArray = 1000, .energyArray = 1000, .heap = 10000000});
         break;
     }
     EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());

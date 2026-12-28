@@ -69,6 +69,12 @@ namespace
         return LaunchConfig{std::max(1, numBlocks / 16), NEURAL_NET_INPUTS};
     }
 
+    LaunchConfig calcAdoptionLaunchConfig(int numBlocks)
+    {
+        auto constexpr BlockSize = 128;
+        return LaunchConfig{std::max(1, numBlocks / 16), BlockSize};
+    }
+
     void launchConnectionForcesKernel(cudaStream_t stream, int numBlocks, SimulationData const& data, bool calcAngularForces, bool tearOverstretchedConnections)
     {
         LaunchConfig launchConfig{numBlocks, 16};
@@ -210,6 +216,7 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep5), LaunchConfig{numBlocks, 8}, _stream, data);
 
     launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+    launchKernel(KERNEL(cudaAdoptRemainingObjectsAndEnergies), calcAdoptionLaunchConfig(numBlocks), _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
 }
 
@@ -334,6 +341,7 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep4), LaunchConfig{numBlocks, 8}, _stream, data);
 
         launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaAdoptRemainingObjectsAndEnergies), calcAdoptionLaunchConfig(numBlocks), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
     } else {
         launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
@@ -381,6 +389,7 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_structuralOperations_substep4), LaunchConfig{numBlocks, 8}, _stream, data);
 
         launchKernel(KERNEL(cudaCleanupGridsAndPointerArrays), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaAdoptRemainingObjectsAndEnergies), calcAdoptionLaunchConfig(numBlocks), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_finish), LaunchConfig{1, 1}, _stream, data, _cudaTimestepResult);
     }
 }

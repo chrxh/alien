@@ -65,21 +65,26 @@ public:
 
     __host__ __inline__ void resize(uint64_t newSize) const
     {
-        auto size = getCapacity_host();
-
-        if (size == newSize) {
+        if (getCapacity_host() == newSize) {
             return;
         }
-        if (size > 0) {
-            T* data;
-            CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&data, _data, sizeof(T*), cudaMemcpyDeviceToHost));
-            CudaMemoryManager::getInstance().freeMemory(data);
-            CHECK_FOR_DEVICE_ERRORS(cudaMemset(_capacity, 0, sizeof(uint64_t)));  // The allocation may fail
-        }
+        freeContent();  // The allocation may fail
         T* newData;
         CudaMemoryManager::getInstance().acquireArrayMemory<T>(newSize, newData);
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_data, &newData, sizeof(T*), cudaMemcpyHostToDevice));
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_capacity, &newSize, sizeof(uint64_t), cudaMemcpyHostToDevice));
+        setContent(newData, newSize);
+    }
+
+    __host__ __inline__ void freeContent() const
+    {
+        auto data = getArray_host();
+        CudaMemoryManager::getInstance().freeMemory(data);
+        setContent(nullptr, 0);
+    }
+
+    __host__ __inline__ void setContent(T* data, uint64_t capacity) const
+    {
+        setArray_host(data);
+        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_capacity, &capacity, sizeof(uint64_t), cudaMemcpyHostToDevice));
     }
 
     __host__ __inline__ T* getArray_host() const
@@ -131,13 +136,6 @@ public:
     __device__ __inline__ uint64_t getNumOrigEntries() const { return CounterHelper::load(_numOrigEntries); }
     __device__ __inline__ uint64_t saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
 
-    __device__ __inline__ void swapContent(Array& other)
-    {
-        swapValues(*_capacity, *other._capacity);
-        swapValues(*_numEntries, *other._numEntries);
-        swapValues(*_data, *other._data);
-    }
-
     __device__ __inline__ void reset()
     {
         *_numEntries = 0;
@@ -184,14 +182,18 @@ class Heap : public Array<uint8_t>
 {
 public:
     template <typename T>
+    __host__ __device__ __inline__ static uint64_t calcNumBytes(uint64_t numElements)
+    {
+        return (numElements * sizeof(T) + GpuMemoryAlignmentBytes - 1) / GpuMemoryAlignmentBytes * GpuMemoryAlignmentBytes;
+    }
+
+    template <typename T>
     __device__ __inline__ T* getTypedSubArray(uint64_t numElements)
     {
         if (0 == numElements) {
             return nullptr;
         }
-        uint64_t size = numElements * sizeof(T);
-        size = size + GpuMemoryAlignmentBytes - (size % GpuMemoryAlignmentBytes);
-        return reinterpret_cast<T*>(getSubArray(size));
+        return reinterpret_cast<T*>(getSubArray(calcNumBytes<T>(numElements)));
     }
 
     __device__ __inline__ uint8_t* getRawSubArray(uint64_t size)
@@ -199,8 +201,7 @@ public:
         if (0 == size) {
             return nullptr;
         }
-        size = size + GpuMemoryAlignmentBytes - (size % GpuMemoryAlignmentBytes);
-        return getSubArray(size);
+        return getSubArray(calcNumBytes<uint8_t>(size));
     }
 
     template <typename T>

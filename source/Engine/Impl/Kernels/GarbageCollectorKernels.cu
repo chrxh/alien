@@ -1,108 +1,10 @@
 ﻿#include "GarbageCollectorKernels.cuh"
-
-#ifdef ALIEN_WEBGPU_KERNELS
-template void cudaCleanupPointerArray<Energy*>(Array<Energy*>, Array<Energy*>);
-template void cudaCleanupPointerArray<Object*>(Array<Object*>, Array<Object*>);
-template void cudaCleanupPointerArray<SpawningPoint*>(Array<SpawningPoint*>, Array<SpawningPoint*>);
-#endif
+#include "HeapCompactor.cuh"
+#include "PointerArrayCompactor.cuh"
 
 __global__ void cudaPreparePointerArraysForCleanup(SimulationData data)
 {
-    data.tempEntities.energies.reset();
-    data.tempEntities.objects.reset();
-    data.tempEntities.spawningPoints.reset();
-}
-
-__global__ void cudaPrepareHeapForCleanup(SimulationData data)
-{
-    data.tempEntities.heap.reset();
-}
-
-__global__ void cudaCleanupCellsStep1(Array<Object*> objects, Heap newHeap)
-{
-    // Assumes that cellPointers are already cleaned up
-    auto objectPartition = calcSystemThreadPartition(objects.getNumEntries());
-
-    int numCellsToCopy = objectPartition.numElements();
-    if (numCellsToCopy > 0) {
-        auto newObjects = newHeap.getTypedSubArray<Object>(numCellsToCopy);
-        auto newHeapStart = newHeap.getArray();
-
-        int newObjectIndex = 0;
-        for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-            auto& object = objects.at(index);
-            auto newObject = &newObjects[newObjectIndex];
-            *newObject = *object;
-
-            object->tempValue1.as_uint64 = reinterpret_cast<uint8_t*>(newObject) - newHeapStart;  // Save index of new cell in old cell
-            object = newObject;
-
-            ++newObjectIndex;
-        }
-    }
-}
-
-__global__ void cudaCleanupCellsStep2(Array<Object*> cellPointers, Heap newHeap)
-{
-    {
-        auto partition = calcSystemThreadPartition(cellPointers.getNumEntries());
-        auto newHeapStart = newHeap.getArray();
-        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-            auto& object = cellPointers.at(index);
-            for (int i = 0; i < object->numConnections; ++i) {
-                auto& connectedObject = object->connections[i].object;
-                connectedObject = reinterpret_cast<Object*>(newHeapStart + connectedObject->tempValue1.as_uint64);
-            }
-            if (object->type == ObjectType_Cell) {
-                if (object->typeData.cell.constructorAvailable) {
-                    object->typeData.cell.constructor.offspring = nullptr;
-                }
-            }
-        }
-    }
-}
-
-namespace
-{
-    __device__ void copyAndAssignNewHeapData(uint8_t*& data, uint64_t numBytes, Heap& heap)
-    {
-        if (numBytes > 0) {
-            uint8_t* bytes = heap.getRawSubArray(numBytes);
-            for (uint64_t i = 0; i < numBytes; ++i) {
-                bytes[i] = data[i];
-            }
-            data = bytes;
-        }
-    }
-
-    __device__ void copyAndAssignNewHeapData(uint8_t*& target, uint8_t* const& source, uint64_t numBytes, Heap& heap)
-    {
-        if (numBytes > 0) {
-            uint8_t* bytes = heap.getRawSubArray(numBytes);
-            for (uint64_t i = 0; i < numBytes; ++i) {
-                bytes[i] = source[i];
-            }
-            target = bytes;
-        }
-    }
-}
-
-__global__ void cudaCleanupDependentCellData(Array<Object*> cells, Heap newHeap)
-{
-    auto const partition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = cells.at(index);
-        if (object->type == ObjectType_Cell) {
-            copyAndAssignNewHeapData(reinterpret_cast<uint8_t*&>(object->typeData.cell.neuralNetwork), sizeof(*object->typeData.cell.neuralNetwork), newHeap);
-            if (object->typeData.cell.cellType == CellType_Memory) {
-                copyAndAssignNewHeapData(
-                    reinterpret_cast<uint8_t*&>(object->typeData.cell.cellTypeData.memory.signalEntries),
-                    sizeof(SignalEntry) * object->typeData.cell.cellTypeData.memory.numSignalEntries,
-                    newHeap);
-            }
-        }
-    }
+    PointerArrayCompactor::init_oneThread(data);
 }
 
 namespace
@@ -120,38 +22,53 @@ __global__ void cudaCleanupGrids(SimulationData data)
     cleanupGrids(data);
 }
 
-__global__ void cudaCleanupGridsAndPointerArrays(SimulationData data)
+namespace
 {
-    cleanupGrids(data);
-
-    cleanupPointerArray_block(data.entities.energies, data.tempEntities.energies);
-    cleanupPointerArray_block(data.entities.objects, data.tempEntities.objects);
-}
-
-__global__ void cudaSwapPointerArrays(SimulationData data)
-{
-    data.entities.energies.swapContent(data.tempEntities.energies);
-    data.entities.objects.swapContent(data.tempEntities.objects);
-}
-
-__global__ void cudaSwapSpawningPointArrays(SimulationData data)
-{
-    data.entities.spawningPoints.swapContent(data.tempEntities.spawningPoints);
-}
-
-__global__ void cudaSetNewSpawningPointIndices(Array<SpawningPoint*> newSpawningPoints)
-{
-    auto const partition = calcSystemThreadPartition(newSpawningPoints.getNumEntries());
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        newSpawningPoints.at(index)->newIndex = static_cast<uint32_t>(index);
+    __device__ __inline__ void cleanupPointerArrays_block(SimulationData& data)
+    {
+        PointerArrayCompactor::collectRemainingEntities_block(data.entities.energies, data.remainingEnergies);
+        PointerArrayCompactor::collectRemainingEntities_block(data.entities.objects, data.remainingObjects);
     }
 }
 
-__global__ void cudaRemapSpawningPointIndices(Array<Object*> cells, Array<SpawningPoint*> oldSpawningPoints)
+__global__ void cudaCleanupPointerArrays(SimulationData data)
 {
-    auto const partition = calcSystemThreadPartition(cells.getNumEntries());
+    cleanupPointerArrays_block(data);
+}
+
+__global__ void cudaCleanupGridsAndPointerArrays(SimulationData data)
+{
+    cleanupGrids(data);
+    cleanupPointerArrays_block(data);
+}
+
+__global__ void cudaAdoptRemainingObjectsAndEnergies(SimulationData data)
+{
+    PointerArrayCompactor::adoptRemainingEntities(data.entities.energies, data.remainingEnergies);
+    PointerArrayCompactor::adoptRemainingEntities(data.entities.objects, data.remainingObjects);
+}
+
+__global__ void cudaAdoptNumRemainingObjectsAndEnergies(SimulationData data)
+{
+    PointerArrayCompactor::adoptNumRemainingEntities_oneThread(data);
+}
+
+__global__ void cudaCleanupSpawningPointArray(SimulationData data)
+{
+    PointerArrayCompactor::collectRemainingEntities_block(data.entities.spawningPoints, data.remainingSpawningPoints);
+
+    auto partition = calcSystemThreadPartition(data.remainingSpawningPoints.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto const& object = cells.at(index);
+        data.remainingSpawningPoints.at(index)->newIndex = static_cast<uint32_t>(index);
+    }
+}
+
+__global__ void cudaRemapSpawningPointIndices(SimulationData data)
+{
+    auto const& spawningPoints = data.entities.spawningPoints;
+    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& object = data.entities.objects.at(index);
         if (object->type != ObjectType_Cell || !object->typeData.cell.constructorAvailable) {
             continue;
         }
@@ -159,178 +76,18 @@ __global__ void cudaRemapSpawningPointIndices(Array<Object*> cells, Array<Spawni
         if (!constructor.hasSpawningPoint()) {
             continue;
         }
-        auto oldSpawningPoint =
-            constructor.spawningPointIndex < oldSpawningPoints.getNumEntries() ? oldSpawningPoints.at(constructor.spawningPointIndex) : nullptr;
-        constructor.spawningPointIndex = oldSpawningPoint != nullptr ? oldSpawningPoint->newIndex : Constructor::SpawningPointIndex_Removed;
+        auto spawningPoint = constructor.spawningPointIndex < spawningPoints.getNumEntries() ? spawningPoints.at(constructor.spawningPointIndex) : nullptr;
+        constructor.spawningPointIndex = spawningPoint != nullptr ? spawningPoint->newIndex : Constructor::SpawningPointIndex_Removed;
     }
 }
 
-__global__ void cudaSwapHeaps(SimulationData data)
+__global__ void cudaAdoptRemainingSpawningPoints(SimulationData data)
 {
-    data.entities.heap.swapContent(data.tempEntities.heap);
-}
+    PointerArrayCompactor::adoptRemainingEntities(data.entities.spawningPoints, data.remainingSpawningPoints);
+    __syncthreads();
 
-
-__global__ void cudaCleanupParticles(Array<Energy*> particlePointers, Heap newHeap)
-{
-    // Assumes that particlePointers are already cleaned up
-    auto partition = calcSystemThreadPartition(particlePointers.getNumEntries());
-
-    int numParticlesToCopy = partition.numElements();
-    if (numParticlesToCopy > 0) {
-        auto newParticles = newHeap.getTypedSubArray<Energy>(numParticlesToCopy);
-
-        int newParticleIndex = 0;
-        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-            auto& particlePointer = particlePointers.at(index);
-            auto& newParticle = newParticles[newParticleIndex];
-            newParticle = *particlePointer;
-            particlePointer = &newParticle;
-
-            ++newParticleIndex;
-        }
-    }
-}
-
-__global__ void cudaPrepareCleanupCreaturesAndGenomes(Array<Object*> cells)
-{
-    auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-        auto& object = cells.at(index);
-        if (object->type == ObjectType_Cell) {
-            object->typeData.cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
-            object->typeData.cell.creature->genome->genomeIndex = VALUE_NOT_SET_UINT64;
-        }
-    }
-}
-
-namespace
-{
-    __device__ Genome* copyGenomeToHeap(Genome* genome, Heap& newHeap)
-    {
-        auto newGenome = newHeap.getTypedSubArray<Genome>(1);
-        *newGenome = *genome;
-
-        auto newGenes = newHeap.getTypedSubArray<Gene>(genome->numGenes);
-        newGenome->genes = newGenes;
-
-        for (int i = 0, j = genome->numGenes; i < j; ++i) {
-            auto const& gene = &genome->genes[i];
-            auto newGene = &newGenes[i];
-            *newGene = *gene;
-
-            auto newNodes = newHeap.getTypedSubArray<Node>(gene->numNodes);
-            newGene->nodes = newNodes;
-
-            for (int k = 0, l = gene->numNodes; k < l; ++k) {
-                auto const& node = &gene->nodes[k];
-                auto newNode = &newNodes[k];
-                *newNode = *node;
-
-                // Copy dependent node data for memory cell type
-                if (node->cellType == CellType_Memory) {
-                    copyAndAssignNewHeapData(
-                        reinterpret_cast<uint8_t*&>(newNode->cellTypeData.memory.signalEntries),
-                        reinterpret_cast<uint8_t*&>(node->cellTypeData.memory.signalEntries),
-                        sizeof(SignalEntryGenome) * newNode->cellTypeData.memory.numSignalEntries,
-                        newHeap);
-                }
-            }
-        }
-        return newGenome;
-    }
-}
-
-__global__ void cudaCleanupGenomesStep1(Array<Object*> cells, Heap newHeap)
-{
-    auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-        auto& object = cells.at(index);
-
-        if (object->type == ObjectType_Cell) {
-            auto const& genome = object->typeData.cell.creature->genome;
-            auto origGenomeIndex = alienAtomicExch64(&genome->genomeIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized
-
-            if (origGenomeIndex == VALUE_NOT_SET_UINT64) {
-                auto newGenome = copyGenomeToHeap(genome, newHeap);
-
-                auto newGenomeIndex = static_cast<uint64_t>(reinterpret_cast<uint8_t*>(newGenome) - newHeap.getArray());
-                alienAtomicExch64(&genome->genomeIndex, newGenomeIndex);
-                newGenome->genomeIndex = newGenomeIndex;
-
-            } else if (origGenomeIndex != 0) {
-                alienAtomicExch64(&genome->genomeIndex, origGenomeIndex);
-            }
-        }
-    }
-}
-
-__global__ void cudacudaCleanupGenomesStep2(Array<Object*> cells, Heap newHeap)
-{
-    auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-        auto& object = cells.at(index);
-        if (object->type == ObjectType_Cell) {
-            object->typeData.cell.creature->genome = &newHeap.atType<Genome>(object->typeData.cell.creature->genome->genomeIndex);
-        }
-    }
-}
-
-__global__ void cudaCleanupSpawningPoints(Array<SpawningPoint*> spawningPoints, Heap newHeap)
-{
-    auto const partition = calcSystemThreadPartition(spawningPoints.getNumEntries());
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& spawningPoint = spawningPoints.at(index);
-        auto newSpawningPoint = newHeap.getTypedSubArray<SpawningPoint>(1);
-        *newSpawningPoint = *spawningPoint;
-        newSpawningPoint->genomes = newHeap.getTypedSubArray<SpawningPointGenome>(spawningPoint->genomesCapacity);
-        for (int i = 0; i < toInt(spawningPoint->numGenomes); ++i) {
-            auto const& entry = spawningPoint->genomes[i];
-            newSpawningPoint->genomes[i] = SpawningPointGenome{copyGenomeToHeap(entry.genome, newHeap), entry.lineageId, entry.generation};
-        }
-        spawningPoint = newSpawningPoint;
-    }
-}
-
-__global__ void cudaCleanupCreaturesStep1(Array<Object*> cells, Heap newHeap)
-{
-    auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-        auto& object = cells.at(index);
-
-        if (object->type == ObjectType_Cell) {
-            auto origCreatureIndex =
-                alienAtomicExch64(&object->typeData.cell.creature->creatureIndex, static_cast<uint64_t>(0));  // 0 = member is currently initialized
-            if (origCreatureIndex == VALUE_NOT_SET_UINT64) {
-                auto newCreature = newHeap.getTypedSubArray<Creature>(1);
-                auto const& creature = object->typeData.cell.creature;
-                *newCreature = *creature;
-                copyAndAssignNewHeapData(
-                    reinterpret_cast<uint8_t*&>(newCreature->detectedBy), sizeof(SensorDetection) * newCreature->detectedByCapacity, newHeap);
-
-                auto newCreatureIndex = static_cast<uint64_t>(reinterpret_cast<uint8_t*>(newCreature) - newHeap.getArray());
-                alienAtomicExch64(&object->typeData.cell.creature->creatureIndex, newCreatureIndex);
-            } else if (origCreatureIndex != 0) {
-                alienAtomicExch64(&object->typeData.cell.creature->creatureIndex, origCreatureIndex);
-            }
-        }
-    }
-}
-
-__global__ void cudaCleanupCreaturesStep2(Array<Object*> cells, Heap newHeap)
-{
-    auto objectPartition = calcSystemThreadPartition(cells.getNumEntries());
-
-    for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
-        auto& object = cells.at(index);
-        if (object->type == ObjectType_Cell) {
-            auto const& creature = object->typeData.cell.creature;
-            object->typeData.cell.creature = &newHeap.atType<Creature>(creature->creatureIndex);
-        }
+    if (0 == threadIdx.x) {
+        data.entities.spawningPoints.setNumEntries(data.remainingSpawningPoints.getNumEntries());
     }
 }
 
@@ -340,5 +97,287 @@ __global__ void cudaCheckIfCleanupIsNecessary(SimulationData data, bool* result)
         *result = true;
     } else {
         *result = false;
+    }
+}
+
+__global__ void cudaClearHeapGranules(SimulationData data)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.clearGranules();
+}
+
+__global__ void cudaMarkHeapGranulesOfObjects(SimulationData data)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+
+    auto partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        compactor.tryMarkAsLive(data.entities.objects.at(index), sizeof(Object));
+    }
+}
+
+namespace
+{
+    __device__ __inline__ uint64_t getNumEntriesAfterGrouping(SimulationData const& data)
+    {
+        return data.entities.heap.getNumEntries() + data.entities.objects.getNumEntries() * sizeof(Object);
+    }
+
+    __device__ __inline__ Object* getGroupedObject(HeapCompactor const& compactor, SimulationData const& data, Object* object)
+    {
+        return reinterpret_cast<Object*>(reinterpret_cast<uint8_t*>(compactor.getNewAddress(object)) + data.entities.heap.getNumEntries());
+    }
+}
+
+__global__ void cudaGroupObjects(SimulationData data)
+{
+    if (getNumEntriesAfterGrouping(data) > data.entities.heap.getCapacity()) {
+        return;
+    }
+    HeapCompactor compactor;
+    compactor.init(data);
+
+    auto partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto& object = data.entities.objects.at(index);
+        auto groupedObject = getGroupedObject(compactor, data, object);
+        *groupedObject = *object;
+        for (int i = 0, numConnections = object->numConnections; i < numConnections; ++i) {
+            groupedObject->connections[i].object = getGroupedObject(compactor, data, object->connections[i].object);
+        }
+        object = groupedObject;
+    }
+}
+
+__global__ void cudaAdoptGroupedObjects(SimulationData data)
+{
+    auto numEntries = getNumEntriesAfterGrouping(data);
+    if (numEntries <= data.entities.heap.getCapacity()) {
+        data.entities.heap.setNumEntries(numEntries);
+    }
+}
+
+namespace
+{
+    class MarkingVisitor
+    {
+    public:
+        __device__ __inline__ void init(SimulationData const& data) { _compactor.init(data); }
+
+        template <typename T>
+        __device__ __inline__ T* visit(T*& pointer, uint64_t numElements = 1)
+        {
+            if (numElements > 0) {
+                _compactor.tryMarkAsLive(pointer, numElements * sizeof(T));
+            }
+            return pointer;
+        }
+
+        template <typename T>
+        __device__ __inline__ T* visitOnce(T*& pointer)
+        {
+            return _compactor.tryMarkAsLive(pointer, sizeof(T)) ? pointer : nullptr;
+        }
+
+    private:
+        HeapCompactor _compactor;
+    };
+
+    class CompactionVisitor
+    {
+    public:
+        __device__ __inline__ void init(SimulationData const& data) { _compactor.init(data); }
+
+        template <typename T>
+        __device__ __inline__ T* visit(T*& pointer, uint64_t numElements = 1)
+        {
+            auto origPointer = pointer;
+            if (numElements > 0) {
+                pointer = _compactor.getNewAddress(origPointer);
+            }
+            return origPointer;
+        }
+
+        template <typename T>
+        __device__ __inline__ T* visitOnce(T*& pointer)
+        {
+            auto origPointer = visit(pointer);
+            return _compactor.tryMarkAsVisited(origPointer) ? origPointer : nullptr;
+        }
+
+    private:
+        HeapCompactor _compactor;
+    };
+
+    class RelocationVisitor
+    {
+    public:
+        __device__ __inline__ void init(SimulationData const& data, uint8_t* origHeap)
+        {
+            _compactor.init(data);
+            _heap = data.entities.heap.getArray();
+            _origHeap = origHeap;
+        }
+
+        template <typename T>
+        __device__ __inline__ T* visit(T*& pointer, uint64_t numElements = 1)
+        {
+            if (numElements > 0) {
+                pointer = reinterpret_cast<T*>(_heap + (reinterpret_cast<uint8_t*>(pointer) - _origHeap));
+            }
+            return pointer;
+        }
+
+        template <typename T>
+        __device__ __inline__ T* visitOnce(T*& pointer)
+        {
+            visit(pointer);
+            return _compactor.tryMarkAsVisited(pointer) ? pointer : nullptr;
+        }
+
+    private:
+        HeapCompactor _compactor;
+        uint8_t* _heap;
+        uint8_t* _origHeap;
+    };
+
+    template <typename Visitor>
+    __device__ __inline__ void visitGenome(Visitor& visitor, Genome*& genomePointer)
+    {
+        auto genome = visitor.visitOnce(genomePointer);
+        if (!genome) {
+            return;
+        }
+        auto genes = visitor.visit(genome->genes, genome->numGenes);
+        for (int i = 0, numGenes = genome->numGenes; i < numGenes; ++i) {
+            auto& gene = genes[i];
+            auto nodes = visitor.visit(gene.nodes, gene.numNodes);
+            for (int j = 0, numNodes = gene.numNodes; j < numNodes; ++j) {
+                auto& node = nodes[j];
+                if (node.cellType == CellType_Memory) {
+                    visitor.visit(node.cellTypeData.memory.signalEntries, node.cellTypeData.memory.numSignalEntries);
+                }
+            }
+        }
+    }
+
+    template <typename Visitor>
+    __device__ __inline__ void visitCell(Visitor& visitor, Cell& cell)
+    {
+        visitor.visit(cell.neuralNetwork);
+        if (cell.cellType == CellType_Memory) {
+            visitor.visit(cell.cellTypeData.memory.signalEntries, cell.cellTypeData.memory.numSignalEntries);
+        }
+        if (cell.constructorAvailable) {
+            cell.constructor.offspring = nullptr;
+        }
+        if (auto creature = visitor.visitOnce(cell.creature)) {
+            visitor.visit(creature->detectedBy, creature->detectedByCapacity);
+            visitGenome(visitor, creature->genome);
+        }
+    }
+
+    template <typename Visitor>
+    __device__ __inline__ void visitHeapPointers(Visitor& visitor, SimulationData& data)
+    {
+        auto energyPartition = calcSystemThreadPartition(data.entities.energies.getNumEntries());
+        for (int index = energyPartition.startIndex; index <= energyPartition.endIndex; index += energyPartition.step) {
+            auto energy = visitor.visit(data.entities.energies.at(index));
+            energy->lastAbsorbedObject = nullptr;
+        }
+
+        auto spawningPointPartition = calcSystemThreadPartition(data.entities.spawningPoints.getNumEntries());
+        for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
+            auto spawningPoint = visitor.visit(data.entities.spawningPoints.at(index));
+            auto genomes = visitor.visit(spawningPoint->genomes, spawningPoint->genomesCapacity);
+            for (int i = 0, numGenomes = toInt(spawningPoint->numGenomes); i < numGenomes; ++i) {
+                visitGenome(visitor, genomes[i].genome);
+            }
+        }
+
+        auto objectPartition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+        for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
+            auto object = visitor.visit(data.entities.objects.at(index));
+            for (int i = 0, numConnections = object->numConnections; i < numConnections; ++i) {
+                visitor.visit(object->connections[i].object);
+            }
+            if (object->type == ObjectType_Cell) {
+                visitCell(visitor, object->typeData.cell);
+            }
+        }
+    }
+}
+
+__global__ void cudaMarkLiveHeapGranules(SimulationData data)
+{
+    MarkingVisitor visitor;
+    visitor.init(data);
+    visitHeapPointers(visitor, data);
+}
+
+__global__ void cudaCountLiveHeapGranules(SimulationData data)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.countLiveGranulesInSections_block();
+}
+
+__global__ void cudaCalcHeapSectionOffsets(SimulationData data, int* numWindows)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.calcSectionOffsets_oneThread();
+    *numWindows = compactor.getNumWindows();
+}
+
+__global__ void cudaCalcHeapWordOffsets(SimulationData data)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.calcWordOffsets();
+}
+
+__global__ void cudaUpdateHeapPointers(SimulationData data)
+{
+    CompactionVisitor visitor;
+    visitor.init(data);
+    visitHeapPointers(visitor, data);
+}
+
+__global__ void cudaCopyLiveHeapGranulesToWindow(SimulationData data, int windowIndex)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.copyLiveGranulesToWindow(windowIndex);
+}
+
+__global__ void cudaCopyWindowToHeap(SimulationData data, int windowIndex)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    compactor.copyWindowToHeap(windowIndex);
+}
+
+__global__ void cudaAdoptNumLiveHeapBytes(SimulationData data)
+{
+    HeapCompactor compactor;
+    compactor.init(data);
+    data.entities.heap.setNumEntries(compactor.getNumLiveBytes());
+}
+
+__global__ void cudaRelocateHeapPointers(SimulationData data, uint8_t* origHeap)
+{
+    RelocationVisitor visitor;
+    visitor.init(data, origHeap);
+    visitHeapPointers(visitor, data);
+}
+
+__global__ void cudaCopyMemory(uint64_t* target, uint64_t const* source, uint64_t numWords)
+{
+    auto step = toUInt64(gridDim.x) * blockDim.x;
+    for (auto index = toUInt64(blockIdx.x) * blockDim.x + threadIdx.x; index < numWords; index += step) {
+        target[index] = source[index];
     }
 }
