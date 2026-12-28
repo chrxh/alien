@@ -11,7 +11,7 @@
     #status[hidden], #loading[hidden], #consent[hidden], #notice[hidden] { display: none; }
     #status.fading { opacity: 0; transition: opacity 0.5s; pointer-events: none; }
     #loading { position: absolute; inset: 0; }
-    #consent { max-width: 620px; text-align: left; line-height: 1.5; }
+    #consent { max-width: 780px; text-align: left; line-height: 1.5; }
     #consent h1 { margin: 0; font-size: 26px; color: #50d0c0; }
     #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
     #consent h2 { margin: 20px 0 4px; font-size: 17px; color: #50d0c0; }
@@ -25,6 +25,13 @@
     #consent summary:hover { background: #16204a; }
     #consent details ul { margin: 4px 14px 12px; }
     #consent a { color: #80c0ff; }
+    #graphics { margin: 16px 0; padding: 12px 16px; border: 2px solid #ffc860; border-radius: 6px; background: #2a2208; }
+    #graphics.fast { padding: 8px 14px; border: 1px solid #50d0c0; background: #0a2430; }
+    #graphics.fast .slow, #graphics:not(.fast) .fast, #graphics[hidden] { display: none; }
+    #graphics h2 { margin: 0 0 4px; color: #ffc860; }
+    #graphics ol { margin: 0 0 8px; padding-left: 20px; }
+    #graphics p.fast, #graphics p:last-child { margin: 0; }
+    #status #graphics button { min-width: 0; margin-left: 10px; padding: 1px 12px; }
     #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
     #consent button { flex: 1; min-width: 180px; }
     #status pre { max-width: 90vw; max-height: 40vh; overflow: auto; text-align: left; font-size: 12px; }
@@ -42,11 +49,20 @@
             <li>Tested on Windows with NVIDIA and AMD graphics cards. Chrome or Edge are recommended.</li>
             <li>The <a href="https://alien-project.org/#download" target="_blank" rel="noopener">desktop version</a> offers full speed, the whole graphics memory, AI agents via MCP and a console mode.</li>
         </ul>
+        <section id="graphics" hidden>
+            <p class="fast">✓ ALIEN will run on <strong></strong>.</p>
+            <h2 class="slow">Important: use your fastest graphics card</h2>
+            <p class="slow">At the moment, ALIEN would run on <strong>an unknown graphics card</strong>. If your computer also has a faster graphics card, the browser needs to be told to use it. Otherwise, ALIEN is slow or does not run at all.</p>
+            <ol class="slow">
+                <li>Copy <code>chrome://flags/#force-high-performance-gpu</code><button id="copyAddress">Copy</button></li>
+                <li>Open it in a new tab, choose “Enabled” and restart the browser.</li>
+            </ol>
+            <p class="slow">Or open the <a href="ms-settings:display-advancedgraphics">graphics settings of Windows</a>, choose “High performance” for your browser and restart it.</p>
+        </section>
         <details>
             <summary>Tips on browsers and graphics cards</summary>
             <ul>
                 <li>Firefox needs about a minute to prepare the simulation after each start.</li>
-                <li>On Windows laptops with two graphics cards, Chrome and Edge usually choose the slower one. To use the faster one, enable <code>chrome://flags/#force-high-performance-gpu</code> and restart the browser.</li>
                 <li>Browsers limit simulations to a few GB of memory.</li>
                 <li>Other browsers, operating systems and graphics cards are untested.</li>
             </ul>
@@ -313,11 +329,41 @@
         }
     });
 
+    // Is empty if WebGL does not use the same graphics card as WebGPU
+    function getGraphicsCardModel(vendor) {
+        const context = new OffscreenCanvas(1, 1).getContext("webgl2", { powerPreference: "high-performance" });
+        const renderer = context?.getParameter(context.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER) ?? "";
+        context?.getExtension("WEBGL_lose_context")?.loseContext();
+        const model = renderer.replace(/\((R|TM)\)/g, "").split(", ")[1]?.replace(/ \(0x.*| Direct3D.*/, "") ?? "";
+        return model.toLowerCase().includes(vendor) ? model : "";
+    }
+
+    // Chrome and Edge ignore on Windows that ALIEN asks for the fastest graphics card
+    async function showGraphicsCard() {
+        if (!/Windows.*Chrome/.test(navigator.userAgent)) {
+            return;
+        }
+        const graphics = document.getElementById("graphics");
+        const copyButton = document.getElementById("copyAddress");
+        copyButton.onclick = async () => {
+            await navigator.clipboard.writeText(graphics.querySelector("code").textContent);
+            copyButton.textContent = "Copied";
+        };
+        const vendor = (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }))?.info.vendor;
+        if (vendor) {
+            const name = getGraphicsCardModel(vendor) || `a graphics card of ${vendor.toUpperCase()}`;
+            graphics.querySelectorAll("strong").forEach((element) => element.textContent = name);
+            graphics.classList.toggle("fast", vendor === "nvidia" || /Radeon.* (RX|Pro|VII)\b/.test(name));
+        }
+        graphics.hidden = false;
+    }
+
     // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
     async function requestStorageConsent() {
         if (!hasStorageConsent()) {
             const consent = document.getElementById("consent");
             consent.hidden = false;
+            showGraphicsCard().catch(console.warn);
             const agreed = await new Promise((resolve) => {
                 document.getElementById("agree").onclick = () => resolve(true);
                 document.getElementById("decline").onclick = () => resolve(false);
