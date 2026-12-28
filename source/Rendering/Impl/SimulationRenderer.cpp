@@ -8,6 +8,7 @@
 #include <format>
 #include <span>
 
+#include <Base/ExceptionHelper.h>
 #include <Base/ExitScopeGuard.h>
 #include <Base/LoggingService.h>
 
@@ -80,11 +81,11 @@ void SimulationRenderer::draw(RenderView const& view)
     }
     // If the memory does not suffice, the frame is finished without the scene
     VulkanFrameRenderer::get().drawScene(
-        [this, view] { _memoryError = catchMemoryError([&] { updateGeometry(view); }); },
+        [this, view] { _memoryError = ExceptionHelper::catchMemoryError([&] { updateGeometry(view); }); },
         [this, view](VkCommandBuffer commandBuffer) {
             VulkanImage* result = nullptr;
             if (!_memoryError) {
-                _memoryError = catchMemoryError([&] {
+                _memoryError = ExceptionHelper::catchMemoryError([&] {
                     auto parameters = _SimulationFacade::get()->getSimulationParameters();
                     result = &selectGraph(view, parameters, false)->execute(commandBuffer, view, parameters);
                 });

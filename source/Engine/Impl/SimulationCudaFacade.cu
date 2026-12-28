@@ -1022,13 +1022,13 @@ namespace
 {
     bool isHeapCleanupNecessary(TimestepResult const& result, bool memoryExhausted)
     {
-        return result.heapSize > calcMaxArrayEntries<uint8_t>(result.heapCapacity, memoryExhausted);
+        return result.heapSize > ArrayCapacityHelper::calcMaxEntries<uint8_t>(result.heapCapacity, memoryExhausted);
     }
 
     bool isArrayCheckNecessary(TimestepResult const& result, bool memoryExhausted)
     {
-        return isHeapCleanupNecessary(result, memoryExhausted) || result.numObjects > calcMaxArrayEntries<Object*>(result.objectCapacity, memoryExhausted)
-            || result.numEnergyParticles > calcMaxArrayEntries<Energy*>(result.energyParticleCapacity, memoryExhausted);
+        return isHeapCleanupNecessary(result, memoryExhausted) || result.numObjects > ArrayCapacityHelper::calcMaxEntries<Object*>(result.objectCapacity, memoryExhausted)
+            || result.numEnergyParticles > ArrayCapacityHelper::calcMaxEntries<Energy*>(result.energyParticleCapacity, memoryExhausted);
     }
 }
 
@@ -1147,7 +1147,7 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
 
     // The heap is only cleaned up after the result of a batch has arrived. The number of timesteps with cell functions until then is limited,
     // so that the content of the heap may grow by at least the same factor in each of them as without batches.
-    auto maxHeapFill = getArrayFillPercentage<uint8_t>(_timestepResult->heapCapacity);
+    auto maxHeapFill = ArrayCapacityHelper::getFillPercentage<uint8_t>(_timestepResult->heapCapacity);
     auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
     auto maxCellFunctionExecutions = heapFill > maxHeapFill / 2 ? 1 : 2;
     for (int i = 0; i < result; ++i) {
@@ -1286,7 +1286,7 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
     // The heap is only cleaned up between the batches and the cell functions may double its content in one timestep.
     // A timestep with cell functions therefore ends the batch unless the heap is filled so little that it stays below
     // the fill percentage of the array, and it starts a batch if the heap may already be filled up to this percentage.
-    auto maxHeapFill = getArrayFillPercentage<uint8_t>(_timestepResult->heapCapacity);
+    auto maxHeapFill = ArrayCapacityHelper::getFillPercentage<uint8_t>(_timestepResult->heapCapacity);
     auto heapFill = toDouble(_timestepResult->heapSize) / toDouble(std::max(_timestepResult->heapCapacity, uint64_t(1)));
     auto timestepsUntilCellFunctions = (TIMESTEPS_PER_CELL_FUNCTION - toInt(timestep % TIMESTEPS_PER_CELL_FUNCTION)) % TIMESTEPS_PER_CELL_FUNCTION;
     if (heapFill > maxHeapFill / 2) {
@@ -1377,7 +1377,7 @@ void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDel
 void _SimulationCudaFacade::checkMemoryForTransfer() const
 {
     // It has to be possible to save the simulation and to load it again. The transfer needs at most as much memory as the content of the heap.
-    auto requiredSize = calcMaxArrayEntries<uint8_t>(_cudaSimulationData->entities.heap.getCapacity_host(), true);
+    auto requiredSize = ArrayCapacityHelper::calcMaxEntries<uint8_t>(_cudaSimulationData->entities.heap.getCapacity_host(), true);
     auto providedSize = _cudaTOProvider->getSizeOfMemory();
     if (requiredSize > providedSize) {
         uint8_t* memory = nullptr;

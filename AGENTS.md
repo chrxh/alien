@@ -21,6 +21,9 @@ and bodies, code comments, identifiers. Keep commit messages short and imperativ
 - `.h` for C++ headers, `.cuh` for CUDA headers, `.cpp` / `.cu` for implementations
 - Avoid unnecessary comments; prefer self-documenting code
 - No `..` in include paths, use a path relative to an include directory instead
+- No global functions, use static methods of a helper class instead, for example `StringHelper`.
+  Functions that only one source file needs belong into its anonymous namespace. Exceptions
+  are elementary helpers like `alienAtomicAdd64` and the CUDA kernels.
 - Prefer `.at()` over `[]` for `std::vector` access unless there is a strong local reason
 
 ## Hard rules

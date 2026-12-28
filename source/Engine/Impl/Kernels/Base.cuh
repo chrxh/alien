@@ -200,7 +200,10 @@ template <int NumFractionalBits>
 class AtomicSum
 {
 public:
-    __device__ __inline__ void add(float value) { alienAtomicAdd64(&_value, static_cast<uint64_t>(static_cast<int64_t>(value * Unit))); }
+    __device__ __inline__ friend void atomicAdd(AtomicSum* address, double value)
+    {
+        alienAtomicAdd64(&address->_value, static_cast<uint64_t>(static_cast<int64_t>(static_cast<float>(value) * Unit)));
+    }
     __device__ __inline__ void operator=(float value) { _value = static_cast<uint64_t>(static_cast<int64_t>(value * Unit)); }
     __device__ __inline__ operator double() const { return toDouble(static_cast<float>(static_cast<int64_t>(_value)) / Unit); }
 
@@ -209,12 +212,6 @@ private:
 
     uint64_t _value;
 };
-
-template <int NumFractionalBits>
-__device__ __inline__ void atomicAdd(AtomicSum<NumFractionalBits>* address, double value)
-{
-    address->add(static_cast<float>(value));
-}
 
 template <int NumFractionalBits>
 using AtomicFloat = AtomicSum<NumFractionalBits>;
@@ -322,30 +319,6 @@ public:
 private:
     int lock;  // 0 = unlocked, 1 = locked
 };
-
-// Executes the function while the lock is held. On WebGPU the critical section is part of the waiting loop: the invocations of a
-// subgroup may leave a loop only together, so the owner of the lock would otherwise wait for those that try to get it. For the same
-// reason both branches have to meet before the end of the loop is checked. Otherwise the waiting invocations may never let the owner run.
-template <typename Lockable, typename Function>
-__device__ __inline__ void executeLocked(Lockable& lockable, Function const& function)
-{
-#ifdef USE_WEBGPU
-    for (int attempt = 0, done = 0; gpu_opaque(done) == 0; ++attempt) {
-        if (lockable.tryLock()) {
-            function();
-            __threadfence();
-            lockable.releaseLock();
-            done = 1;
-        } else {
-            gpu_waitForLock(attempt);
-        }
-    }
-#else
-    lockable.getLock();
-    function();
-    lockable.releaseLock();
-#endif
-}
 
 class SystemDoubleLock
 {

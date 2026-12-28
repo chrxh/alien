@@ -1,7 +1,6 @@
 #include "GenericMessageDialog.h"
 
 #include <algorithm>
-#include <map>
 #include <utility>
 
 #include <boost/algorithm/string.hpp>
@@ -9,7 +8,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <Base/AlienExceptions.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/LoggingService.h>
 #include <Base/MarkdownParser.h>
 #include <Base/WebLinkHelper.h>
@@ -90,6 +89,35 @@ GenericMessageDialog::GenericMessageDialog()
     : AlienDialog("Message")
 {}
 
+void GenericMessageDialog::informationOnMemoryError(void const* caller, std::function<void()> const& func)
+{
+    ImGuiErrorRecoveryState recoveryState;
+    ImGui::ErrorRecoveryStoreState(&recoveryState);
+    auto style = ImGui::GetStyle();
+
+    auto errorMessage = ExceptionHelper::catchMemoryError(func);
+    if (!errorMessage) {
+        return;
+    }
+
+    // Closes the windows and resets the styles that the function has left behind
+    auto& io = ImGui::GetIO();
+    auto isAssertEnabled = std::exchange(io.ConfigErrorRecoveryEnableAssert, false);
+    auto isTooltipEnabled = std::exchange(io.ConfigErrorRecoveryEnableTooltip, false);
+    ImGui::ErrorRecoveryTryToRecoverState(&recoveryState);
+    io.ConfigErrorRecoveryEnableAssert = isAssertEnabled;
+    io.ConfigErrorRecoveryEnableTooltip = isTooltipEnabled;
+    ImGui::GetStyle() = style;
+
+    auto frame = ImGui::GetFrameCount();
+    auto [lastFailedFrame, isFirstFailure] = _lastFailedFrameByCaller.try_emplace(caller, frame);
+    auto isFailingRepeatedly = !isFirstFailure && frame - lastFailedFrame->second <= 1;
+    lastFailedFrame->second = frame;
+    if (!isFailingRepeatedly) {
+        delayedExecution([this, message = *errorMessage] { information("Error", message); });
+    }
+}
+
 void GenericMessageDialog::processInformation()
 {
     processMessageText();
@@ -134,34 +162,4 @@ void GenericMessageDialog::processMessageText()
         ImGui::TextWrapped("%s", _message.c_str());
     }
     ImGui::EndChild();
-}
-
-void showMessageOnMemoryError(void const* caller, std::function<void()> const& func)
-{
-    ImGuiErrorRecoveryState recoveryState;
-    ImGui::ErrorRecoveryStoreState(&recoveryState);
-    auto style = ImGui::GetStyle();
-
-    auto errorMessage = catchMemoryError(func);
-    if (!errorMessage) {
-        return;
-    }
-
-    // Closes the windows and resets the styles that the function has left behind
-    auto& io = ImGui::GetIO();
-    auto isAssertEnabled = std::exchange(io.ConfigErrorRecoveryEnableAssert, false);
-    auto isTooltipEnabled = std::exchange(io.ConfigErrorRecoveryEnableTooltip, false);
-    ImGui::ErrorRecoveryTryToRecoverState(&recoveryState);
-    io.ConfigErrorRecoveryEnableAssert = isAssertEnabled;
-    io.ConfigErrorRecoveryEnableTooltip = isTooltipEnabled;
-    ImGui::GetStyle() = style;
-
-    static std::map<void const*, int> lastFailedFrameByCaller;
-    auto frame = ImGui::GetFrameCount();
-    auto [lastFailedFrame, isFirstFailure] = lastFailedFrameByCaller.try_emplace(caller, frame);
-    auto isFailingRepeatedly = !isFirstFailure && frame - lastFailedFrame->second <= 1;
-    lastFailedFrame->second = frame;
-    if (!isFailingRepeatedly) {
-        delayedExecution([message = *errorMessage] { showMessage("Error", message); });
-    }
 }

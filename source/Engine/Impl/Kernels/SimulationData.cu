@@ -197,6 +197,6 @@ void SimulationData::resizeTargetIntern(Array<Entity> const& sourceArray, Array<
 #else
         auto currentSize = memoryExhausted ? sourceArray.getNumEntries_host() : sourceArray.getCapacity_host();
 #endif
-        targetArray.resize(calcArrayCapacity<Entity>(currentSize + additionalEntities, memoryExhausted));
+        targetArray.resize(ArrayCapacityHelper::calcCapacity<Entity>(currentSize + additionalEntities, memoryExhausted));
     }
 }

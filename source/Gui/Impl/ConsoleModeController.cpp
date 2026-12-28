@@ -7,8 +7,8 @@
 #include <windows.h>
 #endif
 
-#include <Base/AlienExceptions.h>
 #include <Base/Console.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/Resources.h>
 
 #include <ConsoleUi/ConsoleInput.h>
@@ -89,7 +89,7 @@ void ConsoleModeController::process()
     if (!_active) {
         return;
     }
-    auto memoryError = catchMemoryError([] {
+    auto memoryError = ExceptionHelper::catchMemoryError([] {
         LocalLibraryController::get().process();
         BrowserController::get().process();
         McpController::get().process();

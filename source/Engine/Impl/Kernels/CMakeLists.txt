@@ -2,6 +2,7 @@
 add_library(EngineKernels
     ActiveRadiationSources.cuh
     Array.cuh
+    ArrayCapacityHelper.cuh
     AttackerProcessor.cuh
     Base.cuh
     CellProcessor.cuh
@@ -12,6 +13,7 @@ add_library(EngineKernels
     Constants.cuh
     ConstructorHelper.cuh
     ConstructorProcessor.cuh
+    CounterHelper.cuh
     CudaGeometryBuffers.cu
     CudaGeometryBuffers.cuh
     CudaMemoryManager.cuh
@@ -50,6 +52,7 @@ add_library(EngineKernels
     InjectorProcessor.cuh
     LineageIdMap.cuh
     List.cuh
+    LockHelper.cuh
     Macros.cuh
     MapSectionCollector.cuh
     Math.cuh

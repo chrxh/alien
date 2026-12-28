@@ -19,6 +19,6 @@ void MainLoopEntityController::shutdown()
 void MainLoopEntityController::process()
 {
     for (auto const& object : _objects | std::views::reverse) {
-        showMessageOnMemoryError(object, [&] { object->process(); });
+        GenericMessageDialog::get().informationOnMemoryError(object, [&] { object->process(); });
     }
 }

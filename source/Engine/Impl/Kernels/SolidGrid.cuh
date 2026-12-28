@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConstantMemory.cuh"
+#include "CounterHelper.cuh"
 #include "Entities.cuh"
 #include "OccupancyGrid.cuh"
 #include "WorldGeometry.cuh"
@@ -69,7 +70,7 @@ public:
     // before the solids were accelerated in the current timestep. Accelerations by force fields are small enough to be covered by the margin.
     __device__ __inline__ float calcSolidSearchRadius() const
     {
-        return loadCounter(_maxReach) + SolidSearchMargin + cudaSimulationParameters.maxAcceleration * cudaSimulationParameters.timestepSize.value;
+        return CounterHelper::load(_maxReach) + SolidSearchMargin + cudaSimulationParameters.maxAcceleration * cudaSimulationParameters.timestepSize.value;
     }
 
 private:

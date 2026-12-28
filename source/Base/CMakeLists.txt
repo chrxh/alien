@@ -13,6 +13,8 @@ add_library(Base
     Definitions.h
     DocumentationReader.cpp
     DocumentationReader.h
+    ExceptionHelper.cpp
+    ExceptionHelper.h
     ExitScopeGuard.h
     FileLogger.cpp
     FileLogger.h

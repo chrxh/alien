@@ -6,6 +6,7 @@
 #include <Fonts/IconsFontAwesome5.h>
 
 #include <Base/AlienExceptions.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/LoggingService.h>
 #include <Base/StringHelper.h>
 #include <Base/UnlockGuard.h>
@@ -143,7 +144,7 @@ void _PersisterWorker::processRequests(std::unique_lock<std::mutex>& lock)
         _inProgressRequests.push_back(request);
 
         std::variant<PersisterRequestResult, PersisterRequestError> processingResult;
-        auto memoryError = catchMemoryError([&] {
+        auto memoryError = ExceptionHelper::catchMemoryError([&] {
             if (auto const& concreteRequest = std::dynamic_pointer_cast<_SaveSimulationRequest>(request)) {
                 processingResult = processRequest(lock, concreteRequest);
             } else if (auto const& concreteRequest = std::dynamic_pointer_cast<_ReadSimulationRequest>(request)) {
@@ -217,7 +218,7 @@ namespace
     std::string createErrorMessage(std::string const& message, std::string const& reason)
     {
         try {
-            return message + ". " + *catchMemoryError([] { throw; });
+            return message + ". " + *ExceptionHelper::catchMemoryError([] { throw; });
         } catch (...) {
             return message + " because " + reason + ".";
         }

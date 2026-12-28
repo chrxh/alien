@@ -13,6 +13,7 @@
 
 #include <Base/AlienExceptions.h>
 #include <Base/Definitions.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
 #include <Base/Resources.h>
@@ -303,7 +304,7 @@ void MainLoopController::finishSimulationLoading(SimulationDesc const& simulatio
 {
     Viewport::get().setCenterInWorldPos(simulationDesc._center);
     Viewport::get().setZoomFactor(simulationDesc._zoom);
-    if (catchMemoryError([&] { TemporalControlService::get().createFlashback(ContentDesc(simulationDesc._mainData)); })) {
+    if (ExceptionHelper::catchMemoryError([&] { TemporalControlService::get().createFlashback(ContentDesc(simulationDesc._mainData)); })) {
         log(Priority::Important, "The main memory does not suffice for a flashback of the loaded simulation.");
     }
 
@@ -346,7 +347,7 @@ void MainLoopController::processFadeInUI()
 
 void MainLoopController::processOperatingMode()
 {
-    showMessageOnMemoryError(&RecorderController::get(), [] { RecorderController::get().processCamera(); });
+    GenericMessageDialog::get().informationOnMemoryError(&RecorderController::get(), [] { RecorderController::get().processCamera(); });
     SimulationView::get().draw();
 
     pushGlobalStyle();
@@ -501,7 +502,7 @@ void MainLoopController::increaseAlphaForFadeInUI()
 
 void MainLoopController::processMenubar()
 {
-    showMessageOnMemoryError(this, [this] { processMenubarIntern(); });
+    GenericMessageDialog::get().informationOnMemoryError(this, [this] { processMenubarIntern(); });
 }
 
 void MainLoopController::processMenubarIntern()

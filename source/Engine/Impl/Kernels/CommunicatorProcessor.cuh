@@ -3,6 +3,7 @@
 #include <Data/CellTypeConstants.h>
 #include <Data/DistanceSignal.h>
 
+#include "LockHelper.cuh"
 #include "ObjectConnectionProcessor.cuh"
 #include "SimulationStatistics.cuh"
 
@@ -197,7 +198,7 @@ CommunicatorProcessor::tryTransmitSignal(SimulationData& data, Object* senderObj
     }
 
     auto isAccepted = false;
-    executeLocked(*receiverObject, [&] {
+    LockHelper::executeLocked(*receiverObject, [&] {
         auto& receiverSignals = receiverObject->typeData.cell.neuralActivity.signals;
         isAccepted = DistanceSignal::isAtLeastAsClose(sourceDistanceSignalOfReceiver, receiverSignals[Channels::CommunicatorDistance]);
         if (isAccepted) {

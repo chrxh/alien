@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <optional>
 
 #include <Base/MarkdownDocument.h>
@@ -26,6 +27,10 @@ public:
     void informationWithAction(std::string const& title, std::string const& message, std::string const& actionText, std::function<void()> const& action);
     void yesNo(std::string const& title, std::string const& message, std::function<void()> const& yesFunction);
 
+    // Shows a message if the memory does not suffice for the given function. A caller that fails in every frame leads to only one message.
+    // Must only be called within an ImGui frame.
+    void informationOnMemoryError(void const* caller, std::function<void()> const& func);
+
 private:
     GenericMessageDialog();
 
@@ -48,13 +53,10 @@ private:
     MarkdownRenderer _markdownRenderer;
     std::optional<std::string> _actionText;
     std::function<void()> _execFunction;
+    std::map<void const*, int> _lastFailedFrameByCaller;
 };
 
 inline void showMessage(std::string const& title, std::string const& message)
 {
     GenericMessageDialog::get().information(title, message);
 }
-
-// Shows a message if the memory does not suffice for the given function. A caller that fails in every frame leads to only one message.
-// Must only be called within an ImGui frame.
-void showMessageOnMemoryError(void const* caller, std::function<void()> const& func);

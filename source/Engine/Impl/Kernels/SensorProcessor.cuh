@@ -2,6 +2,7 @@
 
 #include <Data/DistanceSignal.h>
 
+#include "LockHelper.cuh"
 #include "SimulationData.cuh"
 
 class SensorProcessor
@@ -621,7 +622,7 @@ __inline__ __device__ Creature* SensorProcessor::findNearestCreature(SimulationD
 
 __inline__ __device__ void SensorProcessor::registerDetection(SimulationData& data, Creature* creature, uint16_t creatureIdPart, uint16_t restrictToColors)
 {
-    executeLocked(*creature, [&] {
+    LockHelper::executeLocked(*creature, [&] {
         auto numDetections = creature->numDetectedBy;
         auto index = 0u;
         while (index < numDetections && creature->detectedBy[index].creatureIdPart != creatureIdPart) {

@@ -1,6 +1,7 @@
 #include "SimulationSessionService.h"
 
 #include <Base/AlienExceptions.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/ExitScopeGuard.h>
 #include <Base/LoggingService.h>
 #include <Base/StringHelper.h>
@@ -39,7 +40,7 @@ namespace
     void setupFallback(std::function<void()> const& setupFunc)
     {
         _SimulationFacade::get()->closeSimulation();
-        if (auto memoryError = catchMemoryError(setupFunc)) {
+        if (auto memoryError = ExceptionHelper::catchMemoryError(setupFunc)) {
             throw AlienException(*memoryError);
         }
     }
@@ -57,7 +58,7 @@ void SimulationSessionService::createSimulation(NewSimulationParameters const& p
     // The memory that suffices for the current world also suffices for a new one that is not larger
     auto origSimulation = getCurrentSimulationWithoutContent();
     if (toDouble(parameters._worldSize.x) * parameters._worldSize.y > toDouble(origSimulation._worldSize.x) * origSimulation._worldSize.y) {
-        if (catchMemoryError([&] { origSimulation.mainData(_SimulationFacade::get()->getSimulationData()); })) {
+        if (ExceptionHelper::catchMemoryError([&] { origSimulation.mainData(_SimulationFacade::get()->getSimulationData()); })) {
             log(Priority::Important, "The content of the current simulation cannot be backed up.");
         }
     }
@@ -72,7 +73,7 @@ std::optional<std::string> SimulationSessionService::loadSimulation(SimulationDe
     std::optional<std::string> errorMessage;
     replaceSimulationIntern([&] {
         try {
-            errorMessage = catchMemoryError([&] { setupSimulation(simulation); });
+            errorMessage = ExceptionHelper::catchMemoryError([&] { setupSimulation(simulation); });
         } catch (std::exception const& exception) {
             errorMessage = exception.what();
         } catch (...) {
