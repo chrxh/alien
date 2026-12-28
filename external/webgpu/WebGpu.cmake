@@ -29,6 +29,7 @@ endfunction()
 # --- kernels ---
 
 # The kernels are compiled a second time, now for the GPU: to a WebAssembly module that wasm_to_wgsl.py translates to compute shaders
+# Code that the compiler merges would need additional nested control structures there.
 set(KERNEL_DIR ${CMAKE_SOURCE_DIR}/source/Engine/Impl/Kernels)
 file(GLOB KERNEL_SOURCES CONFIGURE_DEPENDS ${KERNEL_DIR}/*.cu)
 set(KERNEL_OBJECTS)
@@ -39,7 +40,8 @@ foreach(source ${KERNEL_SOURCES})
         OUTPUT ${object}
         DEPFILE ${object}.d
         COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -O3 -ffast-math -w
-            -fno-unroll-loops -fno-vectorize -fno-slp-vectorize -fno-jump-tables -mno-bulk-memory -mllvm -no-stack-coloring -fvisibility=hidden
+            -fno-unroll-loops -fno-vectorize -fno-slp-vectorize -fno-jump-tables -mno-bulk-memory -fvisibility=hidden
+            -mllvm -no-stack-coloring -mllvm -enable-tail-merge=false -mllvm -simplifycfg-sink-common=false -mllvm -jump-threading-threshold=0
             -DUSE_WEBGPU -DALIEN_WEBGPU_KERNELS -include ${WEBGPU_DIR}/cuda_to_webgpu.h
             -I${WEBGPU_DIR} -I${WEBGPU_DIR}/webgpu_compat -I${CMAKE_SOURCE_DIR}/source -I${CMAKE_SOURCE_DIR}/external
             -isystem ${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include

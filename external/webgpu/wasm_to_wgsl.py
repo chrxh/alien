@@ -45,7 +45,6 @@ POINTERS_BASE, GRIDS_BASE, LISTS_BASE, ENTITIES_BASE = (MEMORIES[name][0] for na
 ARGS_BLOB_OFFSET = 128
 ARGS_BLOB_WORDS = 31  # Index of the argument word with the size of the structures
 MAX_BLOB_BYTES = 4096
-MAX_NESTING = 45
 
 sys.setrecursionlimit(20000)
 
@@ -173,14 +172,13 @@ class Reader:
 class Node:
     """Control structure or instruction"""
 
-    __slots__ = ("op", "arg", "body", "type", "refs", "id", "breakable")
+    __slots__ = ("op", "arg", "body", "other", "id", "breakable")
 
     def __init__(self, op, arg=None):
         self.op = op
         self.arg = arg
         self.body = None
-        self.type = VOID
-        self.refs = 0
+        self.other = None  # Other branch of an if
         self.id = 0
         self.breakable = False
 
@@ -276,7 +274,7 @@ class Module:
         self.num_blocks = 0
         root = Node("func")
         root.body = self._sequence(reader, [root])
-        function.body = root
+        function.body = Structurizer(root).run()
 
     def _sequence(self, reader, labels):
         result = []
@@ -286,16 +284,14 @@ class Module:
                 return result
             if op in (0x02, 0x03):
                 node = Node("block" if op == 0x02 else "loop")
-                node.type = reader.byte()
+                assert reader.byte() == VOID, "blocks of clang do not have results"
                 self.num_blocks += 1
                 node.id = self.num_blocks
                 node.body = self._sequence(reader, labels + [node])
             elif op == 0x04 or op == 0x0E:
                 raise NotImplementedError("if and br_table are not emitted by clang with -fno-jump-tables")
             elif op in (0x0C, 0x0D):
-                label = labels[-1 - reader.u()]
-                label.refs += 1
-                node = Node("br" if op == 0x0C else "br_if", label)
+                node = Node("br" if op == 0x0C else "br_if", labels[-1 - reader.u()])
             elif op == 0x00:
                 node = Node("unreachable")
             elif op == 0x01:
@@ -343,6 +339,181 @@ class Module:
             else:
                 raise NotImplementedError(f"opcode {op:#x}")
             result.append(node)
+
+
+class BasicBlock:
+    def __init__(self):
+        self.nodes = []
+        self.end = None  # Return, unreachable, br or if
+        self.targets = []
+        self.sources = []
+
+
+class Structurizer:
+    """Converts the nested blocks of clang to ifs. Only code that is reached from several places needs a block in front of it."""
+
+    def __init__(self, root):
+        self.root = root
+        self.blocks = {}  # Labels to the basic blocks that they lead to
+        self.num_nodes = 0
+
+    def run(self):
+        first = BasicBlock()
+        self.lower(self.root.body, first, None)
+        self.analyze(first)
+        self.root.body = self.build(first)
+        return self.root
+
+    # Without a block that follows, the end of the nodes is the end of the function
+    def lower(self, nodes, current, following):
+        for node in nodes:
+            if node.op == "block":
+                self.blocks[node] = BasicBlock()
+                self.lower(node.body, current, self.blocks[node])
+                current = self.blocks[node]
+            elif node.op == "loop":
+                self.blocks[node] = BasicBlock()
+                current.end = "br"
+                current.targets = [self.blocks[node]]
+                current = BasicBlock()
+                self.lower(node.body, self.blocks[node], current)
+            elif node.op == "br_if" and node.arg is not self.root:
+                current.end = "if"
+                current.targets = [self.blocks[node.arg], BasicBlock()]
+                current = current.targets[1]
+            elif node.op == "br" and node.arg is not self.root:
+                current.end = "br"
+                current.targets = [self.blocks[node.arg]]
+                return
+            elif node.op in ("return", "unreachable"):
+                current.end = node.op
+                return
+            else:
+                assert node.op not in ("br", "br_if"), "branches to the end of a function are returns"
+                current.nodes.append(node)
+        current.end = "br" if following else "return"
+        current.targets = [following] if following else []
+
+    def analyze(self, first):
+        def skip_empty(block):
+            while block.end == "br" and not block.nodes and block.targets[0] is not block:
+                block = block.targets[0]
+            return block
+
+        # Reverse post order
+        self.order = {}
+        finished = []
+        visited = {first}
+        stack = [(first, None)]
+        while stack:
+            block, targets = stack.pop()
+            if targets is None:
+                block.targets = [skip_empty(target) for target in block.targets]
+                if block.end == "if" and block.targets[0] is block.targets[1]:
+                    block.nodes.append(Node("drop"))
+                    block.end = "br"
+                    del block.targets[1]
+                targets = iter(block.targets)
+            target = next(targets, None)
+            if target is None:
+                finished.append(block)
+                continue
+            stack.append((block, targets))
+            if target not in visited:
+                visited.add(target)
+                stack.append((target, None))
+        finished.reverse()
+        self.order = {block: i for i, block in enumerate(finished)}
+        for block in finished:
+            for target in block.targets:
+                target.sources.append(block)
+
+        # Dominators
+        dominators = {first: first}
+        changed = True
+        while changed:
+            changed = False
+            for block in finished[1:]:
+                dominator = None
+                for source in block.sources:
+                    if source in dominators:
+                        other = source
+                        while dominator and dominator is not other:
+                            if self.order[dominator] > self.order[other]:
+                                dominator = dominators[dominator]
+                            else:
+                                other = dominators[other]
+                        dominator = other
+                if dominators.get(block) is not dominator:
+                    dominators[block] = dominator
+                    changed = True
+
+        # Loops
+        self.loops = {}
+        for block in finished:
+            for target in block.targets:
+                if self.order[target] <= self.order[block]:
+                    members = self.loops.setdefault(target, {target})
+                    waiting = [block]
+                    while waiting:
+                        member = waiting.pop()
+                        if member not in members:
+                            members.add(member)
+                            waiting += member.sources
+
+        # Blocks that need a label. Those behind a loop are placed outside of it so that the threads continue together.
+        self.merged = {}
+        self.behind_loop = {}
+        for block in finished[1:]:
+            left = [header for header, members in self.loops.items() if dominators[block] in members and block not in members]
+            if left:
+                self.behind_loop.setdefault(min(left, key=self.order.get), []).append(block)
+            elif sum(self.order[source] < self.order[block] for source in block.sources) > 1:
+                self.merged.setdefault(dominators[block], []).append(block)
+        self.labels = {}
+
+    def create(self, op, arg=None):
+        node = Node(op, arg)
+        self.num_nodes += 1
+        node.id = self.num_nodes
+        return node
+
+    def build(self, block):
+        def enclose(blocks, get_nodes):
+            labels = {}
+            for other in reversed(blocks):
+                labels[other] = self.labels[other] = self.create("block")
+            nodes = get_nodes()
+            for other in blocks:
+                labels[other].body = nodes
+                nodes = [labels[other]] + self.build(other)
+            return nodes
+
+        def build_content():
+            return block.nodes + enclose(self.merged.get(block, []), lambda: self.build_end(block))
+
+        if block not in self.loops:
+            return build_content()
+
+        def build_loop():
+            loop = self.create("loop")
+            self.labels[block] = loop
+            loop.body = build_content()
+            return [loop]
+
+        return enclose(self.behind_loop.get(block, []), build_loop)
+
+    def build_end(self, block):
+        if block.end in ("return", "unreachable"):
+            return [Node(block.end)]
+        if block.end == "br":
+            return self.build_branch(block.targets[0])
+        node = Node("if")
+        node.body, node.other = (self.build_branch(target) for target in block.targets)
+        return [node]
+
+    def build_branch(self, target):
+        return [Node("br", self.labels[target])] if target in self.labels else self.build(target)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -581,7 +752,6 @@ class Translator:
             self.constructs = []
             self.assigned = set()
             self.used_break = False
-            self.result_vars = {}
             self.restart = False
             self.kinds_changed = False
             self.called = set()
@@ -590,9 +760,9 @@ class Translator:
             self.args_written = False
             self.constants_written = False
             self.frame_size = 0
-            self.nesting = 0
-            root = function.body
-            self.sequence(root.body, 0, frozenset([root.id]))
+            self.sequence(function.body.body, frozenset())
+            if function.results and not self.lines[-1].startswith("return"):
+                self.return_zero()
             if not self.restart and not self.kinds_changed:
                 break
         index = version
@@ -615,8 +785,6 @@ class Translator:
                     header.append(f"var l{i} = p{i};")
             elif str(i) in used:
                 header.append(f"var l{i}: {WGSL_TYPES[type_]};")
-        for id_, type_ in self.result_vars.items():
-            header.append(f"var r{id_}: {WGSL_TYPES[type_]};")
         if self.used_break:
             header.append("var brk = 0u;")
         self.output[index] = "\n".join(header) + "\n" + body + "\n}\n"
@@ -671,153 +839,77 @@ class Translator:
 
     # --- control flow ---
 
-    def falls_through(self, nodes, start=0):
-        for i in range(start, len(nodes)):
-            node = nodes[i]
-            if node.op in ("br", "return", "unreachable"):
-                return False
-            if node.op == "block" and node.refs == 0 and not self.falls_through(node.body):
-                return False
-            if node.op == "loop" and not self.falls_through(node.body):
-                return False
-        return True
-
-    # Translates nodes[start:]. Leaving the sequence at its end is equivalent to a branch to each of the labels in tails.
-    def sequence(self, nodes, start, tails, continuation=None):
-        i = start
-        while i < len(nodes):
-            node = nodes[i]
-            op = node.op
-            if op == "br":
-                self.branch(node.arg, tails, continuation)
-                return
-            if op == "br_if":
-                condition = self.pop()
-                label = node.arg
-                if continuation and label is continuation[0]:
-                    self.spill()
-                    saved = [Expr(e.code, e.type, e.kind, e.deps, e.const, e.atom) for e in self.stack]
-                    if self.nesting < MAX_NESTING:
-                        self.nesting += 1
-                        self.emit(f"if {self.condition(condition)} {{")
-                        self.resume(continuation, tails)
-                        self.emit("} else {")
-                        self.stack = saved
-                        self.sequence(nodes, i + 1, tails)
-                        self.emit("}")
-                        self.nesting -= 1
-                        return
-                    label.breakable = True
-                    self.restart = True
-                    continuation = None
-                elif label.op != "loop" and label.id in tails and not self.can_break(label):
-                    if self.nesting < MAX_NESTING:
-                        self.assign_result(label, keep=True)
-                        if i + 1 < len(nodes):
-                            self.spill()
-                            self.nesting += 1
-                            self.emit(f"if !({self.condition(condition)}) {{")
-                            self.sequence(nodes, i + 1, tails, continuation)
-                            self.emit("}")
-                            self.nesting -= 1
-                        return
-                    self.make_breakable(label)
-                self.emit(f"if {self.condition(condition)} {{")
-                self.branch(label, frozenset(), None, keep=True)
-                self.emit("}")
-                i += 1
-                continue
-            if op == "return":
+    # Leaving the sequence at its end is equivalent to a branch to each of the labels in tails
+    def sequence(self, nodes, tails):
+        for i, node in enumerate(nodes):
+            if node.op == "br":
+                self.branch(node.arg, tails)
+            elif node.op == "if":
+                self.if_(node, tails)
+            elif node.op == "return":
                 self.return_()
-                return
-            if op == "unreachable":
+            elif node.op == "unreachable":
                 self.emit("trap();")
                 self.return_zero()
-                return
-            if op == "block":
+            elif node.op == "block":
                 self.spill()
-                height = len(self.stack)
-                has_rest = i + 1 < len(nodes)
-                if not node.breakable and has_rest and self.is_inlinable(node):
-                    # The remaining nodes are only reached by a single branch to the end of the block: diamond
-                    self.sequence(node.body, 0, tails, (node, nodes, i + 1, tails))
-                    return
-                inner_tails = {node.id} if has_rest else tails | {node.id}
+                inner_tails = frozenset([node.id]) if i + 1 < len(nodes) else tails | {node.id}
                 if node.breakable:
-                    construct = Construct(node, frozenset(inner_tails))
-                    self.constructs.append(construct)
-                    self.nesting += 1
                     self.emit("switch 0u { default: {")
-                    self.sequence(node.body, 0, frozenset(inner_tails))
-                    self.finish_construct(node, height)
-                    self.resolve_crossed(construct)
+                    self.construct(node, inner_tails)
                 else:
-                    self.sequence(node.body, 0, frozenset(inner_tails))
-                    self.assign_fallthrough(node, height)
-                del self.stack[height:]
-                if node.type != VOID:
-                    self.push(f"r{node.id}", node.type, self.local_kinds.get((self.version, "r", node.id), INT), atom=True)
-                    self.stack[-1].deps = frozenset(["r"])
-                    self.spill()
-                if node.refs == 0 and not self.falls_through(node.body):
-                    return
-                i += 1
-                continue
-            if op == "loop":
-                self.spill()
-                height = len(self.stack)
-                has_rest = i + 1 < len(nodes)
-                exits = frozenset() if has_rest else tails
-                construct = Construct(node, exits)
-                self.constructs.append(construct)
-                self.nesting += 1
+                    self.sequence(node.body, inner_tails)
+            elif node.op == "loop":
                 # The browsers recognize a loop of this form as finite. Otherwise they count the iterations with 64 bits, which doubles
                 # the time to compile the shaders.
                 self.emit(f"for (var n{node.id} = 0u; n{node.id} < 4294967295u; n{node.id}++) {{")
-                if self.may_trap(node):
+                if self.may_trap(node.body):
                     self.emit("if trapped { break; }")
-                self.sequence(node.body, 0, exits)
-                self.finish_construct(node, height)
-                self.resolve_crossed(construct)
-                del self.stack[height:]
-                if node.type != VOID:
-                    self.push(f"r{node.id}", node.type, self.local_kinds.get((self.version, "r", node.id), INT))
-                    self.stack[-1].deps = frozenset(["r"])
-                    self.spill()
-                if not self.falls_through(node.body):
-                    self.return_zero()
-                    return
-                i += 1
-                continue
-            self.instruction(node)
-            i += 1
-        # End of the function body
-        if nodes is self.function.body.body and self.function.results and self.stack:
-            self.return_()
+                self.construct(node, tails)
+            else:
+                self.instruction(node)
 
-    def is_inlinable(self, node):
-        if node.refs != 1 or node.type != VOID or self.falls_through(node.body):
-            return False
-        return any(child.op == "br_if" and child.arg is node for child in node.body)
+    def if_(self, node, tails):
+        condition = self.condition(self.pop())
+        assert not self.stack, "clang does not leave values on the stack at the end of a basic block"
+        negated = f"!({condition})"
+        for nodes, other, code in ((node.body, node.other, condition), (node.other, node.body, negated)):
+            if nodes[0].op == "br" and self.is_exit(nodes[0].arg):
+                self.emit(f"if {code} {{")
+                self.branch(nodes[0].arg, frozenset())
+                self.emit("}")
+                self.sequence(other, tails)
+                return
+        start = len(self.lines)
+        self.sequence(node.body, tails)
+        body = self.lines[start:]
+        del self.lines[start:]
+        self.sequence(node.other, tails)
+        other = self.lines[start:]
+        del self.lines[start:]
+        if not body:
+            body, other, condition = other, body, negated
+        if body:
+            self.lines += [f"if {condition} {{"] + body
+            if other:
+                self.lines += ["} else {"] + other
+            self.emit("}")
 
-    def resume(self, continuation, _tails):
-        _, nodes, start, tails = continuation
-        self.sequence(nodes, start, tails)
+    def is_exit(self, label):
+        return self.can_continue(label) if label.op == "loop" else self.can_break(label)
 
-    def may_trap(self, node):
-        return any(child.op in ("call", "unreachable") or (child.body and self.may_trap(child)) for child in node.body)
+    def may_trap(self, nodes):
+        return any(node.op in ("call", "unreachable") or any(self.may_trap(child) for child in (node.body, node.other) if child) for node in nodes)
 
-    def finish_construct(self, node, height):
-        self.assign_fallthrough(node, height)
+    def construct(self, node, tails):
+        construct = Construct(node, tails)
+        self.constructs.append(construct)
+        self.sequence(node.body, tails)
         if node.op == "loop" and not self.lines[-1].endswith(("break;", "continue;")) and not self.lines[-1].startswith("return"):
             self.emit("break;")
         self.emit("}" if node.op == "loop" else "} }")
-        self.nesting -= 1
         self.constructs.pop()
-
-    def assign_fallthrough(self, node, height):
-        if node.type != VOID and len(self.stack) > height and self.falls_through(node.body):
-            self.assign_result(node)
+        self.resolve_crossed(construct)
 
     # Dispatches the branches that left a construct towards an outer label
     def resolve_crossed(self, construct):
@@ -848,17 +940,9 @@ class Translator:
             label.breakable = True
             self.restart = True
 
-    def branch(self, label, tails, continuation, keep=False):
-        if label.op == "func":
-            self.return_(keep)
+    def branch(self, label, tails):
+        if label.op != "loop" and label.id in tails:
             return
-        if continuation and label is continuation[0]:
-            self.resume(continuation, tails)
-            return
-        if label.op != "loop":
-            self.assign_result(label, keep)
-            if label.id in tails:
-                return
         innermost = self.constructs[-1] if self.constructs else None
         if label.op == "loop" and self.can_continue(label):
             self.emit("continue;")
@@ -873,17 +957,9 @@ class Translator:
         else:
             self.make_breakable(label)
 
-    def assign_result(self, label, keep=False):
-        if label.type == VOID or label.op in ("loop", "func"):
-            return
-        expr = self.stack[-1] if keep else self.pop()
-        self.result_vars[label.id] = label.type
-        self.emit(f"r{label.id} = {self.value(expr)};")
-        self.update_local_kind(("r", label.id), expr.kind)
-
-    def return_(self, keep=False):
+    def return_(self):
         if self.function.results:
-            expr = self.stack[-1] if keep else self.pop()
+            expr = self.pop()
             merged = join(self.result_kinds.get(self.version), expr.kind)
             if merged != self.result_kinds.get(self.version):
                 self.result_kinds[self.version] = merged
