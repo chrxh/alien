@@ -94,6 +94,27 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
 }
 )";
 
+    // The limit is never reached because the word of the arguments is zero, see wasm_to_wgsl.py. But the compiler does not know this.
+    char const* const LoopCounter = R"(
+var<private> numIterations = 0u;
+fn countIteration() -> bool {
+    numIterations += 1u;
+    if numIterations < ~args[7][2] { return false; }
+    atomicStore(&counters[0], 1u);
+    return true;
+}
+)";
+
+    void addLoopCounters(std::string& kernelCode)
+    {
+        std::string const loopStart = "++) {\n";
+        for (auto position = kernelCode.find(loopStart); position != std::string::npos; position = kernelCode.find(loopStart, position)) {
+            position += loopStart.size();
+            kernelCode.insert(position, "if countIteration() { break; }\n");
+        }
+        kernelCode.append(LoopCounter);
+    }
+
     // A kernel in the wrong group only results in a short waiting time
     webgpu::KernelGroup getGroup(std::string const& kernelName)
     {
@@ -322,6 +343,7 @@ void WebGpuContext::init()
 
     wgpu::AdapterInfo info;
     _adapter.GetInfo(&info);
+    _isIntel = toString(info.vendor) == "intel";
     _deviceName = toString(info.description);
     if (_deviceName.empty()) {
         auto vendor = toString(info.vendor);
@@ -522,6 +544,9 @@ void Runtime::init()
             append(functions.at(std::to_string(toAddress(function))));
         }
         append(description.at("entry"));
+        if (context.needsLoopCounters()) {
+            addLoopCounters(kernel.code);
+        }
         _kernels.emplace(kernel.name, std::move(kernel));
     }
 
