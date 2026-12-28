@@ -10,7 +10,8 @@ find_package(md4c CONFIG REQUIRED)
 find_package(GTest REQUIRED)
 
 set(WEBGPU_DIR ${CMAKE_SOURCE_DIR}/external/webgpu)
-set(EMSCRIPTEN_BIN_DIR ${EMSCRIPTEN_ROOT_PATH}/../bin)
+cmake_path(GET EMSCRIPTEN_ROOT_PATH PARENT_PATH EMSCRIPTEN_BIN_DIR)
+cmake_path(APPEND EMSCRIPTEN_BIN_DIR bin)
 
 # The .cu files are C++ code for clang
 function(alien_mark_webgpu_target target)

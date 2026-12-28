@@ -7,8 +7,9 @@
 
 #include <Rendering/Impl/VulkanContext.h>
 
+#include <WebGpuContext.h>
+
 #include "VulkanCommands.h"
-#include "../WebGpuContext.h"
 
 namespace
 {

@@ -14,9 +14,10 @@
 
 #include <Rendering/Impl/Shader.h>
 
+#include <WebGpuContext.h>
+#include <platform/Threads.h>
+
 #include "VulkanCommands.h"
-#include "../WebGpuContext.h"
-#include "../platform/Threads.h"
 
 struct VkSwapchainKHR_T
 {

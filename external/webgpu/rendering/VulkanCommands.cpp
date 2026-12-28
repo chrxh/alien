@@ -11,7 +11,7 @@
 
 #include <Rendering/Impl/VulkanContext.h>
 
-#include "../WebGpuContext.h"
+#include <WebGpuContext.h>
 
 namespace
 {

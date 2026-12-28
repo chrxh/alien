@@ -20,6 +20,7 @@ and bodies, code comments, identifiers. Keep commit messages short and imperativ
 - UPPER_SNAKE_CASE for constants
 - `.h` for C++ headers, `.cuh` for CUDA headers, `.cpp` / `.cu` for implementations
 - Avoid unnecessary comments; prefer self-documenting code
+- No `..` in include paths, use a path relative to an include directory instead
 - Prefer `.at()` over `[]` for `std::vector` access unless there is a strong local reason
 
 ## Hard rules

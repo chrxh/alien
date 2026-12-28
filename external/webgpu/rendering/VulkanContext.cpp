@@ -7,8 +7,9 @@
 
 #include <Base/AlienExceptions.h>
 
+#include <WebGpuContext.h>
+
 #include "VulkanCommands.h"
-#include "../WebGpuContext.h"
 
 /************************************************************************/
 /* WebGPU version of source/Rendering/Impl/VulkanContext.cpp            */

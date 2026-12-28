@@ -10,8 +10,9 @@
 
 #include <Rendering/Impl/VulkanContext.h>
 
+#include <WebGpuContext.h>
+
 #include "VulkanCommands.h"
-#include "../WebGpuContext.h"
 
 /************************************************************************/
 /* Vulkan functions for compute shaders                                 */
