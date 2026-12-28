@@ -123,13 +123,13 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 
 ## 🚀 Get started
 
-The quickest way into ALIEN is your browser. There is nothing to install and no account to create. If you like what you see, the Windows version offers bigger worlds, more speed and AI agents that build worlds for you.
+The quickest way into ALIEN is your browser. There is nothing to install and no account to create. If you like what you see, the version for Windows and Linux offers bigger worlds, more speed and AI agents that build worlds for you.
 
-|                             | In your browser | On Windows |
+|                             | In your browser | On Windows or Linux |
 | --------------------------- | :-------------: | :--------: |
 |                             | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> |
 | **Perfect for**             | exploring worlds and building your own | big worlds and long experiments |
-| **Installation**            | not needed | with a small installer |
+| **Installation**            | not needed | installer for Windows, [source code](#building-from-the-sources) for Linux |
 | **Graphics card**           | almost any modern one | NVIDIA GeForce GTX 16, RTX 20 or newer |
 | **Performance**             | 1× | 2× to 3× on the same graphics card |
 | **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
