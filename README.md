@@ -130,13 +130,15 @@ The quickest way into ALIEN is your browser. There is nothing to install and no 
 |                             | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> |
 | **Perfect for**             | a first look | big worlds and long experiments |
 | **Installation**            | not needed | with a small installer |
-| **Graphics card**           | NVIDIA or AMD | NVIDIA GeForce GTX 16, RTX 20 or newer |
-| **Speed**                   | good | two to three times as fast |
+| **Graphics card**           | almost any modern one | NVIDIA GeForce GTX 16, RTX 20 or newer |
+| **Speed**                   | smooth in smaller worlds | two to three times as fast |
 | **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
-| **[AI agents](resources/docs/ai-agents.md) build for you** | – | ✅ |
+| **[Work with AI agents](resources/docs/ai-agents.md)** | – | ✅ |
 | **Record videos**           | – | ✅ |
 
-The browser version is still experimental and works best in Chrome or Edge on a Windows computer. Not sure which graphics card you have? Then simply start with the browser. The Windows version is updated every night, so the download always contains the latest improvements.
+The browser version is still experimental and works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
+
+Not sure which graphics card you have? Then simply start with the browser. The Windows version is updated every night, so the download always contains the latest improvements.
 
 Both versions open a short guide at the first start, which leads you to your first living world. If something does not work, have a look at [Troubleshooting](#-troubleshooting).
 
