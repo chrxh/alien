@@ -16,8 +16,8 @@
     #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
     #consent h2 { margin: 20px 0 4px; font-size: 17px; color: #50d0c0; }
     #consent p { margin: 0 0 8px; }
-    #consent ul { margin: 8px 0; padding-left: 20px; font-size: 14px; }
-    #consent details { margin-bottom: 12px; }
+    #consent ul { margin: 8px 0; padding-left: 20px; }
+    #consent details { margin-bottom: 12px; font-size: 14px; }
     #consent summary { cursor: pointer; }
     #consent a { color: #80c0ff; }
     #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
@@ -33,21 +33,32 @@
     <canvas id="loading" role="img" aria-label="Loading ALIEN" hidden></canvas>
     <div id="consent" hidden>
         <h1>ALIEN in the browser <small>Experimental</small></h1>
-        <p>This version is experimental. It has been tested in Chrome, Edge and Firefox on Windows with an NVIDIA graphics card. Other browsers, operating systems and graphics cards are untested. Chrome or Edge are recommended, because Firefox needs about a minute to prepare the simulation after each start.</p>
-        <p>On Windows laptops with two graphics cards, Chrome and Edge usually choose the slower one. To use the faster one, enable <code>chrome://flags/#force-high-performance-gpu</code> and restart the browser.</p>
-        <p>For the full CUDA performance, AI agents via MCP and the console mode, use the <a href="https://alien-project.org/#download" target="_blank" rel="noopener">desktop version</a>.</p>
-        <h2>Storage in this browser</h2>
-        <p>ALIEN permanently stores your simulations and settings in this browser in order to continue where you left off. It uses no tracking or analytics. ALIEN needs this storage and only starts with your consent.</p>
-        <p>You can withdraw your consent at any time. To do so, exit ALIEN and select “Withdraw consent and delete data”.</p>
-        <h2>Connection to the ALIEN server</h2>
-        <p>After the start, ALIEN connects to the ALIEN server to show the simulations of the community and to count active simulators. Your IP address is transmitted in the process.</p>
+        <ul>
+            <li>Tested on Windows with NVIDIA graphics cards. Chrome or Edge are recommended.</li>
+            <li>The <a href="https://alien-project.org/#download" target="_blank" rel="noopener">desktop version</a> offers full speed, the whole graphics memory, AI agents via MCP and a console mode.</li>
+        </ul>
         <details>
-            <summary>Which data are processed?</summary>
+            <summary>Tips on browsers and graphics cards</summary>
+            <ul>
+                <li>Firefox needs about a minute to prepare the simulation after each start.</li>
+                <li>On Windows laptops with two graphics cards, Chrome and Edge usually choose the slower one. To use the faster one, enable <code>chrome://flags/#force-high-performance-gpu</code> and restart the browser.</li>
+                <li>Browsers limit simulations to a few GB of memory.</li>
+                <li>Other browsers, operating systems and graphics cards are untested.</li>
+            </ul>
+        </details>
+        <h2>Your data</h2>
+        <ul>
+            <li>Simulations and settings are stored permanently in this browser, without tracking.</li>
+            <li>ALIEN needs your consent for this. You can withdraw it and delete the data when you exit ALIEN.</li>
+            <li>The ALIEN server receives your IP address to show simulations of the community.</li>
+        </ul>
+        <details>
+            <summary>Details on the data</summary>
             <ul>
                 <li>Stored in this browser are your simulations, autosaves and settings, a random installation ID and the time of your consent. If you log in with “Remember” enabled, your user name and password are stored as well.</li>
                 <li>The data are kept until you withdraw your consent or delete the website data. The browser may also delete them when the disk space gets low.</li>
                 <li>The legal basis of the storage is your consent under Section 25(1) TDDDG and Art. 6(1)(a) GDPR. A withdrawal does not affect the lawfulness of the storage before.</li>
-                <li>The server api.alien-project.org receives your IP address and the program version. It receives the installation ID if you react to simulations without an account, and further data only if you use an account or upload something. The legal basis is Art. 6(1)(f) GDPR and for accounts and uploads Art. 6(1)(b) GDPR. The counting can be switched off in the network settings of ALIEN.</li>
+                <li>The server api.alien-project.org receives your IP address and the program version, also to count active simulators. It receives the installation ID if you react to simulations without an account, and further data only if you use an account or upload something. The legal basis is Art. 6(1)(f) GDPR and for accounts and uploads Art. 6(1)(b) GDPR. The counting can be switched off in the network settings of ALIEN.</li>
                 <li>The controller is Christian Heinemann. The contact data are in the legal notice, your rights are described in the privacy policy.</li>
             </ul>
         </details>
