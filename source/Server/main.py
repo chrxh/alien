@@ -20,6 +20,7 @@ from itertools import takewhile
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import (
     create_engine,
     String,
@@ -200,6 +201,10 @@ class ActiveSimulatorCount(Base):
 
 # --- FastAPI app ---
 app = FastAPI()
+
+# The web application of ALIEN may be served from any host. The login data are ordinary form fields rather than cookies, so a foreign page
+# gains no access to an account by this.
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 # Maximum number of seconds a single ``/refreshlogin`` call may add to
 # ``time_spent``. The C++ client only refreshes its login when the in-game
@@ -527,8 +532,7 @@ def _history_entry(timestamp: datetime, count: int, last_day_count: int | None) 
 
 
 @app.get("/getactivesimulatorhistory")
-def get_active_simulator_history(response: Response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
+def get_active_simulator_history():
     with Session(engine) as session:
         rows = session.execute(
             select(ActiveSimulatorCount.timestamp, ActiveSimulatorCount.count, ActiveSimulatorCount.last_day_count).order_by(

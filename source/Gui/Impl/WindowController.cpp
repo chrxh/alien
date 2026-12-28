@@ -51,6 +51,7 @@ namespace
     }
 }
 
+#ifndef __EMSCRIPTEN__
 namespace
 {
     void setWindowIcon(GLFWwindow* window)
@@ -80,6 +81,7 @@ namespace
         }
     }
 }
+#endif
 
 void WindowController::init()
 {
@@ -120,7 +122,9 @@ void WindowController::init()
     if (_windowData.window == nullptr) {
         throw std::runtime_error("Failed to create window.");
     }
+#ifndef __EMSCRIPTEN__
     setWindowIcon(_windowData.window);
+#endif
 
     if (!isWindowedMode() && !isDesktopMode()) {
         auto userMode = getUserDefinedResolution();
@@ -135,6 +139,14 @@ void WindowController::init()
         _userDefinedContentScaleFactor = _osContentScaleFactor;
     }
     _contentScaleFactor = getConfiguredContentScaleFactor();
+}
+
+void WindowController::process()
+{
+    // Browsers never start in full screen and leave it on their own, for example if Esc is pressed
+    if constexpr (Const::IsWebApplication) {
+        _mode = glfwGetWindowMonitor(_windowData.window) != nullptr ? DesktopMode : WindowedMode;
+    }
 }
 
 void WindowController::shutdown()

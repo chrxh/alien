@@ -31,7 +31,7 @@ struct PreviewDesc;
 
 struct ParametersFilter;
 
-#if defined(__CUDACC__) || defined(__HIPCC__)
+#if defined(__CUDACC__)
 #define HOST_DEVICE __host__ __device__ __inline__
 #else
 #define HOST_DEVICE inline

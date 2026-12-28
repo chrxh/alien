@@ -12,6 +12,7 @@
 #include <Base/KernelProfiler.h>
 #include <Base/KernelTracer.h>
 #include <Base/LoggingService.h>
+#include <Base/Resources.h>
 #include <Base/Singleton.h>
 
 #include <cuda/helper_cuda.h>
@@ -31,10 +32,16 @@ private:
     bool _invalid = false;
 };
 
+// A simulation can continue after a failed allocation, but not if a kernel could not be executed. A browser executes the kernels in any case.
 template <typename T>
-void checkAndThrowError(T result)
+void checkAndThrowError(T result, bool isAllocation = Const::IsWebApplication)
 {
     if (result) {
+        if (cudaError::cudaErrorMemoryAllocation == result && isAllocation) {
+            cudaGetLastError();  // Reset error code
+            log(Priority::Important, "GPU memory could not be allocated");
+            throw MemoryAllocationException();
+        }
         CudaContextState::get().setInvalid();
         std::stringstream stream;
         switch (result) {
@@ -70,24 +77,14 @@ void checkAndThrowError(T result)
         log(Priority::Important, text);
         DEVICE_RESET
 
-        if (cudaError::cudaErrorMemoryAllocation == result) {
-            throw CudaMemoryAllocationException(text);
-        } else {
-            throw AlienException(text);
-        }
+        throw AlienException(text);
     }
 }
 
 #define CHECK_FOR_DEVICE_ERRORS(val) checkAndThrowError((val))
+#define CHECK_FOR_ALLOCATION_ERRORS(val) checkAndThrowError((val), true)
 
-// Writing through a null pointer is undefined behavior that clang removes instead
-// of trapping (-Wnull-dereference), which would turn an aborted kernel into silent
-// memory corruption. Use the trap intrinsic of the respective backend.
-#ifdef USE_HIP
-#define ABORT() __builtin_trap()
-#else
 #define ABORT() __trap()
-#endif
 
 #define NEAR_ZERO 1.0e-4f
 
@@ -96,6 +93,9 @@ void checkAndThrowError(T result)
         printf("Check failed. File: %s, Line: %d\n", __FILE__, __LINE__); \
         ABORT(); \
     }
+
+// Some algorithms require one thread per row or a single thread that processes all rows
+#define CHECK_BLOCK_SIZE(size) DEVICE_CHECK(blockDim.x == (size) || blockDim.x == 1)
 
 #define DEVICE_THROW_NOT_IMPLEMENTED() \
     printf("Not implemented error. File: %s, Line: %d\n", __FILE__, __LINE__); \

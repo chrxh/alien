@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <chrono>
 
+#include <Base/AlienExceptions.h>
 #include <Base/ExitScopeGuard.h>
 
 #include <ConsoleUi/ConsoleInput.h>
 #include <ConsoleUi/ConsoleLiveOutput.h>
 #include <ConsoleUi/ConsoleSimulationPanel.h>
+#include <ConsoleUi/ConsoleWidgets.h>
 
 #include <Engine/Interface/SimulationFacade.h>
 
@@ -52,7 +54,7 @@ namespace
     }
 }
 
-uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
+void SimulationRunner::calcTimestepsWithLiveOutput(
     SimulationFacade const& simulationFacade,
     std::optional<uint64_t> timesteps,
     ConsoleLiveOutput& liveOutput,
@@ -72,6 +74,10 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
     auto timestepsSinceUpdate = uint64_t(0);
 
     ConsoleInput::begin();
+    ExitScopeGuard endLiveOutput([&] {
+        ConsoleInput::end();
+        liveOutput.close();
+    });
     while (!status.endTimestep.has_value() || status.timestep < *status.endTimestep) {
         auto chunk = status.endTimestep.has_value() ? std::min(chunkSize, *status.endTimestep - status.timestep) : chunkSize;
 
@@ -108,9 +114,6 @@ uint64_t SimulationRunner::calcTimestepsWithLiveOutput(
     if (periodicUploader) {
         periodicUploader->waitForPendingUpload();
     }
-    ConsoleInput::end();
-    liveOutput.close();
-    return status.timestep - status.startTimestep;
 }
 
 void SimulationRunner::runWithMcpServer(SimulationFacade const& simulationFacade, ConsoleLiveOutput& liveOutput, PeriodicUploader* periodicUploader)
@@ -121,7 +124,11 @@ void SimulationRunner::runWithMcpServer(SimulationFacade const& simulationFacade
     ConsoleInput::begin();
     ExitScopeGuard endConsoleInput(&ConsoleInput::end);
     while (!isStopRequested()) {
-        simulationFacade->checkAndThrowException();
+        try {
+            simulationFacade->checkAndThrowException();
+        } catch (MemoryAllocationException const& exception) {
+            liveOutput.printMessage("  " + ConsoleWidgets::createText(exception.what(), ConsolePalette::Error));
+        }
         _McpToolsFacade::get()->processToolCalls();
 
         auto now = std::chrono::steady_clock::now();

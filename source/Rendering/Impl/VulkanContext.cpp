@@ -17,6 +17,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
@@ -59,6 +60,14 @@ void checkVkResult(VkResult result, char const* operation)
 
 namespace
 {
+    void checkAllocationResult(VkResult result, char const* operation)
+    {
+        if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY) {
+            throw MemoryAllocationException();
+        }
+        checkVkResult(result, operation);
+    }
+
     std::vector<char const*> getSurfaceExtensions()
     {
         uint32_t numExtensions = 0;
@@ -182,7 +191,7 @@ bool VulkanContext::isMemorySharingSupported() const
     return _memorySharingSupported;
 }
 
-bool VulkanContext::isRayTracingSupported() const
+bool VulkanContext::isHardwareRayTracingSupported() const
 {
     return _rayTracingSupported;
 }
@@ -209,7 +218,7 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
         .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
-    checkVkResult(vkCreateBuffer(_device, &bufferInfo, nullptr, &result.buffer), "vkCreateBuffer");
+    checkAllocationResult(vkCreateBuffer(_device, &bufferInfo, nullptr, &result.buffer), "vkCreateBuffer");
     try {
         VkMemoryRequirements requirements;
         vkGetBufferMemoryRequirements(_device, result.buffer, &requirements);
@@ -255,7 +264,7 @@ VulkanBuffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
             .allocationSize = requirements.size,
             .memoryTypeIndex = cachedMemoryType ? *cachedMemoryType : findMemoryType(requirements.memoryTypeBits, properties),
         };
-        checkVkResult(vkAllocateMemory(_device, &allocateInfo, nullptr, &result.memory), "vkAllocateMemory");
+        checkAllocationResult(vkAllocateMemory(_device, &allocateInfo, nullptr, &result.memory), "vkAllocateMemory");
         result.allocationSize = requirements.size;
         checkVkResult(vkBindBufferMemory(_device, result.buffer, result.memory, 0), "vkBindBufferMemory");
 
@@ -332,7 +341,7 @@ VulkanImage VulkanContext::createImage(IntVector2D const& size, VkFormat format,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    checkVkResult(vkCreateImage(_device, &imageInfo, nullptr, &result.image), "vkCreateImage");
+    checkAllocationResult(vkCreateImage(_device, &imageInfo, nullptr, &result.image), "vkCreateImage");
     try {
         VkMemoryRequirements requirements;
         vkGetImageMemoryRequirements(_device, result.image, &requirements);
@@ -341,7 +350,7 @@ VulkanImage VulkanContext::createImage(IntVector2D const& size, VkFormat format,
             .allocationSize = requirements.size,
             .memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
         };
-        checkVkResult(vkAllocateMemory(_device, &allocateInfo, nullptr, &result.memory), "vkAllocateMemory");
+        checkAllocationResult(vkAllocateMemory(_device, &allocateInfo, nullptr, &result.memory), "vkAllocateMemory");
         checkVkResult(vkBindImageMemory(_device, result.image, result.memory, 0), "vkBindImageMemory");
 
         VkImageViewCreateInfo viewInfo{

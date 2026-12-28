@@ -6,6 +6,7 @@
 
 #include <Engine/Interface/SettingsForSimulation.h>
 
+#include <Engine/Impl/Kernels/CudaEvent.cuh>
 #include <Engine/Impl/Kernels/Definitions.cuh>
 #include <Engine/Impl/Kernels/Macros.cuh>
 #include <Engine/Impl/Kernels/TimestepResult.cuh>
@@ -52,7 +53,7 @@ public:
         SimulationStatistics const& statistics,
         uint64_t timestep,
         bool forceCellFunctionExecution);
-    TimestepResult finishTimesteps();
+    void startResultDownload(TimestepResult& result, CudaEvent& event);  // The result of the last launched timestep is available after the event
     void calcTimestepForPreview(
         SettingsForSimulation const& settings,
         SimulationData const& simulationData,

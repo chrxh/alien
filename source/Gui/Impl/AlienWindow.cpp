@@ -6,6 +6,8 @@
 
 #include <imgui_internal.h>
 
+#include <Base/Resources.h>
+
 #include "AlienGui.h"
 
 namespace
@@ -47,11 +49,17 @@ void AlienWindow::init()
     _stackingIndex = GlobalSettings::get().getValue(_settingsNode + ".stacking index", TopmostStackingIndex);
     _windows.emplace_back(this);
     initIntern();
+    _savedOn = isOnAfterStartup();
 }
 
 void AlienWindow::process()
 {
     processBackground();
+
+    // A browser may close the page at any time without a shutdown
+    if (Const::IsWebApplication && _savedOn != isOnAfterStartup()) {
+        saveIsOn();
+    }
 
     if (!isShown()) {
         return;
@@ -131,13 +139,19 @@ void AlienWindow::shutdown()
     auto imGuiWindow = ImGui::FindWindowByName(_title.c_str());
     GlobalSettings::get().setValue(
         _settingsNode + ".stacking index", isSubmitted(imGuiWindow) ? ImGui::FindWindowDisplayIndex(imGuiWindow) : TopmostStackingIndex);
-    GlobalSettings::get().setValue(_settingsNode + ".active", _on);
+    saveIsOn();
     GlobalSettings::get().setValue(_settingsNode + ".state", toInt(_state));
     GlobalSettings::get().setValue(_settingsNode + ".is focused", _isFocused);
     GlobalSettings::get().setValue(_settingsNode + ".saved pos.x", _savedPos.x);
     GlobalSettings::get().setValue(_settingsNode + ".saved pos.y", _savedPos.y);
     GlobalSettings::get().setValue(_settingsNode + ".saved size.x", _savedSize.x);
     GlobalSettings::get().setValue(_settingsNode + ".saved size.y", _savedSize.y);
+}
+
+void AlienWindow::saveIsOn()
+{
+    _savedOn = isOnAfterStartup();
+    GlobalSettings::get().setValue(_settingsNode + ".active", _savedOn);
 }
 
 bool AlienWindow::wasShownInPreviousFrame() const

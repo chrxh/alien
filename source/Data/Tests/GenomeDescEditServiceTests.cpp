@@ -1107,7 +1107,7 @@ TEST_F(GenomeDescEditServiceTests, createSeedCollectionForPreview_singleSubGenom
     EXPECT_NE(originalGenomeId, result.description._genomes.at(0)._id);
 
     // Check cell position
-    auto const& object = result.description.getObjectsForCreature(creature._id).at(0);
+    auto object = result.description.getObjectsForCreature(creature._id).at(0);
     EXPECT_FLOAT_EQ(toFloat(PREVIEW_HEIGHT) / 2, object._pos.x);
     EXPECT_FLOAT_EQ(toFloat(PREVIEW_HEIGHT) / 2, object._pos.y);
 

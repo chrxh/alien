@@ -6,6 +6,12 @@
 
 namespace Const
 {
+#ifdef __EMSCRIPTEN__
+    auto constexpr IsWebApplication = true;
+#else
+    auto constexpr IsWebApplication = false;
+#endif
+
     extern std::string const ProgramVersion;
     extern std::string const DiscordURL;
     extern std::string const PrivacyPolicyURL;

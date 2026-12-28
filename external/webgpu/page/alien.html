@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALIEN</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #00001a; color: #c8d0e0; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+    #status { position: fixed; inset: 0; box-sizing: border-box; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; text-align: center; background: #00001a; }
+    #status[hidden], #loading[hidden], #consent[hidden], #notice[hidden] { display: none; }
+    #status.fading { opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+    #loading { position: absolute; inset: 0; }
+    #consent { max-width: 620px; text-align: left; line-height: 1.5; }
+    #consent h1 { margin: 0; font-size: 26px; color: #50d0c0; }
+    #consent h1 small { margin-left: 8px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; vertical-align: middle; background: #ffc860; color: #201800; }
+    #consent h2 { margin: 20px 0 4px; font-size: 17px; color: #50d0c0; }
+    #consent p { margin: 0 0 8px; }
+    #consent ul { margin: 8px 0; padding-left: 20px; }
+    #consent details { margin: 12px 0; border: 1px solid #2c3a66; border-radius: 6px; background: #0a1030; }
+    #consent summary { display: flex; align-items: center; justify-content: space-between; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+    #consent summary::-webkit-details-marker { display: none; }
+    #consent summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0; border: solid #50d0c0; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    #consent details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+    #consent summary:hover { background: #16204a; }
+    #consent details ul { margin: 4px 14px 12px; }
+    #consent a { color: #80c0ff; }
+    #consent div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 20px; }
+    #consent button { flex: 1; min-width: 180px; }
+    #status pre { max-width: 90vw; max-height: 40vh; overflow: auto; text-align: left; font-size: 12px; }
+    #status button { padding: 8px 20px; font: inherit; }
+    #notice { position: fixed; left: 50%; top: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-radius: 6px; background: #502020f0; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="status">
+    <canvas id="loading" role="img" aria-label="Loading ALIEN" hidden></canvas>
+    <div id="consent" hidden>
+        <h1>ALIEN in the browser <small>Experimental</small></h1>
+        <ul>
+            <li>Tested on Windows with NVIDIA and AMD graphics cards. Chrome or Edge are recommended.</li>
+            <li>The <a href="https://alien-project.org/#download" target="_blank" rel="noopener">desktop version</a> offers full speed, the whole graphics memory, AI agents via MCP and a console mode.</li>
+        </ul>
+        <details>
+            <summary>Tips on browsers and graphics cards</summary>
+            <ul>
+                <li>Firefox needs about a minute to prepare the simulation after each start.</li>
+                <li>On Windows laptops with two graphics cards, Chrome and Edge usually choose the slower one. To use the faster one, enable <code>chrome://flags/#force-high-performance-gpu</code> and restart the browser.</li>
+                <li>Browsers limit simulations to a few GB of memory.</li>
+                <li>Other browsers, operating systems and graphics cards are untested.</li>
+            </ul>
+        </details>
+        <h2>Your data</h2>
+        <ul>
+            <li>Simulations and settings are stored permanently in this browser, without tracking.</li>
+            <li>ALIEN needs your consent for this. You can withdraw it and delete the data when you exit ALIEN.</li>
+            <li>The ALIEN server receives your IP address to show simulations of the community.</li>
+        </ul>
+        <details>
+            <summary>Details on the data</summary>
+            <ul>
+                <li>Stored in this browser are your simulations, autosaves and settings, a random installation ID and the time of your consent. If you log in with “Remember” enabled, your user name and password are stored as well.</li>
+                <li>The data are kept until you withdraw your consent or delete the website data. The browser may also delete them when the disk space gets low.</li>
+                <li>The legal basis of the storage is your consent under Section 25(1) TDDDG and Art. 6(1)(a) GDPR. A withdrawal does not affect the lawfulness of the storage before.</li>
+                <li>The server api.alien-project.org receives your IP address and the program version, also to count active simulators. It receives the installation ID if you react to simulations without an account, and further data only if you use an account or upload something. The legal basis is Art. 6(1)(f) GDPR and for accounts and uploads Art. 6(1)(b) GDPR. The counting can be switched off in the network settings of ALIEN.</li>
+                <li>The controller is Christian Heinemann. The contact data are in the legal notice, your rights are described in the privacy policy.</li>
+            </ul>
+        </details>
+        <p><a href="https://alien-project.org/privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="https://alien-project.org/legal-notice.html" target="_blank" rel="noopener">Legal notice</a></p>
+        <div><button id="agree">Agree and start</button><button id="decline">Decline</button></div>
+    </div>
+</div>
+<div id="notice" hidden><span id="noticeText"></span><button id="closeNotice">Close</button></div>
+<script>
+    // Tablets pretend to be computers, iPads to be Macs and Android tablets to be Linux PCs
+    const isTablet = navigator.userAgent.includes("Macintosh") ? navigator.maxTouchPoints > 0 : navigator.platform.startsWith("Linux armv");
+    const isComputer = !isTablet && /Windows|Macintosh|X11/.test(navigator.userAgent);
+
+    const status = document.getElementById("status");
+    const loading = document.getElementById("loading");
+    const logoCore = new Image();
+    logoCore.src = "{{{ LOGO_CORE }}}";
+    const logoGlow = new Image();
+    logoGlow.src = "{{{ LOGO_GLOW }}}";
+    const reefFont = new FontFace("Reef", "url({{{ REEF_FONT }}})");
+    let loadingText = "Loading";
+    const consentKey = "alien.storageConsent";
+    // Has to be increased if the users have to agree again because the text of the consent has changed
+    const consentVersion = "1";
+    const fullScreenKey = "alien.fullScreen";
+    const log = [];
+    let isRunning = false;
+    let isStopped = false;
+
+    function hasStorageConsent() {
+        return localStorage.getItem(consentKey)?.startsWith(consentVersion + " ") ?? false;
+    }
+
+    function toColor(hue, saturation, value, alpha) {
+        const channels = [5, 3, 1].map((offset) => {
+            const position = (offset + hue * 6) % 6;
+            return Math.round(255 * value * (1 - saturation * Math.max(0, Math.min(position, 4 - position, 1))));
+        });
+        return `rgb(${channels.join(" ")} / ${alpha})`;
+    }
+
+    function drawText(context, text, size, left, top, color) {
+        const [ascent, height, unitsPerEm] = [2189, 2789, 2048];
+        context.font = `${size * unitsPerEm / height}px Reef`;
+        context.fontKerning = "none";
+        context.fillStyle = color;
+        context.fillText(text, left ?? (innerWidth - context.measureText(text).width) / 2, top + size * ascent / height);
+    }
+
+    // Darkens the background of the helix
+    function drawScrim(context, centerX, centerY) {
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+        for (const [extent, alpha] of [[0, 0.92], [0.45, 0.8], [0.75, 0.38], [1, 0]]) {
+            gradient.addColorStop(extent, toColor(0.66, 1, 0.1, alpha));
+        }
+        context.save();
+        context.translate(centerX, centerY);
+        context.scale(290, 99);
+        context.fillStyle = gradient;
+        context.fillRect(-1, -1, 2, 2);
+        context.restore();
+    }
+
+    function drawHelix(context, centerX, centerY, phase) {
+        const [width, radius, turns, tilt, numSegments, numRungs] = [345, 21, 3, 0.32, 159, 29];
+        const perspectiveDistance = Math.hypot(width / 2, radius) * 3.5;
+        const project = (x, y, z) => {
+            const factor = perspectiveDistance / (perspectiveDistance - z * Math.cos(tilt) + x * Math.sin(tilt));
+            return [(x * Math.cos(tilt) + z * Math.sin(tilt)) * factor, y * factor];
+        };
+        const shift = (project(-width / 2, 0, 0)[0] + project(width / 2, 0, 0)[0]) / 2;
+        const getPoint = (t, strandAngle) => {
+            const angle = t * turns * 2 * Math.PI + phase + strandAngle;
+            const [x, y] = project((t - 0.5) * width, Math.sin(angle) * radius, Math.cos(angle) * radius);
+            return { x: centerX + x - shift, y: centerY + y, depth: (Math.cos(angle) + 1) / 2 };
+        };
+        const drawLine = (start, end, thickness, color) => {
+            context.strokeStyle = color;
+            context.lineWidth = thickness;
+            context.beginPath();
+            context.moveTo(start.x, start.y);
+            context.lineTo(end.x, end.y);
+            context.stroke();
+        };
+        const drawDot = (point, dotRadius, color) => {
+            context.fillStyle = color;
+            context.beginPath();
+            context.arc(point.x, point.y, dotRadius, 0, 2 * Math.PI);
+            context.fill();
+        };
+
+        const primitives = [];
+        for (const [strandAngle, hue] of [[0, 0.61], [Math.PI, 0.79]]) {
+            for (let i = 0; i < numSegments; ++i) {
+                const start = getPoint(i / numSegments, strandAngle);
+                const end = getPoint((i + 1) / numSegments, strandAngle);
+                const depth = (start.depth + end.depth) / 2;
+                primitives.push({ depth, draw: () => drawLine(start, end, 1.5 + depth * 1.2, toColor(hue, 0.72 - depth * 0.2, 0.34 + depth * 0.66, 1)) });
+            }
+            for (let i = 0; i <= numRungs; ++i) {
+                const point = getPoint(i / numRungs, strandAngle);
+                primitives.push({ depth: point.depth + 0.01, draw: () => drawDot(point, 1.4 + point.depth * 1.5, toColor(hue, 0.4, 0.4 + point.depth * 0.6, 1)) });
+            }
+        }
+        for (let i = 0; i <= numRungs; ++i) {
+            const [start, end] = [getPoint(i / numRungs, 0), getPoint(i / numRungs, Math.PI)];
+            primitives.push({ depth: 0.5, draw: () => drawLine(start, end, 1, toColor(0.71, 0.5, 0.62, 0.5)) });
+        }
+        primitives.sort((a, b) => a.depth - b.depth).forEach((primitive) => primitive.draw());
+    }
+
+    // Looks like the loading screen of ALIEN, which takes over with its first frame
+    function drawLoadingScreen() {
+        if (status.hidden || !loading.isConnected) {
+            return;
+        }
+        requestAnimationFrame(drawLoadingScreen);
+        if (loading.hidden) {
+            return;
+        }
+        const seconds = performance.now() / 1000;
+        const [width, height] = [innerWidth, innerHeight];
+        loading.width = Math.round(width * devicePixelRatio);
+        loading.height = Math.round(height * devicePixelRatio);
+        const context = loading.getContext("2d");
+        context.scale(devicePixelRatio, devicePixelRatio);
+
+        const titleTop = height - 200;
+        const logoScale = Math.min(0.6, width / logoCore.width, Math.max(0, titleTop) / logoCore.height);
+        const logoCenter = Math.min(height * 0.59, titleTop - logoCore.height * logoScale / 2);
+        const drawLogo = (image, scale, alpha) => {
+            context.globalAlpha = alpha;
+            context.drawImage(image, (width - image.width * scale) / 2, logoCenter - image.height * scale / 2, image.width * scale, image.height * scale);
+            context.globalAlpha = 1;
+        };
+        const glow = 0.5 + 0.5 * Math.sin(seconds * Math.PI / 2);
+        drawLogo(logoGlow, logoScale * (1 + 0.06 * glow), 0.35 + 0.65 * glow);
+        drawLogo(logoCore, logoScale, 1);
+
+        const version = "Version {{{ VERSION }}}";
+        const titleColor = toColor(0.5, 0.1, 1, 1);
+        drawText(context, "Artificial Life Environment", 48, width / 2 - 175, titleTop, titleColor);
+        drawText(context, version, 24, width / 2 - version.length * 3.4, height - 140, titleColor);
+        drawScrim(context, width / 2, height - 58);
+        drawHelix(context, width / 2, height - 66, seconds * 1.6);
+        drawText(context, loadingText, 16, null, height - 34, toColor(0, 0, 1, 0.82));
+    }
+
+    async function getStoredDatabases() {
+        const databases = await indexedDB.databases();
+        return databases.map((database) => database.name).filter((name) => name.startsWith("/alien/"));
+    }
+
+    // Is also possible if the program has not been started. No other tab may use the storage at the same time.
+    async function deleteStorage() {
+        if (Module.closeStorage) {
+            Module.closeStorage();
+        } else {
+            await new Promise((resolve, reject) => {
+                const lockUntilPageIsClosed = () => { Module.closeStorage = () => {}; resolve(); return new Promise(() => {}); };
+                navigator.locks.request("alien-storage", { signal: AbortSignal.timeout(3000) }, lockUntilPageIsClosed).catch(reject);
+            });
+        }
+        await Promise.all((await getStoredDatabases()).map((name) => new Promise((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(name);
+            request.onsuccess = resolve;
+            request.onerror = request.onblocked = reject;
+        })));
+    }
+
+    // Replaces the program. The first message names the cause, further ones are consequences.
+    function showMessage(text, details) {
+        if (isStopped) {
+            return;
+        }
+        isStopped = true;
+        isRunning = false;
+        status.classList.remove("fading");
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        }
+        const message = document.createElement("div");
+        message.textContent = text;
+        const button = document.createElement("button");
+        button.textContent = "Reload";
+        button.onclick = () => location.reload();
+        button.hidden = !isComputer;
+        status.replaceChildren(message, button);
+        const withdraw = document.createElement("button");
+        withdraw.textContent = "Withdraw consent and delete data";
+        withdraw.hidden = true;
+        withdraw.onclick = async () => {
+            if (confirm("All simulations and settings that ALIEN has stored in this browser will be deleted. This cannot be undone.")) {
+                localStorage.removeItem(consentKey);
+                localStorage.removeItem(fullScreenKey);
+                try {
+                    await deleteStorage();
+                    withdraw.hidden = true;
+                    message.textContent = "Your consent has been withdrawn. ALIEN has deleted its data in this browser.";
+                } catch {
+                    message.textContent = "Your consent has been withdrawn, but the data could not be deleted. Close all other tabs with ALIEN and try it again.";
+                }
+            }
+        };
+        status.append(withdraw);
+        getStoredDatabases().then((names) => withdraw.hidden = names.length === 0 && !localStorage.getItem(consentKey));
+        if (details) {
+            const element = document.createElement("pre");
+            element.textContent = details;
+            status.append(element);
+        }
+        status.hidden = false;
+    }
+
+    // The simulation and the settings are still being stored when the program has ended
+    function showEnd() {
+        if (Module.isStorageBusy?.()) {
+            setTimeout(showEnd, 50);
+        } else {
+            showMessage("ALIEN has been closed.");
+        }
+    }
+
+    // Is shown on top of the running program
+    function showNotice(text) {
+        document.getElementById("noticeText").textContent = text;
+        document.getElementById("notice").hidden = false;
+    }
+    document.getElementById("closeNotice").onclick = () => document.getElementById("notice").hidden = true;
+
+    async function enterFullScreen() {
+        if (!isStopped && !document.fullscreenElement && localStorage.getItem(fullScreenKey) !== "off") {
+            await document.documentElement.requestFullscreen();
+        }
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+        if (document.fullscreenElement) {
+            localStorage.removeItem(fullScreenKey);
+        } else {
+            // Browsers also leave full screen on their own for dialogs and other tabs, but then the page loses the focus
+            setTimeout(() => {
+                if (!isStopped && !document.fullscreenElement && document.hasFocus()) {
+                    localStorage.setItem(fullScreenKey, "off");
+                }
+            }, 500);
+        }
+    });
+
+    // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
+    async function requestStorageConsent() {
+        if (!hasStorageConsent()) {
+            const consent = document.getElementById("consent");
+            consent.hidden = false;
+            const agreed = await new Promise((resolve) => {
+                document.getElementById("agree").onclick = () => resolve(true);
+                document.getElementById("decline").onclick = () => resolve(false);
+            });
+            consent.hidden = true;
+            loading.hidden = false;
+            if (!agreed) {
+                showMessage("ALIEN has not been started because it needs permanent storage in this browser.");
+                return new Promise(() => {});
+            }
+            localStorage.setItem(consentKey, consentVersion + " " + new Date().toISOString());
+        }
+
+        // Some browsers ask the user again. Others decide on their own and may delete the files when the disk space gets low.
+        loadingText = "Waiting for the permission of the browser to store data permanently";
+        if (!await navigator.storage.persist() && (await navigator.permissions.query({ name: "persistent-storage" })).state === "denied") {
+            localStorage.removeItem(consentKey);
+            throw new Error("Permanent storage denied");
+        }
+        loadingText = "Loading";
+
+        // Browsers only permit full screen after a click, which is missing if the user has already agreed at an earlier start
+        enterFullScreen().catch(() => window.addEventListener("click", () => enterFullScreen().catch(() => {}), { once: true }));
+    }
+
+    function addToLog(text) {
+        log.push(text);
+        if (log.length > 200) {
+            log.shift();
+        }
+    }
+
+    var Module = {
+        canvas: document.getElementById("canvas"),
+        preRun: [],
+        showMessage,
+        showNotice,
+        requestStorageConsent: () => requestStorageConsent().catch(() => {
+            showMessage("ALIEN has not been started because the browser denies permanent storage. Allow it for this page in the settings of the browser.");
+            return new Promise(() => {});
+        }),
+        arguments: new URLSearchParams(location.search).getAll("argument"),
+        print: (text) => { addToLog(text); console.log(text); },
+        printErr: (text) => { addToLog(text); console.warn(text); },
+        setStatus: (text) => {
+            const match = /^(.*)\((\d+(?:\.\d+)?)\/(\d+)\)$/.exec(text);
+            if (match) {
+                const progress = Math.floor(100 * match[2] / match[3]);
+                loadingText = progress < 100 ? `Loading: ${progress} %` : "Loading";
+            }
+        },
+        onAbort: (reason) => showMessage("ALIEN has stopped because of an error.", String(reason) + "\n\n" + log.join("\n")),
+        onExit: (code) => code === 0 ? showEnd() : showMessage("ALIEN has stopped because of an error.", log.join("\n")),
+        // serve.py passes the requests on to the server, which only accepts some of them from the pages of other origins
+        mapServerAddress: (url) => ["localhost", "127.0.0.1"].includes(location.hostname) ? url.replace("https://api.alien-project.org/", "/api/") : url,
+        onFirstFrame: () => {
+            if (!isStopped) {
+                isRunning = true;
+                status.classList.add("fading");
+                setTimeout(() => status.hidden = !isStopped, 500);
+                Module.canvas.focus();
+            }
+        },
+    };
+
+    window.addEventListener("unhandledrejection", (event) => showMessage("ALIEN has stopped because of an error.", String(event.reason?.stack ?? event.reason) + "\n\n" + log.join("\n")));
+    // Only the exit function of ALIEN saves the simulation
+    window.addEventListener("beforeunload", (event) => { if (isRunning || Module.isStorageBusy?.()) { event.preventDefault(); } });
+    window.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    // Keep the shortcuts of ALIEN from triggering functions of the browser
+    window.addEventListener("keydown", (event) => {
+        const reservedForBrowser = event.getModifierState("AltGraph") || (event.ctrlKey && (event.shiftKey || "cvxrtwn".includes(event.key.toLowerCase())));
+        const functionKey = ["F1", "F3", "F6", "F7", "F10"].includes(event.key);
+        if (functionKey || (!reservedForBrowser && (event.ctrlKey || event.altKey))) {
+            event.preventDefault();
+        }
+    });
+    window.addEventListener("paste", (event) => { Module.alienClipboard = event.clipboardData.getData("text/plain"); });
+
+    loading.hidden = !hasStorageConsent();
+    Promise.all([logoCore.decode(), logoGlow.decode(), reefFont.load()]).then(() => {
+        document.fonts.add(reefFont);
+        drawLoadingScreen();
+    }).catch(console.warn);
+
+    if (!isComputer) {
+        showMessage("ALIEN does not run on phones and tablets. It needs a desktop computer or laptop with a mouse, a keyboard and enough graphics memory.");
+    } else if (!navigator.gpu || !("Suspending" in WebAssembly)) {
+        showMessage("This browser does not support ALIEN. It needs WebGPU and JavaScript Promise Integration, which current versions of Chrome, Edge and Firefox offer.");
+    }
+    if (isStopped) {
+        Module.preRun.push(() => addRunDependency("support"));
+        window.stop();  // Saves the download of the program
+    }
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

@@ -3,11 +3,16 @@
   "dependencies": [
     {
       "name": "glfw3",
+      "platform": "!emscripten",
       "version>=": "3.4"
     },
-    "volk",
+    {
+      "name": "volk",
+      "platform": "!emscripten"
+    },
     {
       "name": "glslang",
+      "platform": "!emscripten",
       "version>=": "15.0.0"
     },
     {
@@ -55,10 +60,12 @@
     },
     {
       "name": "openssl",
+      "platform": "!emscripten",
       "version>=": "3.3.1"
     },
     {
-      "name": "cli11"
+      "name": "cli11",
+      "platform": "!emscripten"
     },
     {
       "name": "md4c"

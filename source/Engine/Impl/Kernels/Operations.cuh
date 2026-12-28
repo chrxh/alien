@@ -43,3 +43,26 @@ struct CellTypeOperation
 {
     Object* object;
 };
+
+// Linked list with the objects that an attacker reaches
+struct AttackerTarget
+{
+    Object* object;
+    int nextTargetIndex;
+    float energyFraction;
+};
+
+// Energy that flows from a cell to a connected cell in a timestep
+struct EnergyFlow
+{
+    float usableEnergy;
+    int withRawEnergy;  // Writing smaller types needs atomic operations in browsers
+};
+
+// Genome that is mutated by several kernels before the creature adopts it
+struct GenomeMutation
+{
+    Creature* creature;
+    Genome* genome;
+    float accumulatedMutations;
+};

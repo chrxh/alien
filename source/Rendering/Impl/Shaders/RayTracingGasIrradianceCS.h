@@ -11,7 +11,8 @@ namespace Shaders
     // the same farther away. The radiation sources shine from their areas, and their light passes the exact objects along rays close to the
     // nodes and the occlusion pyramid of the objects farther away, so that it forms columns of light and soft shadows. The threads of a work
     // group row share a node and split its light clusters and gas samples, see SimulationRenderer.cpp, while all threads of the work group trace
-    // the rays of its nodes together, see traceBatchRays.
+    // the rays of its nodes together, see traceBatchRays. Without ray queries, each node has one thread, and the occlusion pyramid holds the
+    // objects along the whole rays, which makes the shadows softer close to the objects.
     std::string_view const RayTracingGasIrradianceCS = R"(
 const int ShadowSteps = 8;
 const float CellExtinction = 1.0;
@@ -127,7 +128,10 @@ float getGasTransmittance(vec2 position, vec2 direction, float pathLength)
         }
         opticalDepth += GasExtinction * density * stepLength;
     }
-    return exp(-subgroupClusteredAdd(opticalDepth, NodeThreads));
+#ifdef HARDWARE_RAY_TRACING
+    opticalDepth = subgroupClusteredAdd(opticalDepth, NodeThreads);
+#endif
+    return exp(-opticalDepth);
 }
 
 float getDiskChord(vec2 origin, vec2 direction, float pathLength, vec2 center, float radius)
@@ -295,6 +299,7 @@ const float UnshiftedNearFadeWidth = 2.0;  // Width of the beams at the end of t
 
 vec2 getNearFade(vec2 beamWidths, float pathLength)
 {
+#ifdef HARDWARE_RAY_TRACING
     float maxWidth = getMaxBeamWidth();
     if (beamWidths.y <= maxWidth) {
         return vec2(2.0, 3.0) * pathLength;
@@ -304,7 +309,12 @@ vec2 getNearFade(vec2 beamWidths, float pathLength)
     float fadeEnd = max((maxWidth + shift - beamWidths.x) / widthRange, 1e-3);
     float fadeStart = clamp((NearFadeStartWidth * maxWidth + shift - beamWidths.x) / widthRange, 0.0, fadeEnd);
     return vec2(fadeStart, fadeEnd) * pathLength;
+#else
+    return vec2(-2.0, -1.0);
+#endif
 }
+
+#ifdef HARDWARE_RAY_TRACING
 
 // Share of an object at the given distance along the path that the ray query adds. Objects that reach beyond the end of the path count as at
 // its end.
@@ -347,6 +357,7 @@ vec3 getCandidateOpticalDepth(uint kind, uint primitive, vec2 origin, vec2 direc
     }
     return vec3(0.0);
 }
+#endif
 
 // A beam samples an occlusion pyramid within its grid, see Shaders/RayTracingOcclusionCS.h. While the beam is not wider than the nodes of
 // the first level, it samples the first level once per node. A wider beam samples the finest level whose nodes are not narrower than the
@@ -452,6 +463,7 @@ vec3 getObjectTransmittance(vec2 origin, vec2 direction, float pathLength, vec2 
     if (all(greaterThanEqual(opticalDepth, maxOpticalDepth))) {
         return exp(-opticalDepth);
     }
+#ifdef HARDWARE_RAY_TRACING
     vec2 nearFade = getNearFade(beamWidths, pathLength);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xffu, vec3(origin, 0.5), 0.0, vec3(direction, 0.0), min(pathLength, nearFade.y));
@@ -463,6 +475,7 @@ vec3 getObjectTransmittance(vec2 origin, vec2 direction, float pathLength, vec2 
             rayQueryTerminateEXT(query);
         }
     }
+#endif
     return exp(-opticalDepth);
 }
 )"
@@ -504,8 +517,8 @@ vec3 getCellLight(vec2 position, ivec2 cluster)
 // The light comes from the shining part of the area next to the position, which spreads across the direction to the area. The rays run from
 // points across the width of the node to points across the shining part, closer points count more. They stand for beams that lead from
 // the parts of the node to the parts of the shining part side by side, so that thin shadows are averaged over the node instead of being cut
-// into dashes. Within the area, the light comes from all sides and casts no shadows. MaxSourceRays does not exceed NodeThreads, so that each
-// thread of a node traces at most one ray of a source.
+// into dashes. Within the area, the light comes from all sides and casts no shadows. With ray queries, MaxSourceRays does not exceed
+// NodeThreads, so that each thread of a node traces at most one ray of a source.
 struct SourceBeams
 {
     vec2 direction;
@@ -546,25 +559,28 @@ SourceRay getSourceRay(SourceLight light, vec2 position, vec2 closestPoint, floa
     return SourceRay(start, toTarget / targetDistance, targetDistance, closeness * closeness);
 }
 
-// The threads of the node trace the rays of a source together, for the sources beyond the batch of the node, see collectBatchSources
+// The threads of the node trace the rays of a source together. With ray queries, this is for the sources beyond the batch of the node, see
+// collectBatchSources.
 vec3 getSourceTransmittance(SourceLight light, vec2 position, vec2 closestPoint, float distance)
 {
     SourceBeams beams = getSourceBeams(light, position, closestPoint, distance);
-    int index = int(getNodeThread());
     vec4 weightedTransmittance = vec4(0.0);
-    if (index < beams.numRays) {
+    for (int index = int(getNodeThread()); index < beams.numRays; index += int(NodeThreads)) {
         SourceRay ray = getSourceRay(light, position, closestPoint, distance, beams, index);
         vec3 rayTransmittance = vec3(1.0);
         if (ray.pathLength > 1e-3) {
             rayTransmittance = getObjectTransmittance(ray.start, ray.direction, ray.pathLength, beams.beamWidths, light.color.rgb);
         }
-        weightedTransmittance = vec4(ray.weight * rayTransmittance, ray.weight);
+        weightedTransmittance += vec4(ray.weight * rayTransmittance, ray.weight);
     }
+#ifdef HARDWARE_RAY_TRACING
     weightedTransmittance = subgroupClusteredAdd(weightedTransmittance, NodeThreads);
+#endif
     return weightedTransmittance.rgb / weightedTransmittance.w * getGasTransmittance(position, beams.direction, distance);
 }
 )"
                                                        R"(
+#ifdef HARDWARE_RAY_TRACING
 // The rays of the sources differ greatly in their cost, so the threads of a node would wait for the slowest ray of each source. Hence the
 // nodes of a work group first collect a batch of their sources in lockstep, then all threads of the work group trace the rays of the batches,
 // each taking the next ray as soon as its previous one is finished, and finally each node sums the light of its batch in a fixed order. A
@@ -605,6 +621,7 @@ void setRayValue(uint slot, vec3 value)
     rayValues[3u * slot + 1u] = value.y;
     rayValues[3u * slot + 2u] = value.z;
 }
+#endif
 
 #ifdef SOURCE_LIGHT
 float getGridNodeDistance()
@@ -655,6 +672,7 @@ bool isSampled(ivec2 node)
     return all(greaterThanEqual(position, lower - samplingReach)) && all(lessThanEqual(position, upper + samplingReach));
 }
 
+#ifdef HARDWARE_RAY_TRACING
 void addBatchSource(uint nodeInGroup, uint source, SourceLight light, vec2 position, vec2 closestPoint, float distance, vec3 sourceLight)
 {
     SourceBeams beams = getSourceBeams(light, position, closestPoint, distance);
@@ -676,6 +694,7 @@ void addBatchSource(uint nodeInGroup, uint source, SourceLight light, vec2 posit
             beams);
     }
 }
+#endif
 
 // The light is strongest at the area of a source and fades smoothly to its range beyond it. In the periodic world, the copies of a source
 // around the position shine as well. Along an axis that the area of the source spans completely, its copies adjoin and form one light,
@@ -710,20 +729,25 @@ vec3 collectBatchSources(uint nodeInGroup, vec2 position)
                 }
                 result += (1.0 - shadowStrength) * sourceLight;
                 vec3 shadedLight = shadowStrength * sourceLight;
-                if (numSources == MaxBatchSources) {
-                    result += shadedLight * getSourceTransmittance(light, position, closestPoint, distance);
-                } else {
+#ifdef HARDWARE_RAY_TRACING
+                if (numSources < MaxBatchSources) {
                     addBatchSource(nodeInGroup, numSources++, light, position, closestPoint, distance, shadedLight);
+                    continue;
                 }
+#endif
+                result += shadedLight * getSourceTransmittance(light, position, closestPoint, distance);
             }
         }
     }
+#ifdef HARDWARE_RAY_TRACING
     if (getNodeThread() == 0u) {
         numBatchSources[nodeInGroup] = numSources;
     }
+#endif
     return result;
 }
 
+#ifdef HARDWARE_RAY_TRACING
 void traceBatchRays()
 {
     rayQueryEXT query;
@@ -802,6 +826,7 @@ vec3 getBatchLight(uint nodeInGroup)
     }
     return batchSource.lightPerWeight * weightedTransmittance;
 }
+#endif
 
 // The bounds of the loops stay inside the grid, because loops that skipped the clusters outside returned no light at all on an NVIDIA GPU
 // with driver 610.88 once the range grew
@@ -814,6 +839,7 @@ void getClusterBounds(vec2 position, float range, out ivec2 lowerCluster, out iv
 }
 
 #ifdef SOURCE_LIGHT
+#ifdef HARDWARE_RAY_TRACING
 void main()
 {
     ivec2 node = ivec2(gl_WorkGroupID.x, gl_GlobalInvocationID.y);
@@ -857,6 +883,20 @@ void main()
     }
 }
 #else
+void main()
+{
+    ivec2 node = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(node, getGridSize()))) {
+        return;
+    }
+    vec4 sourceIrradiance = vec4(0.0);
+    if (isSampled(node)) {
+        sourceIrradiance = vec4(collectBatchSources(0u, getNodePosition(node)), 1.0);
+    }
+    imageStore(gasIrradianceImage, node + ivec2(GasIrradianceImageSize, 0), sourceIrradiance);
+}
+#endif
+#else
 // The light of a cluster comes from the objects within one cluster around it
 void main()
 {
@@ -876,7 +916,9 @@ void main()
         for (int index = int(getNodeThread()); index < clusterCount; index += int(NodeThreads)) {
             irradiance += getCellLight(position, lowerCluster + ivec2(index % numClusters.x, index / numClusters.x));
         }
+#ifdef HARDWARE_RAY_TRACING
         irradiance = subgroupClusteredAdd(irradiance, NodeThreads);
+#endif
     }
     if (getNodeThread() == 0u) {
         imageStore(gasIrradianceImage, node, sampled ? vec4(irradiance, 1.0) : vec4(0.0));

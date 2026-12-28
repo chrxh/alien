@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/Singleton.h>
 
 #include <Data/Definitions.h>
@@ -15,8 +16,8 @@
 #include "RayTracingLayout.h"
 #include "VulkanGeometryBuffers.h"
 
-// Renders the simulation into the frames of the window and into pictures, with hardware ray tracing if the GPU supports it and by
-// rasterization otherwise
+// Renders the simulation into the frames of the window and into pictures, by ray tracing or, if it is deactivated or not possible, by
+// rasterization. The ray tracing uses the ray tracing hardware of the GPU if there is one.
 class SimulationRenderer
 {
     MAKE_SINGLETON(SimulationRenderer);
@@ -68,4 +69,6 @@ private:
     RayTracingResources _rayTracingResources;
     RayTracingLayout _rayTracingLayout;
     std::optional<RayTracingDemand> _failedRayTracingDemand;
+
+    std::optional<std::string> _memoryError;  // Of the previous frame
 };

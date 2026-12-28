@@ -20,8 +20,8 @@ public:
     using AlienException::AlienException;
 };
 
-class CudaMemoryAllocationException : public AlienException
+class MemoryAllocationException : public AlienException
 {
 public:
-    using AlienException::AlienException;
+    explicit MemoryAllocationException(std::string const& what = "There is not enough GPU memory available for this operation.");
 };

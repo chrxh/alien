@@ -68,6 +68,7 @@ public:
     void onSaveToFile(std::filesystem::path const& filename);                             // A file at any place
     void onAutosave();
     void onLoad(std::filesystem::path const& simulationPath);
+    std::optional<std::string> onAdopt(std::filesystem::path const& simulationPath, std::string const& name);  // Returns the name in the library
 
     // These functions return an error message if they fail. Editing, renaming and deleting take simulations and genomes.
     // Without a description, the description of a replaced genome is kept.

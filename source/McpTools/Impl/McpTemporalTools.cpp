@@ -114,7 +114,12 @@ void McpTemporalTools::process()
     auto startTime = std::chrono::steady_clock::now();
     while (pending.numRemainingTimesteps > 0 && std::chrono::steady_clock::now() - startTime < TimeBudgetPerFrame) {
         auto numTimesteps = std::min(pending.numRemainingTimesteps, MaxTimestepsPerBatch);
-        _SimulationFacade::get()->calcTimesteps(numTimesteps);
+        try {
+            _SimulationFacade::get()->calcTimesteps(numTimesteps);
+        } catch (MemoryAllocationException const& exception) {
+            finish({.text = exception.what(), .isError = true});
+            return;
+        }
         pending.numRemainingTimesteps -= numTimesteps;
     }
     if (pending.numRemainingTimesteps == 0) {

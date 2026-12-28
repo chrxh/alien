@@ -41,7 +41,7 @@ The following parameters can be overridden by layers: background color, friction
 
 Featured worlds often use layers. *Evolution/Presets/Hanging Garden/Base*, for example, creates its gravity with two layers. Select a layer in the **Overview** to see which parameters it overrides before you create a layer of your own.
 
-**Radiation sources** are places where energy particles appear. They have a position, a velocity, a circular or rectangular shape, a relative strength and an optional radiation angle. With hardware ray tracing, they also shine with their own brightness, color and range. See [Energy](energy.md#radiation-sources).
+**Radiation sources** are places where energy particles appear. They have a position, a velocity, a circular or rectangular shape, a relative strength and an optional radiation angle. With ray tracing, they also shine with their own brightness, color and range. See [Energy](energy.md#radiation-sources).
 
 > **Note:** There is no gravity parameter. Gravity, wind and currents are created by layers with a linear force field. A layer that covers the whole world with a weak downward force acts as gravity.
 
@@ -62,16 +62,16 @@ Featured worlds often use layers. *Evolution/Presets/Hanging Garden/Base*, for e
 | Customization colors | palette | The ten colors used for rendering and in all color selections. |
 | Object coloring | Customization | How objects are colored: *Energy* (gray), *Customization* (the customization color), *Lineage + Customization* (the customization color with its hue shifted slightly per lineage), *Lineage* (one color per lineage) or *Creature* (one color per creature). The last three options only affect cells of creatures. Other objects keep their customization color. In all options, the brightness follows the energy. Per color: each object uses the setting of its customization color. |
 | Glow | 0.3 | Strength of the bloom effect. |
-| Hardware ray tracing | on | Renders the simulation with hardware ray tracing if the GPU supports it. If off, the simulation is rasterized, which needs less GPU time. |
-| Fluid illumination | 0.25 | With hardware ray tracing: how strongly the cells and the radiation sources light the surrounding fluids. At 0, the fluids are not lit. At 1, they are lit most strongly. |
+| Ray tracing | on | Renders the simulation with ray tracing, which uses the ray tracing hardware of the GPU if there is one. If off, the simulation is rasterized, which needs less GPU time. |
+| Fluid illumination | 0.25 | With ray tracing: how strongly the cells and the radiation sources light the surrounding fluids. At 0, the fluids are not lit. At 1, they are lit most strongly. |
 | Borderless rendering | off | Repeats the world like tiles in the view instead of showing black space around it. |
 | Grid lines | off | Draws a grid that adapts to the zoom level. |
 | Mark reference domain | on | Draws a frame around the world. |
 | Show radiation center | on | For radiation sources: highlights their area. |
 | Light color | white | For radiation sources: the color of their light and of their highlighted area. |
-| Light brightness | 0.25 | For radiation sources with hardware ray tracing: the brightness of the light close to the area of the source. The light forms columns of light and shadow in a faint haze. At 0, the source does not shine. |
+| Light brightness | 0.25 | For radiation sources with ray tracing: the brightness of the light close to the area of the source. The light forms columns of light and shadow in a faint haze. At 0, the source does not shine. |
 | Light range | 150 | For radiation sources: the distance from their area up to which their light reaches. |
-| Shadow strength | 1 | For radiation sources with hardware ray tracing: the share of their light that objects and fluids on the way can block. At 1, objects and fluids cast full shadows. At 0, the light passes through them completely and they cast no shadows. |
+| Shadow strength | 1 | For radiation sources with ray tracing: the share of their light that objects and fluids on the way can block. At 1, objects and fluids cast full shadows. At 0, the light passes through them completely and they cast no shadows. |
 | Show force field | on | For layers: darkens the background according to the force field. |
 
 ## Guided energy supply
@@ -146,7 +146,7 @@ These parameters exist for layers only.
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | Relative strength | 1 | For the base: the fraction of released energy that is emitted next to the cell instead of at a radiation source. |
-| Disable radiation sources | off | For layers: radiation sources whose center lies in the core of the layer emit no energy particles. This only works if the opacity of the layer is 1. With hardware ray tracing, the light of such sources keeps shining. |
+| Disable radiation sources | off | For layers: radiation sources whose center lies in the core of the layer emit no energy particles. This only works if the opacity of the layer is 1. With ray tracing, the light of such sources keeps shining. |
 | Absorption factor | 1 | Fraction of the energy of an incoming particle that a cell or free cell absorbs. Per color, can be overridden by layers. |
 | Radiation type I: Strength | 0 | Fraction of its energy that a cell or free cell emits per time step once it is older than the minimum age. Per color, can be overridden by layers. |
 | Radiation type I: Minimum age | 0 | Age from which radiation type I applies. Per color. |

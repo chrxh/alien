@@ -58,6 +58,7 @@
 #include "RayTracingPrepareCS.h"
 #include "RayTracingPresentFS.h"
 #include "RayTracingPresentVS.h"
+#include "RayTracingSceneGridCS.h"
 #include "RayTracingShadowGridCS.h"
 #include "RayTracingTissueCS.h"
 #include "SelectedConnectionFS.h"

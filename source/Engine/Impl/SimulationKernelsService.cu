@@ -4,6 +4,7 @@
 #include <ranges>
 
 #include <Base/KernelTracer.h>
+#include <Base/Resources.h>
 
 #include <Data/SpaceCalculator.h>
 
@@ -43,6 +44,12 @@ void SimulationKernelsService::shutdown()
 
 namespace
 {
+    // Without graphs the kernels are launched one by one, which identifies the one that crashes. WebGPU does not offer graphs.
+    bool shouldUseGraphs()
+    {
+        return !Const::IsWebApplication && !GlobalSettings::get().isDebugMode();
+    }
+
     LaunchConfig calcFluidLaunchConfig(KernelLaunchSettings const& settings)
     {
         auto const warpsPerBlock = settings.fluidWarpsPerBlock;
@@ -56,13 +63,47 @@ namespace
         return LaunchConfig{std::max(1, numBlocks / 16), BlockSize};
     }
 
-    void launchGeneGraphKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
+    // Only few genomes are mutated in a timestep. The mutation needs NEURAL_NET_INPUTS threads per block.
+    LaunchConfig calcMutationLaunchConfig(int numBlocks)
     {
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_voidNodesUnreachableFromLastNode), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeCyclesNotThroughRoot), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeUnreachableGenesFromRoot), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_limitGenesWithSeparation), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_updateTransitiveNumCells), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, stream, data);
+        return LaunchConfig{std::max(1, numBlocks / 16), NEURAL_NET_INPUTS};
+    }
+
+    void launchConnectionForcesKernel(cudaStream_t stream, int numBlocks, SimulationData const& data, bool calcAngularForces, bool tearOverstretchedConnections)
+    {
+        LaunchConfig launchConfig{numBlocks, 16};
+        if (calcAngularForces) {
+            launchKernel(KERNEL(cudaNextTimestep_physics_calcDistanceAndAngularForces), launchConfig, stream, data, tearOverstretchedConnections);
+        } else {
+            launchKernel(KERNEL(cudaNextTimestep_physics_calcDistanceForces), launchConfig, stream, data, tearOverstretchedConnections);
+        }
+    }
+
+    void launchConstructorKernels(cudaStream_t stream, int numBlocks, SimulationData const& data, SimulationStatistics const& statistics, bool isPreview)
+    {
+        launchKernel(KERNEL(cudaNextTimestep_constructor_prepare), LaunchConfig{numBlocks, 8}, stream, data, isPreview);
+
+        auto mutationLaunchConfig = calcMutationLaunchConfig(numBlocks);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_mutateNodes), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_mutateNumNodes), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_mutateNodeSections), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_mutateRepetitions), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_mutateGenes), mutationLaunchConfig, stream, data, statistics);
+
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_voidNodesUnreachableFromLastNode), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeCyclesNotThroughRoot), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeUnreachableGenesFromRoot), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_limitGenesWithSeparation), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_updateTransitiveNumCells), mutationLaunchConfig, stream, data);
+
+        launchKernel(KERNEL(cudaNextTimestep_constructor_startBranches), LaunchConfig{numBlocks, 1}, stream, data, statistics, isPreview);
+        launchKernel(KERNEL(cudaNextTimestep_constructor_continueBranches), LaunchConfig{numBlocks, 1}, stream, data, statistics, isPreview);
+    }
+
+    void launchMuscleKernels(cudaStream_t stream, int numBlocks, SimulationData const& data, SimulationStatistics const& statistics)
+    {
+        launchKernel(KERNEL(cudaNextTimestep_cellType_muscle_bending), LaunchConfig{numBlocks, 8}, stream, data, statistics);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_muscle_movement), LaunchConfig{numBlocks, 8}, stream, data, statistics);
     }
 }
 
@@ -92,9 +133,8 @@ void SimulationKernelsService::launchTimestepKernels(
 
     launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, false);
 
-    launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
+    launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
-
     launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
 
@@ -104,9 +144,9 @@ void SimulationKernelsService::launchTimestepKernels(
 
     launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
-    launchKernel(KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, calcAngularForces, false);
+    launchConnectionForcesKernel(_stream, numBlocks, data, calcAngularForces, false);
     launchKernel(KERNEL(cudaNextTimestep_physics_verletPositionUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
-    launchKernel(KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, calcAngularForces, true);
+    launchConnectionForcesKernel(_stream, numBlocks, data, calcAngularForces, true);
     launchKernel(KERNEL(cudaNextTimestep_physics_verletVelocityUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
 
     // Energy flow
@@ -126,21 +166,21 @@ void SimulationKernelsService::launchTimestepKernels(
         launchKernel(KERNEL(cudaNextTimestep_cellType_prepare_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_generator), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_constructor_processSpawnedSeeds), LaunchConfig{numBlocks, 8}, _stream, data);
-        // The constructor mutates the host genome before cloning; the mutation needs NEURAL_NET_INPUTS threads per block.
-        launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, false);
         launchKernel(KERNEL(cudaNextTimestep_spawningPoints_createSeeds), LaunchConfig{1, 64}, _stream, data);
-        launchGeneGraphKernels(_stream, numBlocks, data);
-        launchKernel(KERNEL(cudaNextTimestep_constructor_construct), LaunchConfig{numBlocks, 1}, _stream, data, statistics, false);
+        launchConstructorKernels(_stream, numBlocks, data, statistics, false);
         launchKernel(KERNEL(cudaNextTimestep_constructor_countConstructorsNeedingEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_prepareExternalEnergyInflow), LaunchConfig{1, 1}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_constructor_provideExternalEnergy), LaunchConfig{numBlocks, 8}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_injector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor), LaunchConfig{numBlocks, 64}, _stream, data, statistics);  // Sensor must run before attackers
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_scan), LaunchConfig{numBlocks, 64}, _stream, data);  // Sensor must run before attackers
+        launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_publish), LaunchConfig{numBlocks, 64}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_findTargets), LaunchConfig{numBlocks, 4}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_attacker), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_depot), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_muscle), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
+        launchMuscleKernels(_stream, numBlocks, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_reconnector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_detonator), LaunchConfig{numBlocks, 64}, _stream, data, statistics);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_detonator_updateStates), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_detonator_propagateExplosions), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_digestor), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_memory), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_communicator), LaunchConfig{numBlocks, 64}, _stream, data, statistics);
@@ -208,8 +248,7 @@ void SimulationKernelsService::launchTimestep(
     // Build configuration key for graph caching
     auto config = buildGraphConfig(settings, numBlocks, timestep, forceCellFunctionExecution);
 
-    // In debug mode, bypass CUDA Graphs to get precise kernel crash information
-    if (GlobalSettings::get().isDebugMode()) {
+    if (!shouldUseGraphs()) {
         KernelTracer::get().setTimestep(timestep);
         launchTimestepKernels(config, settings, data, statistics);
     } else {
@@ -228,10 +267,10 @@ void SimulationKernelsService::launchTimestep(
     }
 }
 
-TimestepResult SimulationKernelsService::finishTimesteps()
+void SimulationKernelsService::startResultDownload(TimestepResult& result, CudaEvent& event)
 {
-    CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
-    return copyToHost(_cudaTimestepResult);
+    CHECK_FOR_DEVICE_ERRORS(cudaMemcpyAsync(&result, _cudaTimestepResult, sizeof(TimestepResult), cudaMemcpyDeviceToHost, _stream));
+    event.record(_stream);
 }
 
 CudaGraphPreviewConfig SimulationKernelsService::buildPreviewGraphConfig(
@@ -262,17 +301,15 @@ void SimulationKernelsService::launchPreviewKernels(
     if (!config.detailSimulation) {
         launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
-        launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
-        launchKernel(
-            KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, considerForcesFromAngleDifferences, false);
+        launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, false);
         launchKernel(KERNEL(cudaNextTimestep_physics_verletPositionUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
-        launchKernel(
-            KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, considerForcesFromAngleDifferences, true);
+        launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, true);
         launchKernel(KERNEL(cudaNextTimestep_physics_verletVelocityUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
 
         // Cell state transitions and front angle updates (run every timestep)
@@ -283,9 +320,7 @@ void SimulationKernelsService::launchPreviewKernels(
             // Cell type-specific functions
             launchKernel(KERNEL(cudaNextTimestep_cellType_prepare_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
 
-            launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, true);
-            launchGeneGraphKernels(_stream, numBlocks, data);
-            launchKernel(KERNEL(cudaNextTimestep_constructor_construct), LaunchConfig{numBlocks, 1}, _stream, data, statistics, true);
+            launchConstructorKernels(_stream, numBlocks, data, statistics, true);
         }
 
         if (considerInnerFriction) {
@@ -303,17 +338,15 @@ void SimulationKernelsService::launchPreviewKernels(
     } else {
         launchKernel(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, _stream, data, true);
 
-        launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
-        launchKernel(
-            KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, considerForcesFromAngleDifferences, false);
+        launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, false);
         launchKernel(KERNEL(cudaNextTimestep_physics_verletPositionUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
-        launchKernel(
-            KERNEL(cudaNextTimestep_physics_calcConnectionForces), LaunchConfig{numBlocks, 16}, _stream, data, considerForcesFromAngleDifferences, true);
+        launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, true);
         launchKernel(KERNEL(cudaNextTimestep_physics_verletVelocityUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
 
         // Energy flow
@@ -332,10 +365,8 @@ void SimulationKernelsService::launchPreviewKernels(
             launchKernel(KERNEL(cudaNextTimestep_cellType_prepare_substep1), LaunchConfig{numBlocks, 8}, _stream, data);
             launchKernel(KERNEL(cudaNextTimestep_cellType_generator), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
 
-            launchKernel(KERNEL(cudaNextTimestep_constructor_mutate), LaunchConfig{numBlocks, NEURAL_NET_INPUTS}, _stream, data, statistics, true);
-            launchGeneGraphKernels(_stream, numBlocks, data);
-            launchKernel(KERNEL(cudaNextTimestep_constructor_construct), LaunchConfig{numBlocks, 1}, _stream, data, statistics, true);
-            launchKernel(KERNEL(cudaNextTimestep_cellType_muscle), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
+            launchConstructorKernels(_stream, numBlocks, data, statistics, true);
+            launchMuscleKernels(_stream, numBlocks, data, statistics);
             launchKernel(KERNEL(cudaNextTimestep_cellType_void), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         }
 
@@ -387,11 +418,9 @@ void SimulationKernelsService::calcTimestepForPreview(
     // Build configuration key for graph caching
     auto config = buildPreviewGraphConfig(settings, data, timestep, forceCellFunctionExecution, detailSimulation);
 
-    // In debug mode, bypass CUDA Graphs to get precise kernel crash information
-    if (GlobalSettings::get().isDebugMode()) {
+    if (!shouldUseGraphs()) {
         KernelTracer::get().setTimestep(timestep);
         launchPreviewKernels(config, settings, data, statistics);
-        CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     } else {
         // Check if we have a cached graph for this configuration
         cudaGraphExec_t graphExec;
@@ -405,7 +434,6 @@ void SimulationKernelsService::calcTimestepForPreview(
 
         // Execute the cached graph
         CHECK_FOR_DEVICE_ERRORS(cudaGraphLaunch(graphExec, _stream));
-        CHECK_FOR_DEVICE_ERRORS(cudaStreamSynchronize(_stream));
     }
 }
 

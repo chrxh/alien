@@ -240,35 +240,27 @@ void MultiplierWidget::validateAndCorrect()
     _randomParameters._maxAngularVel = std::max(_randomParameters._minAngularVel, _randomParameters._maxAngularVel);
 }
 
-namespace
-{
-    void replaceSelection(ContentDesc&& content)
-    {
-        _SimulationFacade::get()->removeSelectedObjects(true);
-        _SimulationFacade::get()->addAndSelectSimulationData(std::move(content));
-    }
-}
-
 void MultiplierWidget::onBuild()
 {
-    _origSelection = _SimulationFacade::get()->getSelectedSimulationData(true);
+    auto origSelection = _SimulationFacade::get()->getSelectedSimulationData(true);
     if (_mode == MultiplierMode_Grid) {
-        replaceSelection(MultiplierService::get().multiplyInGrid(_origSelection, _gridParameters));
+        _SimulationFacade::get()->replaceSelectedObjects(MultiplierService::get().multiplyInGrid(origSelection, _gridParameters));
     } else {
         auto parameters = MultiplierService::RandomParameters(_randomParameters).maxDelta(_SimulationFacade::get()->getWorldSize());
-        auto multiplication = MultiplierService::get().multiplyRandomly(_origSelection, parameters);
-        replaceSelection(std::move(multiplication.content));
+        auto multiplication = MultiplierService::get().multiplyRandomly(origSelection, parameters);
+        _SimulationFacade::get()->replaceSelectedObjects(std::move(multiplication.content));
         if (!multiplication.overlappingCheckSuccessful) {
             GenericMessageDialog::get().information("Random multiplication", "Non-overlapping copies could not be created.");
         }
     }
+    _origSelection = std::move(origSelection);
     EditorModel::get().update();
     _selectionDataAfterMultiplication = EditorModel::get().getSelectionShallowData();
 }
 
 void MultiplierWidget::onUndo()
 {
-    replaceSelection(ContentDesc(_origSelection));
+    _SimulationFacade::get()->replaceSelectedObjects(ContentDesc(_origSelection));
     EditorModel::get().update();
     _selectionDataAfterMultiplication = std::nullopt;
 }

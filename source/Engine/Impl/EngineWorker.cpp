@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <thread>
+#include <utility>
 
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
@@ -21,6 +23,7 @@
 #include <Engine/Impl/Kernels/TOs.cuh>
 
 #include "DescConverterService.h"
+#include "KernelCompilationHelper.h"
 
 #include "SimulationCudaFacade.cuh"
 
@@ -33,6 +36,7 @@ void EngineWorker::newSimulation(uint64_t timestep, SettingsForSimulation const&
 {
     _accessState = 0;
     _settings = settings;
+    _exceptionData.memoryException.reset();
     _collectionTOProvider = std::make_shared<_TOProvider>();
     _simulationCudaFacade = std::make_shared<_SimulationCudaFacade>(timestep, settings);
 }
@@ -63,6 +67,7 @@ void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geome
     EngineWorkerGuard access(this, FrameTimeout);
 
     if (!access.isTimeout()) {
+        pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->checkAndProcessSimulationParameterChanges(); });
         _simulationCudaFacade->copyBuffersFromCudaToRenderer(geometryBuffers, request);
         syncSimulationWithRenderingIfDesired();
     }
@@ -146,6 +151,20 @@ void EngineWorker::addAndSelectSimulationData(ContentDesc&& dataToUpdate)
     auto dataTO = DescConverterService::get().convertDescriptionToTO(dataToUpdate);
 
     _simulationCudaFacade->addAndSelectSimulationData(dataTO);
+}
+
+void EngineWorker::replaceSelectedObjects(ContentDesc&& newData)
+{
+    EngineWorkerGuard access(this);
+
+    auto maxIds = _simulationCudaFacade->getMaxIds();
+    NumberGenerator::get().adaptMaxIds(maxIds);
+
+    newData.assignNewEntityIds();
+
+    auto dataTO = DescConverterService::get().convertDescriptionToTO(newData);
+
+    _simulationCudaFacade->replaceSelectedObjects(dataTO);
 }
 
 void EngineWorker::setSimulationData(ContentDesc const& dataToUpdate)
@@ -241,9 +260,12 @@ int EngineWorker::injectGenomeToSelectedCreatures(GenomeDesc const& genome)
 
 void EngineWorker::calcTimesteps(uint64_t timesteps)
 {
+    if (!isReadyForTimesteps()) {
+        return;
+    }
     EngineWorkerGuard access(this);
 
-    _simulationCudaFacade->calcTimesteps(timesteps, true);
+    pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->calcTimesteps(timesteps, true); });
     measureTPS(timesteps);
 }
 
@@ -408,19 +430,32 @@ void EngineWorker::runThreadLoop()
         while (!_isShutdown.load()) {
 
             if (!_syncSimulationWithRendering && _accessState == 0) {
+                _calculatingTimesteps = true;
                 auto numTimesteps = 0;
-                if (_isSimulationRunning.load()) {
+                if (_isSimulationRunning.load() && isReadyForTimesteps()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
-                    numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps);
+                    pauseIfMemoryIsExhausted([&] { numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps); });
+                } else {
+                    pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->finishPendingTimesteps(); });
                 }
                 measureTPS(numTimesteps);
                 slowdownTPS();
+                _calculatingTimesteps = false;
             }
 
             processJobs();
 
             if (_accessState == 1) {
                 _accessState = 2;
+            }
+
+            // The threads take turns in a browser
+            if (Const::IsWebApplication) {
+                if ((_isSimulationRunning && isReadyForTimesteps()) || _accessState != 0) {
+                    std::this_thread::yield();
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
             }
         }
     } catch (AlienException const& e) {
@@ -435,11 +470,14 @@ void EngineWorker::runThreadLoop()
     }
 }
 
-void EngineWorker::checkAndThrowException() const
+void EngineWorker::checkAndThrowException()
 {
     std::unique_lock<std::mutex> uniqueLock(_exceptionData.mutex);
     if (_exceptionData.errorMessage) {
         throw std::runtime_error(*_exceptionData.errorMessage);
+    }
+    if (_exceptionData.memoryException) {
+        throw *std::exchange(_exceptionData.memoryException, std::nullopt);
     }
 }
 
@@ -491,6 +529,9 @@ void EngineWorker::setPreviewData(ContentDesc const& description)
 
 void EngineWorker::calcTimestepsForPreview(std::chrono::milliseconds const& duration, bool detailSimulation)
 {
+    if (!isReadyForTimesteps()) {
+        return;
+    }
     EngineWorkerGuard access(this);
 
     _simulationCudaFacade->calcTimestepsForPreview(duration, detailSimulation);
@@ -579,6 +620,11 @@ void EngineWorker::testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDel
     _simulationCudaFacade->testOnly_resizeArrays(sizeDelta);
 }
 
+void EngineWorker::testOnly_setAvailableMemory(uint64_t bytes)
+{
+    _SimulationCudaFacade::testOnly_setAvailableMemory(bytes);
+}
+
 bool EngineWorker::testOnly_isDataValid()
 {
     EngineWorkerGuard access(this);
@@ -627,10 +673,27 @@ void EngineWorker::processJobs()
     }
 }
 
+bool EngineWorker::isReadyForTimesteps() const
+{
+    return KernelCompilationHelper::isFinishedForSimulation();
+}
+
+void EngineWorker::pauseIfMemoryIsExhausted(std::function<void()> const& timestepFunc)
+{
+    try {
+        timestepFunc();
+    } catch (MemoryAllocationException const&) {
+        _isSimulationRunning = false;
+        std::unique_lock<std::mutex> uniqueLock(_exceptionData.mutex);
+        _exceptionData.memoryException = MemoryAllocationException(
+            "The simulation has been paused because it has become too large for the available GPU memory. It can continue after objects have been removed.");
+    }
+}
+
 void EngineWorker::syncSimulationWithRenderingIfDesired()
 {
-    if (_syncSimulationWithRendering && _isSimulationRunning) {
-        for (int i = 0; i < _syncSimulationWithRenderingRatio; ++i) {
+    if (_syncSimulationWithRendering && _isSimulationRunning && isReadyForTimesteps()) {
+        for (int i = 0; i < _syncSimulationWithRenderingRatio && _isSimulationRunning; ++i) {
             calcTimesteps(1);
             slowdownTPS();
         }
@@ -644,6 +707,7 @@ void EngineWorker::waitAndAllowAccess(std::chrono::microseconds const& duration)
         if (_accessState == 1) {
             _accessState = 2;
         }
+        std::this_thread::yield();
     }
 }
 
@@ -697,6 +761,11 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
 
     worker->_accessState = 1;
 
+    // The threads take turns in a browser, so that a worker thread between two time steps does not need to grant the access
+    if (Const::IsWebApplication && !worker->_calculatingTimesteps) {
+        worker->_accessState = 2;
+    }
+
     auto startTimepoint = std::chrono::steady_clock::now();
     while (worker->_accessState == 1) {
         auto timePassed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
@@ -710,6 +779,19 @@ EngineWorkerGuard::EngineWorkerGuard(EngineWorker* worker, std::optional<std::ch
                 _isTimeout = true;
                 throw std::runtime_error("GPU worker thread is not reachable.");
             }
+        }
+        std::this_thread::yield();
+    }
+
+    // The renderer only needs the content of the GPU memory, which is up-to-date in any case
+    auto isRenderer = maxDuration.has_value();
+    if (!isRenderer && worker->_simulationCudaFacade) {
+        try {
+            worker->pauseIfMemoryIsExhausted([&] { worker->_simulationCudaFacade->finishPendingTimesteps(); });
+        } catch (...) {
+            worker->_accessState = 0;
+            worker->_mutexForEngineWorkerGuard.unlock();
+            throw;
         }
     }
 }

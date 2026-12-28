@@ -157,7 +157,8 @@ std::string StringHelper::encodeBase64(std::string_view data)
 
     std::string result;
     result.reserve((data.size() + 2) / 3 * 4);
-    for (auto chunk : data | std::views::chunk(3)) {
+    for (auto position : std::views::iota(size_t(0), data.size()) | std::views::stride(3)) {
+        auto chunk = data.substr(position, 3);
         uint32_t block = 0;
         for (auto [byteIndex, byte] : std::views::enumerate(chunk)) {
             block |= static_cast<uint32_t>(static_cast<uint8_t>(byte)) << (16 - 8 * byteIndex);

@@ -3,17 +3,16 @@ rem Build the Windows installer of ALIEN with Inno Setup 6.3 or newer
 rem (https://jrsoftware.org/isdl.php).
 rem
 rem The installer packages the Release build of build-windows-ninja.bat, so build
-rem ALIEN first. The AMD executables join the installer if the HIP build exists:
+rem ALIEN first:
 rem
 rem     build-windows-ninja.bat
-rem     build-windows-ninja.bat HIP          (optional)
 rem     installer\build-installer.bat
 rem
 rem The installer is written to installer\build\alien-setup.exe. The build tree is
-rem chosen as in build-windows-ninja.bat: "ide" (build-ninja, build-ninja-hip) or
-rem "agent" (build-agent, build-agent-hip). Without an argument the IDE tree is
-rem used, except when CLAUDECODE is set. ALIEN_BUILD_TREE=ide or agent overrides
-rem the default; an explicit argument wins over both.
+rem chosen as in build-windows-ninja.bat: "ide" (build-ninja) or "agent" (build-agent).
+rem Without an argument the IDE tree is used, except when CLAUDECODE is set.
+rem ALIEN_BUILD_TREE=ide or agent overrides the default; an explicit argument wins
+rem over both.
 rem
 setlocal
 
@@ -27,19 +26,14 @@ if /i "%~1"=="ide" set "TREE=ide"
 if /i "%~1"=="agent" set "TREE=agent"
 
 if /i "%TREE%"=="agent" (
-    set "NVIDIA_DIR=%ROOT%\build-agent\Release"
-    set "AMD_DIR=%ROOT%\build-agent-hip\Release"
+    set "BUILD_DIR=%ROOT%\build-agent\Release"
 ) else (
-    set "NVIDIA_DIR=%ROOT%\build-ninja\Release"
-    set "AMD_DIR=%ROOT%\build-ninja-hip\Release"
+    set "BUILD_DIR=%ROOT%\build-ninja\Release"
 )
 
-if not exist "%NVIDIA_DIR%\alien.exe" (
-    echo [installer] "%NVIDIA_DIR%\alien.exe" was not found. Build ALIEN first.
+if not exist "%BUILD_DIR%\alien.exe" (
+    echo [installer] "%BUILD_DIR%\alien.exe" was not found. Build ALIEN first.
     exit /b 1
-)
-if not exist "%AMD_DIR%\alien.exe" (
-    echo [installer] No AMD build in "%AMD_DIR%", the installer covers NVIDIA GPUs only.
 )
 
 rem Inno Setup 6 is preferred because the script was tested with it.
@@ -53,5 +47,5 @@ if not defined ISCC (
     exit /b 1
 )
 
-"%ISCC%" "/DNvidiaDir=%NVIDIA_DIR%" "/DAmdDir=%AMD_DIR%" "%~dp0alien.iss" || exit /b 1
+"%ISCC%" "/DBuildDir=%BUILD_DIR%" "%~dp0alien.iss" || exit /b 1
 echo [installer] Done: "%~dp0build\alien-setup.exe"

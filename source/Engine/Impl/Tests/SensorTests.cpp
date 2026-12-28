@@ -85,6 +85,40 @@ protected:
     }
 };
 
+class SensorTests_NarrowWorld : public IntegrationTestFramework
+{
+public:
+    SensorTests_NarrowWorld()
+        : IntegrationTestFramework({200, 1000})
+    {}
+};
+
+// The rays towards the wall pass the world boundary twice before they reach its image that lies within the range
+TEST_F(SensorTests_NarrowWorld, detectSolid_moreThanOneWorldSizeAway)
+{
+    auto data = ContentDesc().addCreature(
+        {
+            ObjectDesc()
+                .id(1)
+                .pos({190.0f, 100.0f})
+                .type(CellDesc().frontAngle(0.0f).cellType(SensorDesc().autoTrigger(true).mode(DetectSolidDesc()).minRange(225).maxRange(250))),
+            ObjectDesc().id(2).pos({191.0f, 100.0f}),
+        },
+        CreatureDesc().id(0));
+    data.addConnection(1, 2);
+    for (int i = 0; i < 40; ++i) {
+        data._objects.emplace_back(ObjectDesc().id(10 + i).pos({20.0f, 110.0f + i}).type(SolidDesc()));
+    }
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto const& signals = actualData.getObjectRef(1).getCellRef()._neuralActivity._signals;
+    EXPECT_TRUE(approxCompare(1.0f, signals[Channels::SensorFoundResult]));
+    EXPECT_NEAR(233.0f, DistanceSignal::decode(signals[Channels::SensorDistance]), 5.0f);
+}
+
 /**
  * Parameterized tests that work across all sensor modes
  */

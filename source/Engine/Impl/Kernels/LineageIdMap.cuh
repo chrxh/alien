@@ -53,12 +53,7 @@ public:
         CHECK_FOR_DEVICE_ERRORS(cudaMemset(_numUsedSlots, 0, sizeof(uint32_t)));
     }
 
-    __host__ uint32_t readNumUsedSlots() const
-    {
-        uint32_t result;
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&result, _numUsedSlots, sizeof(uint32_t), cudaMemcpyDeviceToHost));
-        return result;
-    }
+    __host__ uint32_t const* getNumUsedSlotsPointer() const { return _numUsedSlots; }
 
     __inline__ __device__ Entry& at(int index) { return _entries[index]; }
     __inline__ __device__ Entry const& at(int index) const { return _entries[index]; }
@@ -67,6 +62,9 @@ public:
     {
         auto index = toSlotIndex(key);
         for (int i = 0; i < Capacity; ++i) {
+            if (_entries[index].key == key) {
+                return index;
+            }
             auto origKey = atomicCAS(reinterpret_cast<unsigned long long*>(&_entries[index].key), EmptyKey, static_cast<unsigned long long>(key));
             if (origKey == EmptyKey) {
                 atomicAdd(_numUsedSlots, 1u);

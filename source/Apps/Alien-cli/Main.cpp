@@ -201,7 +201,11 @@ namespace
         ConsoleOutput::printBlankLine();
     }
 
-    std::chrono::milliseconds runSimulation(SimulationFacade const& simulationFacade, ConsoleLiveOutput& liveOutput, CommandLineArguments const& arguments)
+    bool runSimulation(
+        std::chrono::milliseconds& elapsed,
+        SimulationFacade const& simulationFacade,
+        ConsoleLiveOutput& liveOutput,
+        CommandLineArguments const& arguments)
     {
         std::optional<PeriodicUploader> periodicUploader;
         initPeriodicUpload(periodicUploader, liveOutput, arguments);
@@ -214,22 +218,31 @@ namespace
 
         // Measure the simulation loop only: loading and uploading the data would otherwise distort the TPS
         auto startTimepoint = std::chrono::steady_clock::now();
-        auto calculatedTimesteps = uint64_t(0);
-        if (singleRun) {
-            simulationFacade->calcTimesteps(*arguments.timesteps);
-            calculatedTimesteps = *arguments.timesteps;
-        } else {
-            calculatedTimesteps = SimulationRunner::calcTimestepsWithLiveOutput(
-                simulationFacade, arguments.timesteps, liveOutput, periodicUploader ? &*periodicUploader : nullptr);
+        auto startTimestep = simulationFacade->getCurrentTimestep();
+        std::optional<std::string> errorMessage;
+        try {
+            if (singleRun) {
+                simulationFacade->calcTimesteps(*arguments.timesteps);
+            } else {
+                SimulationRunner::calcTimestepsWithLiveOutput(
+                    simulationFacade, arguments.timesteps, liveOutput, periodicUploader ? &*periodicUploader : nullptr);
+            }
+        } catch (MemoryAllocationException const& exception) {
+            errorMessage = exception.what();  // The simulation calculated so far can still be written
         }
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTimepoint);
+        elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTimepoint);
 
+        auto calculatedTimesteps = simulationFacade->getCurrentTimestep() - startTimestep;
         auto ms = elapsed.count();
         auto tps = ms != 0 ? 1000.0f * toFloat(calculatedTimesteps) / toFloat(ms) : 0.0f;
         ConsoleOutput::printBlankLine();
         ConsoleOutput::printStep(
             "simulated", StringHelper::format(calculatedTimesteps) + " time steps", StringHelper::format(ms) + " ms  " + StringHelper::format(tps, 1) + " TPS");
-        return elapsed;
+        if (errorMessage) {
+            ConsoleOutput::printError(*errorMessage);
+            return false;
+        }
+        return true;
     }
 
     bool writeSimulation(SimulationFacade const& simulationFacade, SimulationDesc& simData, std::string const& outputFilename)
@@ -304,11 +317,13 @@ int main(int argc, char** argv)
         }
         initSimulation(simulationFacade, simData, arguments.timesteps);
 
+        auto completed = true;
         if (mcpSession) {
             runMcpSession(*mcpSession, simulationFacade, simData, liveOutput, arguments);
             mcpSession.reset();
         } else {
-            auto elapsed = runSimulation(simulationFacade, liveOutput, arguments);
+            std::chrono::milliseconds elapsed;
+            completed = runSimulation(elapsed, simulationFacade, liveOutput, arguments);
             simulationFacade->setRealTime(simData._realTime + elapsed);
         }
         shutdownPersister();
@@ -321,6 +336,9 @@ int main(int argc, char** argv)
             return 1;
         }
         ConsoleOutput::printBlankLine();
+        if (!completed) {
+            return 1;
+        }
     } catch (AlienException const& e) {
         log(Priority::Important, std::string("An exception occurred: ") + e.what());
         log(Priority::Important, "Callstack:\n" + e.getCallstack());

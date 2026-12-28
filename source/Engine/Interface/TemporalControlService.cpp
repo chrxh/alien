@@ -113,10 +113,9 @@ void TemporalControlService::applySnapshot(Snapshot const& snapshot) const
     if (simRunning) {
         _SimulationFacade::get()->pauseSimulation();
     }
+    _SimulationFacade::get()->setSimulationData(snapshot.data);
     _SimulationFacade::get()->setCurrentTimestep(snapshot.timestep);
     _SimulationFacade::get()->setRealTime(snapshot.realTime);
-    _SimulationFacade::get()->clear();
-    _SimulationFacade::get()->setSimulationData(snapshot.data);
     _SimulationFacade::get()->setSimulationParameters(parameters);
     if (simRunning) {
         _SimulationFacade::get()->runSimulation();

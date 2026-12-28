@@ -49,17 +49,19 @@ TEST_F(EditTests, getSelectionShallowData_selectCells)
         ObjectDesc().id(1).pos({50, 50}),
         ObjectDesc().id(2).pos({51, 50}),
         ObjectDesc().id(3).pos({52, 50}),
+        ObjectDesc().id(4).pos({51, 50.8f}),
     });
     data.addConnection(1, 2);
     data.addConnection(2, 3);
+    data.addConnection(4, 3);
     _simulationFacade->setSimulationData(data);
 
     _simulationFacade->setSelection({49, 49}, {51.5f, 51});
     auto selectionData = _simulationFacade->getSelectionShallowData();
 
-    EXPECT_EQ(2, selectionData.numObjects);
+    EXPECT_EQ(3, selectionData.numObjects);
     EXPECT_EQ(1, selectionData.numCreatures);
-    EXPECT_EQ(3, selectionData.numClusterCells);
+    EXPECT_EQ(4, selectionData.numClusterCells);
     EXPECT_EQ(0, selectionData.numEnergyParticles);
 }
 
@@ -581,6 +583,23 @@ TEST_F(EditTests, getSelectedSimulationData_connectionToUnselectedObjectDropped)
     auto const& connections = selectedData.getObjectRef(2)._connections;
     ASSERT_EQ(1, connections.size());
     EXPECT_TRUE(approxCompare(360.0f, connections.front()._angleFromPrevious));
+}
+
+TEST_F(EditTests, replaceSelectedObjects)
+{
+    auto data = createChainOfThreeObjects();
+    data.addCreature({ObjectDesc().id(4).pos({20, 20})});
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->setSelection({49.5f, 49}, {50.5f, 51});
+
+    auto newData = ContentDesc().addCreature({ObjectDesc().pos({80, 80}), ObjectDesc().pos({90, 80})});
+    _simulationFacade->replaceSelectedObjects(std::move(newData));
+
+    EXPECT_EQ(2, _simulationFacade->getSelectionShallowData().numObjects);
+    auto actualData = _simulationFacade->getSimulationData();
+    EXPECT_EQ(3, actualData._objects.size());
+    EXPECT_EQ(2, actualData._creatures.size());
+    EXPECT_TRUE(compare(data.getObjectRef(4), actualData.getObjectRef(4)));
 }
 
 TEST_F(EditTests, getSelectedSimulationData_angleOfDroppedConnectionPassedOn)

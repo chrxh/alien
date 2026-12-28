@@ -14,7 +14,11 @@ static_assert(NEURAL_NET_INPUTS == 16);
 auto constexpr MAX_COLORS = 10;
 auto constexpr MAX_CELL_MEMORY_ENTRIES = 32;
 
+#ifdef USE_WEBGPU
+auto constexpr WARP_SIZE = 1;  // Every invocation of a compute shader is a block with a single thread
+#else
 auto constexpr WARP_SIZE = 32;
+#endif
 
 auto constexpr MAX_FLUID_WARPS_PER_BLOCK = 16;
 

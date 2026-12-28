@@ -7,6 +7,8 @@ namespace Shaders
     // Declarations shared by the compute shaders of the ray tracing, which shows the creatures as living tissue under a microscope. The
     // polygons of connected cells form translucent bodies, the cells bulge slightly out of them, free connections become thin strands.
     // Everything is computed without random samples, so that the frames are free of noise.
+    // The objects of the scene are found by ray queries if HARDWARE_RAY_TRACING is defined, and in the scene grid otherwise, see
+    // Shaders/RayTracingSceneGridCS.h.
     // Pixel coordinates of the internal images start at the upper left corner of the view, i.e. their rows run along the world y axis. The
     // version, the work group size and the sizes shared with Rendering/Impl/RayTracingResources.cpp are declared before, see createPipeline.
     std::string_view const RayTracingCommonCS = R"(
@@ -124,10 +126,14 @@ layout(set = 0, binding = 0, std140) uniform FrameConstants
                       // nodes
     ivec4 shadowGridSize;  // xy: number of nodes of the shadow grid, z: blur radius in nodes
     ivec4 numSourceLights;  // x: number of source lights, zw: number of nodes of the source light grid
+    vec4 sceneGrid;      // x: size of the slots of the scene grid in world units
+    uvec4 sceneGridSize;  // xy: number of slots of the scene grid, z: maximum number of its entries
     SourceLight sourceLights[MaxSourceLights];
 } frame;
 
+#ifdef HARDWARE_RAY_TRACING
 layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+#endif
 layout(set = 0, binding = 2, std430) readonly buffer ObjectBuffer { ObjectVertex objects[]; };
 layout(set = 0, binding = 3, std430) readonly buffer LineIndexBuffer { uint lineIndices[]; };
 layout(set = 0, binding = 4, std430) readonly buffer TriangleIndexBuffer { uint triangleIndices[]; };
@@ -156,6 +162,9 @@ layout(set = 0, binding = 26, std430) buffer ShadowCasterBuffer { vec4 shadowCas
 layout(set = 0, binding = 27, std430) buffer OcclusionAccumulationBuffer { uint occlusionAccumulation[]; };
 layout(set = 0, binding = 28, rgba16f) uniform image2D occlusionImage;
 layout(set = 0, binding = 29) uniform sampler2D occlusionSampler;
+layout(set = 0, binding = 30, std430) buffer SceneGridCounterBuffer { uint sceneGridCounters[]; };
+layout(set = 0, binding = 31, std430) buffer SceneGridStartBuffer { uint sceneGridStarts[]; };
+layout(set = 0, binding = 32, std430) buffer SceneGridEntryBuffer { uvec2 sceneGridEntries[]; };
 
 //*******************
 //* General helpers
@@ -546,10 +555,14 @@ vec2 getNearestSourceCenter(SourceLight light, vec2 position)
 }
 
 // The bounding boxes of the objects are enlarged by half the maximum width of the beams in their near part, so that the beams meet the
-// objects next to them, see getNearFade in Shaders/RayTracingGasIrradianceCS.h
+// objects next to them, see getNearFade in Shaders/RayTracingGasIrradianceCS.h. Without ray queries, the beams have no near part.
 float getShadowBeamMargin()
 {
+#ifdef HARDWARE_RAY_TRACING
     return isSourceLightActive() ? 0.5 * getMaxBeamWidth() : 0.0;
+#else
+    return 0.0;
+#endif
 }
 
 // The objects shade the light by their occlusion: the width of a shadow that blocks the light completely and takes as much of it as the
@@ -565,8 +578,8 @@ vec3 getOcclusion(float perimeter, float area, vec3 absorption)
     return perimeter / Pi * (1.0 - exp(-absorption * Pi * area / perimeter));
 }
 
-// The spheres of the extracted objects add their occlusion to the nodes of the gas grid, see Shaders/RayTracingPrepareCS.h. The
-// OcclusionStride sums at a node are fixed point numbers of the three colors.
+// The extracted objects add their occlusion to the nodes of the gas grid, see Shaders/RayTracingPrepareCS.h. The OcclusionStride sums at a
+// node are fixed point numbers of the three colors.
 const float OcclusionFixedPointScale = 1024.0;
 
 // The occlusion per area at the nodes of the gas grid and of the shadow grid is blurred and downsampled into a pyramid each, see

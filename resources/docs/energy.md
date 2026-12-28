@@ -66,7 +66,7 @@ A new source takes the same fraction of the relative strength from the base and 
 
 Radiation sources create fertile places where plant-like creatures can live on the particles. Combined with the radiation of cells, they keep energy circulating.
 
-With hardware ray tracing, a source also shines from its area. The light is only drawn and carries no energy. Creatures live on the energy particles of a source, not on its light. Its **Light color**, **Light brightness** and **Light range** set the color of the light, its brightness and how far it reaches. The objects around it cast shadows, which appear as columns of light and shadow. Its **Shadow strength** sets how much of the light the objects block. See [Generative art](generative-art.md#ray-tracing).
+With ray tracing, a source also shines from its area. The light is only drawn and carries no energy. Creatures live on the energy particles of a source, not on its light. Its **Light color**, **Light brightness** and **Light range** set the color of the light, its brightness and how far it reaches. The objects around it cast shadows, which appear as columns of light and shadow. Its **Shadow strength** sets how much of the light the objects block. See [Generative art](generative-art.md#ray-tracing).
 
 ## Spawning points
 

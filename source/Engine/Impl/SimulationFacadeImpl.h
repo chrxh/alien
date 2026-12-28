@@ -26,6 +26,8 @@ public:
 
     std::string getGpuName() const override;
     GpuUuid getGpuUuid() const override;
+    float getKernelCompilationProgress() const override;
+    bool areDisplayKernelsCompiled() const override;
 
     bool isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const override;
     void tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request) override;
@@ -40,6 +42,7 @@ public:
     ContentDesc getInspectedSimulationData(std::vector<uint64_t> objectIds) override;
 
     void addAndSelectSimulationData(ContentDesc&& dataToAdd) override;
+    void replaceSelectedObjects(ContentDesc&& newData) override;
     void setSimulationData(ContentDesc const& dataToUpdate) override;
     void removeSelectedObjects(bool includeClusters) override;
     void relaxSelectedObjects(bool includeClusters) override;
@@ -63,7 +66,7 @@ public:
     void applyCataclysm(int power) override;
 
     bool isSimulationRunning() const override;
-    void checkAndThrowException() const override;
+    void checkAndThrowException() override;
 
     void closeSimulation() override;
 
@@ -123,6 +126,7 @@ public:
     void testOnly_cleanupAfterTimestep() override;
     void testOnly_cleanupAfterDataManipulation() override;
     void testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDelta) override;
+    void testOnly_setAvailableMemory(uint64_t bytes) override;
     bool testOnly_isDataValid() override;
     void testOnly_calcTimestepWithCellFunctions() override;
     void testOnly_calcTimestepWithCellFunctionsForPreview(bool detailSimulation = false) override;

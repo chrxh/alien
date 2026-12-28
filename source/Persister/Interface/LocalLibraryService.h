@@ -46,6 +46,9 @@ public:
     moveSimulation(std::filesystem::path const& libraryFolder, std::filesystem::path const& simulationPath, std::string const& newName) const;
     void deleteSimulation(std::filesystem::path const& libraryFolder, std::filesystem::path const& simulationPath) const;
 
+    // Moves a simulation from outside into the library and returns its name there, which gets a number if the given one is taken
+    std::optional<std::string> adoptSimulation(std::filesystem::path const& libraryFolder, std::filesystem::path const& path, std::string const& name) const;
+
     bool savePicture(std::filesystem::path const& simulationPath, std::string const& jpg) const;
     std::optional<std::string> loadPicture(std::filesystem::path const& simulationPath) const;
     bool saveDescription(std::filesystem::path const& simulationPath, std::string const& description) const;

@@ -3,15 +3,11 @@
 #include <cuda/helper_cuda.h>
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
+#include "ArrayCapacityHelper.cuh"
 #include "Base.cuh"
 #include "Constants.cuh"
+#include "CounterHelper.cuh"
 #include "CudaMemoryManager.cuh"
-
-namespace Const
-{
-    constexpr float ArrayFillPercentage = 2.0f / 4.0f;
-    constexpr float ArrayResizePercentage = 3.0f;
-}
 
 template <typename T>
 class Array
@@ -43,7 +39,7 @@ public:
     __host__ __inline__ void init(uint64_t size)
     {
         T* data = nullptr;
-        CudaMemoryManager::getInstance().acquireMemory<T>(size, data);
+        CudaMemoryManager::getInstance().acquireArrayMemory<T>(size, data);
         CudaMemoryManager::getInstance().acquireMemory<T*>(1, _data);
         CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, _numEntries);
         CudaMemoryManager::getInstance().acquireMemory<uint64_t>(1, _numOrigEntries);
@@ -78,9 +74,10 @@ public:
             T* data;
             CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&data, _data, sizeof(T*), cudaMemcpyDeviceToHost));
             CudaMemoryManager::getInstance().freeMemory(data);
+            CHECK_FOR_DEVICE_ERRORS(cudaMemset(_capacity, 0, sizeof(uint64_t)));  // The allocation may fail
         }
         T* newData;
-        CudaMemoryManager::getInstance().acquireMemory<T>(newSize, newData);
+        CudaMemoryManager::getInstance().acquireArrayMemory<T>(newSize, newData);
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_data, &newData, sizeof(T*), cudaMemcpyHostToDevice));
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_capacity, &newSize, sizeof(uint64_t), cudaMemcpyHostToDevice));
     }
@@ -108,19 +105,30 @@ public:
     }
     __host__ __inline__ void setNumEntries_host(uint64_t value) { checkCudaErrors(cudaMemcpy(_numEntries, &value, sizeof(uint64_t), cudaMemcpyHostToDevice)); }
 
-    __host__ __inline__ bool shouldResize_host(uint64_t arraySizeInc) const
+    __host__ __inline__ bool shouldResize_host(uint64_t arraySizeInc, bool memoryExhausted) const
     {
-        return getNumEntries_host() + arraySizeInc > toUInt64(getCapacity_host() * Const::ArrayFillPercentage);
+        return getNumEntries_host() + arraySizeInc > ArrayCapacityHelper::calcMaxEntries<T>(getCapacity_host(), memoryExhausted);
     }
 
     // Methods for device
+#ifdef USE_WEBGPU
+    __device__ __inline__ T* getArray() const
+    {
+        if constexpr (std::is_same_v<T, uint8_t>) {
+            return *_data;
+        } else {
+            return static_cast<T*>(gpu_listPointer(*_data));
+        }
+    }
+#else
     __device__ __inline__ T* getArray() const { return *_data; }
+#endif
 
     __device__ __inline__ uint64_t getCapacity() const { return *_capacity; }
 
-    __device__ __inline__ uint64_t getNumEntries() const { return *_numEntries; }
+    __device__ __inline__ uint64_t getNumEntries() const { return CounterHelper::load(_numEntries); }
     __device__ __inline__ void setNumEntries(uint64_t value) const { *_numEntries = value; }
-    __device__ __inline__ uint64_t getNumOrigEntries() const { return *_numOrigEntries; }
+    __device__ __inline__ uint64_t getNumOrigEntries() const { return CounterHelper::load(_numOrigEntries); }
     __device__ __inline__ uint64_t saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
 
     __device__ __inline__ void swapContent(Array& other)
@@ -138,19 +146,19 @@ public:
 
     __device__ __inline__ T* getSubArray(uint64_t size)
     {
-        uint64_t oldIndex = alienAtomicAdd64(_numEntries, static_cast<uint64_t>(size));
-        if (oldIndex + size - 1 >= *_capacity) {
+        uint64_t oldIndex = CounterHelper::increase(_numEntries, size);
+        if (oldIndex + size - 1 >= CounterHelper::load(_capacity)) {
             alienAtomicAdd64(_numEntries, -size);
             printf("Not enough fixed memory! Acquired size: %llu, total size: %llu\n", size, oldIndex + size - 1);
             ABORT();
         }
-        return &(*_data)[oldIndex];
+        return &getArray()[oldIndex];
     }
 
     __device__ __inline__ T* getNewElement(uint64_t* index = nullptr)
     {
-        uint64_t oldIndex = alienAtomicAdd64(_numEntries, uint64_t(1));
-        if (oldIndex >= *_capacity) {
+        uint64_t oldIndex = CounterHelper::increase(_numEntries, 1);
+        if (oldIndex >= CounterHelper::load(_capacity)) {
             alienAtomicAdd64(_numEntries, uint64_t(-1));
             printf("Not enough fixed memory!\n");
             ABORT();
@@ -158,15 +166,18 @@ public:
         if (index) {
             *index = oldIndex;
         }
-        return &(*_data)[oldIndex];
+        return &getArray()[oldIndex];
     }
 
-    __device__ __inline__ T& at(uint64_t index) { return (*_data)[index]; }
-    __device__ __inline__ T const& at(uint64_t index) const { return (*_data)[index]; }
+    __device__ __inline__ T& at(uint64_t index) { return getArray()[index]; }
+    __device__ __inline__ T const& at(uint64_t index) const { return getArray()[index]; }
 
     __device__ __inline__ uint64_t decNumEntriesAndReturnOrigSize() { return alienAtomicAdd64(_numEntries, uint64_t(-1)); }
 
-    __device__ __inline__ bool shouldResize(uint64_t arraySizeInc) const { return getNumEntries() + arraySizeInc > getCapacity() * Const::ArrayFillPercentage; }
+    __device__ __inline__ bool shouldResize(uint64_t arraySizeInc) const
+    {
+        return getNumEntries() + arraySizeInc > getCapacity() * ArrayCapacityHelper::getFillPercentage<T>(getCapacity());
+    }
 };
 
 class Heap : public Array<uint8_t>
@@ -249,8 +260,8 @@ public:
     }
     __device__ __inline__ int getSize() const { return *_size; }
     __device__ __inline__ int saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
-    __device__ __inline__ int getNumEntries() const { return *_numEntries; }
-    __device__ __inline__ int getNumOrigEntries() const { return *_numOrigEntries; }
+    __device__ __inline__ int getNumEntries() const { return CounterHelper::load(_numEntries); }
+    __device__ __inline__ int getNumOrigEntries() const { return CounterHelper::load(_numOrigEntries); }
 
     __device__ __inline__ T& at(int index) { return (*_data)[index]; }
     __device__ __inline__ T const& at(int index) const { return (*_data)[index]; }
@@ -259,7 +270,7 @@ public:
     __device__ __inline__ int tryAddEntry(T const& entry)
     {
         auto index = atomicAdd(_numEntries, 1);
-        if (index < *_size) {
+        if (index < CounterHelper::load(_size)) {
             (*_data)[index] = entry;
             return index;
         } else {
@@ -271,7 +282,7 @@ public:
     __device__ __inline__ int tryGetEntries(int numEntries)
     {
         auto index = atomicAdd(_numEntries, numEntries);
-        if (numEntries >= 0 && index <= *_size - numEntries) {
+        if (numEntries >= 0 && index <= CounterHelper::load(_size) - numEntries) {
             return index;
         } else {
             atomicSub(_numEntries, numEntries);

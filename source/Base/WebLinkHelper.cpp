@@ -1,7 +1,9 @@
 #include "WebLinkHelper.h"
 
-#ifdef _WIN32
+#if defined(_WIN32)
 #include <windows.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
 #else
 #include <thread>
 #include <spawn.h>
@@ -11,8 +13,10 @@
 
 void WebLinkHelper::openInBrowser(std::string const& url)
 {
-#ifdef _WIN32
+#if defined(_WIN32)
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(__EMSCRIPTEN__)
+    EM_ASM({ window.open(UTF8ToString($0), "_blank", "noopener"); }, url.c_str());
 #else
     std::string program = "xdg-open";
     auto argument = url;

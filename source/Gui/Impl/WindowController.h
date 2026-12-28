@@ -62,7 +62,7 @@ public:
 
 private:
     void init() override;
-    void process() override {}
+    void process() override;
     void shutdown() override;
 
     void applyMode(std::string const& mode);

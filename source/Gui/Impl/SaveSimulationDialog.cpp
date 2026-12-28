@@ -14,6 +14,7 @@
 #include <Fonts/IconsFontAwesome5.h>
 
 #include <Base/GlobalSettings.h>
+#include <Base/Resources.h>
 #include <Base/StringHelper.h>
 
 #include <Data/SimulationParameters.h>
@@ -158,7 +159,8 @@ namespace
             return "Everyone can see and download the " + resourceTypeString + " in the Community workspace. "
                 + (isNewUpload ? "It is also announced on the ALIEN Discord. " : "") + "Work in progress is welcome.";
         case SaveTarget::OtherLocation:
-            return "The " + resourceTypeString + " is stored as a file in any folder. Save asks for the folder and the file name.";
+            return Const::IsWebApplication ? "The " + resourceTypeString + " is downloaded as a file. Save asks for the file name."
+                                           : "The " + resourceTypeString + " is stored as a file in any folder. Save asks for the folder and the file name.";
         default:
             return "The " + resourceTypeString
                 + " is stored on the server, where only you can see it. It appears under My uploads in the browser and can be shared later.";

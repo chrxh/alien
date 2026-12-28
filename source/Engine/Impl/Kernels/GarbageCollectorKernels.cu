@@ -1,5 +1,11 @@
 ﻿#include "GarbageCollectorKernels.cuh"
 
+#ifdef ALIEN_WEBGPU_KERNELS
+template void cudaCleanupPointerArray<Energy*>(Array<Energy*>, Array<Energy*>);
+template void cudaCleanupPointerArray<Object*>(Array<Object*>, Array<Object*>);
+template void cudaCleanupPointerArray<SpawningPoint*>(Array<SpawningPoint*>, Array<SpawningPoint*>);
+#endif
+
 __global__ void cudaPreparePointerArraysForCleanup(SimulationData data)
 {
     data.tempEntities.energies.reset();
@@ -330,7 +336,7 @@ __global__ void cudaCleanupCreaturesStep2(Array<Object*> cells, Heap newHeap)
 
 __global__ void cudaCheckIfCleanupIsNecessary(SimulationData data, bool* result)
 {
-    if (data.entities.heap.getNumEntries() > data.entities.heap.getCapacity() * Const::ArrayFillPercentage) {
+    if (data.entities.heap.shouldResize(0)) {
         *result = true;
     } else {
         *result = false;

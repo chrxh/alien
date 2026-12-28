@@ -133,9 +133,9 @@ TEST_F(UnusedGeneRemovalTests, removeUnreachableGenesFromRoot_keepsGeneReference
 
 TEST_F(UnusedGeneRemovalTests, applyMutations_doesNotRemoveUnreachableGenes)
 {
-    // applyMutations() no longer removes unreachable genes itself; that is a separate step the caller (ConstructorProcessor)
-    // performs afterwards. With all mutation rates at zero, the genome must therefore come back unchanged, even though it
-    // contains genes unreachable from the root gene.
+    // The mutations do not remove unreachable genes themselves, that is a separate step which is performed afterwards. With all
+    // mutation rates at zero, the genome must therefore come back unchanged, even though it contains genes unreachable from the
+    // root gene.
     auto genome = createUnreachableCyclicTestGenome();
     auto data = ContentDesc().addCreature({ObjectDesc().id(1)}, CreatureDesc(), genome);
 

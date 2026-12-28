@@ -40,7 +40,8 @@ RayTracingComputeStep _RayTracingComputeStep::create(RayTracingResources const& 
 
 void _RayTracingComputeStep::execute(ExecutionParameters parameters)
 {
-    if (isSkipped(parameters) || (_reusedInNextFrame && _resources->isLightReused()) || (_antiAliasing && !_resources->isAntiAliasingNeeded())) {
+    if (isSkipped(parameters) || (_reusedInNextFrame && _resources->isLightReused()) || (_requiresTissue && !_resources->isTissueTraced())
+        || (_antiAliasing && !_resources->isAntiAliasingNeeded())) {
         return;
     }
     auto commandBuffer = parameters._renderInfo.commandBuffer;
@@ -58,6 +59,7 @@ _RayTracingComputeStep::_RayTracingComputeStep(RayTracingResources const& resour
     , _dispatchSize(parameters._dispatchSize)
     , _accesses(parameters._accesses)
     , _reusedInNextFrame(parameters._reusedInNextFrame)
+    , _requiresTissue(parameters._requiresTissue)
     , _antiAliasing(parameters._antiAliasing)
 {}
 

@@ -11,3 +11,7 @@ std::string const& AlienException::getCallstack() const
 {
     return _callstack;
 }
+
+MemoryAllocationException::MemoryAllocationException(std::string const& what)
+    : AlienException(what)
+{}

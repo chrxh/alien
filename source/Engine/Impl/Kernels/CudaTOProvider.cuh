@@ -13,9 +13,10 @@ public:
     ~_CudaTOProvider() noexcept;
 
     TOs provideDataTO(ArraySizesForTOs const& requiredCapacity);
+    void release();
+    uint64_t getSizeOfMemory() const;
 
 private:
-    void destroy();
-
+    void extendCapacities(ArraySizesForTOs const& requiredCapacity);
     std::optional<TOs> _to;
 };

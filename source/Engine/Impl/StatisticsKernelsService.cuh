@@ -16,7 +16,11 @@ public:
     void init();
     void shutdown();
 
-    void updateStatistics(KernelLaunchSettings const& launchSettings, SimulationData const& data, SimulationStatistics const& simulationStatistics);
+    void updateStatistics(
+        KernelLaunchSettings const& launchSettings,
+        SimulationData const& data,
+        SimulationStatistics const& simulationStatistics,
+        bool lineageAccumulatorGCNeeded);
 
 private:
     StatisticsKernelsService() = default;

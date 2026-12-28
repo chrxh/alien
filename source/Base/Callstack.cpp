@@ -12,6 +12,8 @@
 #include <Windows.h>
 
 #include <DbgHelp.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
 #else
 #include <execinfo.h>
 #endif
@@ -153,6 +155,23 @@ std::string Callstack::capture(_CONTEXT const& context)
         return "unavailable";
     }
     return formatFrames(process, stack, numFrames);
+}
+#elif defined(__EMSCRIPTEN__)
+std::string Callstack::capture(int numSkippedFrames)
+{
+    std::array<char, 8192> callstack = {};
+    if (emscripten_get_callstack(EM_LOG_C_STACK, callstack.data(), callstack.size()) <= 0) {
+        return "unavailable";
+    }
+    std::istringstream stream(callstack.data());
+    std::ostringstream out;
+    std::string line;
+    for (int i = 0; std::getline(stream, line); ++i) {
+        if (i > numSkippedFrames) {
+            out << line << "\n";
+        }
+    }
+    return out.str();
 }
 #else
 std::string Callstack::capture(int numSkippedFrames)

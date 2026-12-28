@@ -2,10 +2,7 @@
 
 #include <imgui.h>
 
-#include <Data/DescEditService.h>
-
 #include <Engine/Interface/SimulationFacade.h>
-#include <Engine/Interface/TemporalControlService.h>
 
 #include <Persister/Interface/SimulationSessionService.h>
 
@@ -78,26 +75,5 @@ void ResizeWorldDialog::processIntern()
 
 void ResizeWorldDialog::onResizing()
 {
-    auto timestep = _SimulationFacade::get()->getCurrentTimestep();
-    auto worldSize = _SimulationFacade::get()->getWorldSize();
-    auto parameters = _SimulationFacade::get()->getSimulationParameters();
-    auto content = _SimulationFacade::get()->getSimulationData();
-    auto realtime = _SimulationFacade::get()->getRealTime();
-    auto const& statistics = _SimulationFacade::get()->getStatisticsHistory().getCopiedData();
-
-    IntVector2D origWorldSize = worldSize;
-    worldSize.x = _width;
-    worldSize.y = _height;
-
-    SimulationSessionService::get().replaceSimulation([&] {
-        _SimulationFacade::get()->newSimulation(timestep, worldSize, parameters);
-
-        if (_scaleContent) {
-            DescEditService::get().scaleContent(content, origWorldSize, {_width, _height});
-        }
-        _SimulationFacade::get()->setSimulationData(content);
-        _SimulationFacade::get()->setStatisticsHistory(statistics);
-        _SimulationFacade::get()->setRealTime(realtime);
-    });
-    TemporalControlService::get().createFlashback();
+    SimulationSessionService::get().resizeWorld({_width, _height}, _scaleContent);
 }

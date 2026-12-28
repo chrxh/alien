@@ -115,7 +115,7 @@ The examples change networks in the genome editor. Cells that already exist keep
 
 ## Watching signals
 
-- When you zoom in, cells light up to show their channel #0 and whether they are attacked. With [hardware ray tracing](generative-art.md#ray-tracing), which is on by default on GPUs that support it, the small body in the middle of each cell and its dendrites glow brighter the higher the positive value of channel #0, and strongly while the cell is attacked. Without ray tracing, cells flash briefly when their channel #0 changes strongly or while they are attacked.
+- When you zoom in, cells light up to show their channel #0 and whether they are attacked. With [ray tracing](generative-art.md#ray-tracing), which is on by default, the small body in the middle of each cell and its dendrites glow brighter the higher the positive value of channel #0, and strongly while the cell is attacked. Without ray tracing, cells flash briefly when their channel #0 changes strongly or while they are attacked.
 - In the preview of the genome editor, cells flash when their channel #0 changes strongly, but only with the detailed simulation.
 - The **inspection window** of a cell (**Alt+N** in edit mode) shows the current values of its signal channels and memory. Expand the section **Cell** and, inside it, the section **Neural activity** to see them. The section **Neural network** below shows the network of the cell in the same graph as the genome editor, with the current memory and telemetry values next to the inputs. Changes in these sections apply only to this one cell and not to its genome.
 - The [Cell info overlay](user-interface.md#menus) (**Alt+O**) labels the cells with their types when you zoom in far enough.

@@ -44,6 +44,7 @@ void NetworkTransferController::onDownload(DownloadNetworkResourceRequestData co
                 if (auto errorMessage =
                         SimulationSessionGuiService::get().loadSimulation(std::move(std::get<SimulationDesc>(data.resourceData)), data.resourceId)) {
                     showMessage("Error", *errorMessage);
+                    return;
                 }
                 printOverlayMessage(data.resourceName);
             } else {

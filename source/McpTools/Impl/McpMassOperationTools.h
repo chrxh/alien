@@ -19,8 +19,5 @@ public:
 private:
     McpToolResult applyMassOperations(boost::json::object const& arguments) const;
 
-    void replaceSelection(ContentDesc&& content) const;
-    void replaceWorldContent(ContentDesc const& content) const;
-
     McpToolContext* _context = nullptr;
 };

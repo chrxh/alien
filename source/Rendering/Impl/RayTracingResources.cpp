@@ -51,8 +51,11 @@ namespace
     auto constexpr MaxShadowGridBlurRadius = 16;
 
     auto constexpr SphereSize = VkDeviceSize(80);
-    auto constexpr AabbBufferUsage =
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+    // The boxes of the connections and the triangles overlap about 9 to 12 slots of the scene grid
+    auto constexpr MaxSceneGridEntriesPerBox = uint64_t(16);
+    auto constexpr SceneGridEntrySize = VkDeviceSize(8);
+
     auto constexpr ViewImageUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
     // Entries per capsule and per triangle in the buffer of the shadow casters, see Shaders/RayTracingCommonCS.h
@@ -102,8 +105,26 @@ namespace
         Binding_OcclusionAccumulation,
         Binding_OcclusionImage,
         Binding_OcclusionSampler,
+        Binding_SceneGridCounters,
+        Binding_SceneGridStarts,
+        Binding_SceneGridEntries,
         Binding_Count
     };
+
+    bool isBindingUsed(uint32_t binding, bool hardwareRayTracing)
+    {
+        switch (binding) {
+        case Binding_Scene:
+        case Binding_ShadowCasters:
+            return hardwareRayTracing;
+        case Binding_SceneGridCounters:
+        case Binding_SceneGridStarts:
+        case Binding_SceneGridEntries:
+            return !hardwareRayTracing;
+        default:
+            return true;
+        }
+    }
 
     VkDescriptorType getDescriptorType(uint32_t binding)
     {
@@ -157,6 +178,8 @@ namespace
         float shadowGrid[4];
         int32_t shadowGridSize[4];
         int32_t numSourceLights[4];
+        float sceneGrid[4];
+        uint32_t sceneGridSize[4];
         SourceLightConstants sourceLights[MAX_SOURCES];
     };
 }
@@ -174,7 +197,15 @@ _RayTracingResources::~_RayTracingResources()
     }
     destroySceneResources(_scene, false);
     destroyViewResources(_view, false);
-    for (auto buffer : {&_frameConstants, &_gasAccumulation, &_gasIntermediate, &_gasLightClusters, &_occlusionAccumulation}) {
+    for (auto buffer :
+         {&_frameConstants,
+          &_gasAccumulation,
+          &_gasIntermediate,
+          &_gasLightClusters,
+          &_occlusionAccumulation,
+          &_sceneGridCounters,
+          &_sceneGridStarts,
+          &_sceneGridEntries}) {
         context.destroyBufferLater(*buffer);
     }
     context.destroyImageLater(_gasImage);
@@ -209,6 +240,9 @@ void _RayTracingResources::prepare(
             grow(_scene.objectCapacity, numSpheres), grow(_scene.capsuleCapacity, numCapsules), grow(_scene.triangleCapacity, numTriangles));
         destroySceneResources(_scene, false);
         _scene = scene;
+    }
+    if (!_hardwareRayTracing) {
+        reserveSceneGridEntries(getTissueVisibility(view) > 0.0f ? numSpheres + numCapsules + numTriangles : 0);
     }
 
     _layout = layout;
@@ -268,10 +302,13 @@ void _RayTracingResources::resetImageStates()
 RayTracingComputePipeline _RayTracingResources::createPipeline(std::string const& source, IntVector2D const& workGroupSize) const
 {
     static_assert(sizeof(ShadowGridNodeData) == 6 * sizeof(uint32_t), "The struct ShadowGridNode in Shaders/RayTracingCommonCS.h mirrors ShadowGridNodeData");
+    auto version = std::string("#version 460\n");
+    if (_hardwareRayTracing) {
+        version += "#extension GL_EXT_ray_query : require\n"
+                   "#extension GL_KHR_shader_subgroup_clustered : require\n"
+                   "#define HARDWARE_RAY_TRACING\n";
+    }
     auto declarations = std::format(
-        "#version 460\n"
-        "#extension GL_EXT_ray_query : require\n"
-        "#extension GL_KHR_shader_subgroup_clustered : require\n"
         "layout(local_size_x = {}, local_size_y = {}, local_size_z = 1) in;\n"
         "const int MaxSourceLights = {};\n"
         "const float CellRadius = {:.6f};\n"
@@ -289,6 +326,7 @@ RayTracingComputePipeline _RayTracingResources::createPipeline(std::string const
         "const float SourceLightSpread = {:.6f};\n"
         "const int ShadowGridImageSize = {};\n"
         "const float ShadowGridFixedPointScale = {:.6f};\n"
+        "const int MaxSceneGridSlots = {};\n"
         "const float CellType_Attacker = {}.0;\n"
         "const float CellType_Digestor = {}.0;\n",
         workGroupSize.x,
@@ -309,9 +347,10 @@ RayTracingComputePipeline _RayTracingResources::createPipeline(std::string const
         RayTracingLayout::SourceLightSpread,
         RayTracingLayout::MaxShadowGridNodes,
         ShadowGridNodeData::FixedPointScale,
+        RayTracingLayout::MaxSceneGridSlots,
         static_cast<int>(CellType_Attacker),
         static_cast<int>(CellType_Digestor));
-    return _RayTracingComputePipeline::create(declarations + std::string(Shaders::RayTracingCommonCS) + source, _pipelineLayout, workGroupSize);
+    return _RayTracingComputePipeline::create(version + declarations + std::string(Shaders::RayTracingCommonCS) + source, _pipelineLayout, workGroupSize);
 }
 
 void _RayTracingResources::beginFrame(ExecutionParameters const& parameters)
@@ -366,7 +405,11 @@ void _RayTracingResources::access(VkCommandBuffer commandBuffer, RayTracingAcces
             barriers.add(*image, write ? ImageUsage::ComputeReadWrite : ImageUsage::ComputeRead);
         } else if (resource == RayTracingResource::Scene) {
             CHECK(!write);
-            barriers.add(_scene.topLevelBuffer, BufferUsage::RayQuery);
+            if (_hardwareRayTracing) {
+                barriers.add(_scene.topLevelBuffer, BufferUsage::RayQuery);
+            } else {
+                barriers.add(_sceneGridStarts, BufferUsage::ComputeRead).add(_sceneGridEntries, BufferUsage::ComputeRead);
+            }
         } else {
             barriers.add(getBuffer(resource), write ? BufferUsage::ComputeReadWrite : BufferUsage::ComputeRead);
         }
@@ -384,6 +427,11 @@ RayTracingLayout::GasGrid const& _RayTracingResources::getGasGrid() const
     return _layout.gasGrid;
 }
 
+RayTracingLayout::SceneGrid const& _RayTracingResources::getSceneGrid() const
+{
+    return _layout.sceneGrid;
+}
+
 ShadowGridLayout const& _RayTracingResources::getShadowGrid() const
 {
     return _shadowGrid;
@@ -395,10 +443,12 @@ IntVector2D const& _RayTracingResources::getViewSize() const
 }
 
 _RayTracingResources::_RayTracingResources()
+    : _hardwareRayTracing(VulkanContext::get().isHardwareRayTracingSupported())
 {
     auto device = VulkanContext::get().getDevice();
     std::vector<VkDescriptorSetLayoutBinding> bindings;
-    for (auto binding : std::views::iota(0u, static_cast<uint32_t>(Binding_Count))) {
+    auto isUsed = [&](uint32_t binding) { return isBindingUsed(binding, _hardwareRayTracing); };
+    for (auto binding : std::views::iota(0u, static_cast<uint32_t>(Binding_Count)) | std::views::filter(isUsed)) {
         bindings.emplace_back(VkDescriptorSetLayoutBinding{
             .binding = binding,
             .descriptorType = getDescriptorType(binding),
@@ -424,149 +474,26 @@ _RayTracingResources::_RayTracingResources()
     }
 }
 
-namespace
-{
-    VkAccelerationStructureGeometryKHR createAabbGeometry(VkDeviceAddress address)
-    {
-        return VkAccelerationStructureGeometryKHR{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
-            .geometryType = VK_GEOMETRY_TYPE_AABBS_KHR,
-            .geometry =
-                {.aabbs =
-                     {
-                         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR,
-                         .data = {.deviceAddress = address},
-                         .stride = sizeof(VkAabbPositionsKHR),
-                     }},
-            // The search for the nearest cells requires that every primitive is found exactly once
-            .flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR,
-        };
-    }
-
-    // The order determines the geometry index in the shaders
-    std::vector<VkAccelerationStructureGeometryKHR>
-    createBottomLevelGeometries(VulkanBuffer const& sphereAabbs, VulkanBuffer const& capsuleAabbs, VulkanBuffer const& triangleAabbs)
-    {
-        auto& context = VulkanContext::get();
-        return {
-            createAabbGeometry(context.getDeviceAddress(sphereAabbs)),
-            createAabbGeometry(context.getDeviceAddress(capsuleAabbs)),
-            createAabbGeometry(context.getDeviceAddress(triangleAabbs)),
-        };
-    }
-
-    VkAccelerationStructureGeometryKHR createInstanceGeometry(VkDeviceAddress address)
-    {
-        return VkAccelerationStructureGeometryKHR{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
-            .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR,
-            .geometry =
-                {.instances =
-                     {
-                         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
-                         .arrayOfPointers = VK_FALSE,
-                         .data = {.deviceAddress = address},
-                     }},
-        };
-    }
-
-    // The objects change every frame and are rebuilt from scratch, a fast build pays off more than fast tracing
-    VkAccelerationStructureBuildGeometryInfoKHR createBuildInfo(
-        VkAccelerationStructureTypeKHR type,
-        std::vector<VkAccelerationStructureGeometryKHR> const& geometries)
-    {
-        return VkAccelerationStructureBuildGeometryInfoKHR{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-            .type = type,
-            .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR,
-            .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-            .geometryCount = static_cast<uint32_t>(geometries.size()),
-            .pGeometries = geometries.data(),
-        };
-    }
-
-    VkAccelerationStructureKHR createAccelerationStructure(VkAccelerationStructureTypeKHR type, VulkanBuffer const& buffer)
-    {
-        VkAccelerationStructureCreateInfoKHR createInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-            .buffer = buffer.buffer,
-            .size = buffer.size,
-            .type = type,
-        };
-        VkAccelerationStructureKHR result;
-        checkVkResult(vkCreateAccelerationStructureKHR(VulkanContext::get().getDevice(), &createInfo, nullptr, &result), "vkCreateAccelerationStructureKHR");
-        return result;
-    }
-
-    VkDeviceAddress getAlignedScratchAddress(VulkanBuffer const& scratchBuffer)
-    {
-        auto& context = VulkanContext::get();
-        auto alignment = context.getAccelerationStructureScratchAlignment();
-        return (context.getDeviceAddress(scratchBuffer) + alignment - 1) / alignment * alignment;
-    }
-}
-
 _RayTracingResources::SceneResources _RayTracingResources::createSceneResources(uint64_t objectCapacity, uint64_t capsuleCapacity, uint64_t triangleCapacity)
 {
     auto& context = VulkanContext::get();
-    auto device = context.getDevice();
     SceneResources result{.objectCapacity = objectCapacity, .capsuleCapacity = capsuleCapacity, .triangleCapacity = triangleCapacity};
     try {
         result.spheres = context.createBuffer(objectCapacity * SphereSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VulkanMemory::DeviceLocal);
-        result.sphereAabbs = context.createBuffer(objectCapacity * sizeof(VkAabbPositionsKHR), AabbBufferUsage, VulkanMemory::DeviceLocal);
-        result.capsuleAabbs = context.createBuffer(capsuleCapacity * sizeof(VkAabbPositionsKHR), AabbBufferUsage, VulkanMemory::DeviceLocal);
-        result.triangleAabbs = context.createBuffer(triangleCapacity * sizeof(VkAabbPositionsKHR), AabbBufferUsage, VulkanMemory::DeviceLocal);
-        result.shadowCasters = context.createBuffer(
-            (capsuleCapacity * CapsuleShadowEntries + triangleCapacity * TriangleShadowEntries) * ShadowCasterEntrySize,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-            VulkanMemory::DeviceLocal);
-
-        auto bottomLevelGeometries = createBottomLevelGeometries(result.sphereAabbs, result.capsuleAabbs, result.triangleAabbs);
-        auto bottomLevelBuildInfo = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, bottomLevelGeometries);
-        std::array maxPrimitiveCounts{static_cast<uint32_t>(objectCapacity), static_cast<uint32_t>(capsuleCapacity), static_cast<uint32_t>(triangleCapacity)};
-        VkAccelerationStructureBuildSizesInfoKHR bottomLevelSizes{.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
-        vkGetAccelerationStructureBuildSizesKHR(
-            device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bottomLevelBuildInfo, maxPrimitiveCounts.data(), &bottomLevelSizes);
-        result.bottomLevelBuffer = context.createBuffer(
-            bottomLevelSizes.accelerationStructureSize,
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            VulkanMemory::DeviceLocal);
-        result.bottomLevel = createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, result.bottomLevelBuffer);
-
-        VkAccelerationStructureDeviceAddressInfoKHR addressInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
-            .accelerationStructure = result.bottomLevel,
-        };
-        VkAccelerationStructureInstanceKHR instance{
-            .transform = {.matrix = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}}},
-            .instanceCustomIndex = 0,
-            .mask = 0xff,
-            .instanceShaderBindingTableRecordOffset = 0,
-            .flags = 0,
-            .accelerationStructureReference = vkGetAccelerationStructureDeviceAddressKHR(device, &addressInfo),
-        };
-        result.instanceBuffer = context.createBuffer(
-            sizeof(VkAccelerationStructureInstanceKHR),
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            VulkanMemory::HostVisible);
-        std::memcpy(result.instanceBuffer.mapped, &instance, sizeof(instance));
-
-        std::vector<VkAccelerationStructureGeometryKHR> topLevelGeometries{createInstanceGeometry(context.getDeviceAddress(result.instanceBuffer))};
-        auto topLevelBuildInfo = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, topLevelGeometries);
-        uint32_t numInstances = 1;
-        VkAccelerationStructureBuildSizesInfoKHR topLevelSizes{.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
-        vkGetAccelerationStructureBuildSizesKHR(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &topLevelBuildInfo, &numInstances, &topLevelSizes);
-        result.topLevelBuffer = context.createBuffer(
-            topLevelSizes.accelerationStructureSize,
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            VulkanMemory::DeviceLocal);
-        result.topLevel = createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, result.topLevelBuffer);
-
-        // Both builds use the same scratch memory one after the other
-        result.scratchBuffer = context.createBuffer(
-            std::max(bottomLevelSizes.buildScratchSize, topLevelSizes.buildScratchSize) + context.getAccelerationStructureScratchAlignment(),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            VulkanMemory::DeviceLocal);
+        auto aabbBufferUsage = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        if (_hardwareRayTracing) {
+            aabbBufferUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        }
+        result.sphereAabbs = context.createBuffer(objectCapacity * sizeof(VkAabbPositionsKHR), aabbBufferUsage, VulkanMemory::DeviceLocal);
+        result.capsuleAabbs = context.createBuffer(capsuleCapacity * sizeof(VkAabbPositionsKHR), aabbBufferUsage, VulkanMemory::DeviceLocal);
+        result.triangleAabbs = context.createBuffer(triangleCapacity * sizeof(VkAabbPositionsKHR), aabbBufferUsage, VulkanMemory::DeviceLocal);
+        if (_hardwareRayTracing) {
+            result.shadowCasters = context.createBuffer(
+                (capsuleCapacity * CapsuleShadowEntries + triangleCapacity * TriangleShadowEntries) * ShadowCasterEntrySize,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VulkanMemory::DeviceLocal);
+            createAccelerationStructures(result);
+        }
     } catch (...) {
         destroySceneResources(result, true);
         throw;
@@ -577,10 +504,10 @@ _RayTracingResources::SceneResources _RayTracingResources::createSceneResources(
 void _RayTracingResources::destroySceneResources(SceneResources& resources, bool immediately)
 {
     auto& context = VulkanContext::get();
-    if (context.isActive()) {
-        auto destroyFunc = [device = context.getDevice(), bottomLevel = resources.bottomLevel, topLevel = resources.topLevel] {
-            vkDestroyAccelerationStructureKHR(device, topLevel, nullptr);
-            vkDestroyAccelerationStructureKHR(device, bottomLevel, nullptr);
+    if (context.isActive() && resources.bottomLevel != VK_NULL_HANDLE) {
+        auto destroyFunc = [bottomLevel = resources.bottomLevel, topLevel = resources.topLevel] {
+            destroyAccelerationStructure(topLevel);
+            destroyAccelerationStructure(bottomLevel);
         };
         if (immediately) {
             destroyFunc();
@@ -644,7 +571,7 @@ void _RayTracingResources::destroyViewResources(ViewResources& resources, bool i
 void _RayTracingResources::createFrameResources()
 {
     auto& context = VulkanContext::get();
-    for (auto buffer : {&_gasAccumulation, &_gasIntermediate, &_gasLightClusters, &_occlusionAccumulation}) {
+    for (auto buffer : {&_gasAccumulation, &_gasIntermediate, &_gasLightClusters, &_occlusionAccumulation, &_sceneGridCounters, &_sceneGridStarts}) {
         context.destroyBufferLater(*buffer);
     }
     context.destroyImageLater(_gasImage);
@@ -671,10 +598,34 @@ void _RayTracingResources::createFrameResources()
     _shadowGridImage = context.createImage(getPyramidImageSize(maxShadowGridNodes), VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
     _occlusionAccumulation = context.createBuffer(numNodes * OcclusionStride * sizeof(uint32_t), clearableUsage, VulkanMemory::DeviceLocal);
     _occlusionImage = context.createImage(getPyramidImageSize(maxGasNodes), VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    if (!_hardwareRayTracing) {
+        auto maxSceneGridSlots = RayTracingLayout::MaxSceneGridSlots;
+        auto numSlots = static_cast<VkDeviceSize>(maxSceneGridSlots) * maxSceneGridSlots;
+        _sceneGridCounters = context.createBuffer(numSlots * sizeof(uint32_t), clearableUsage, VulkanMemory::DeviceLocal);
+
+        // The end of the last slot and the sums of the rows follow the starts of the slots
+        _sceneGridStarts =
+            context.createBuffer((numSlots + 1 + maxSceneGridSlots) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VulkanMemory::DeviceLocal);
+    }
     _lightComputed = false;
 
     // Created last since it marks the resources as complete
     _frameConstants = context.createBuffer(sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VulkanMemory::HostVisible);
+}
+
+// The descriptor set always refers to the entries, which only grow while the tissue is traced
+void _RayTracingResources::reserveSceneGridEntries(uint64_t numBoxes)
+{
+    auto numEntries = numBoxes * MaxSceneGridEntriesPerBox;
+    if (_sceneGridEntryCapacity > 0 && numEntries <= _sceneGridEntryCapacity) {
+        return;
+    }
+    auto& context = VulkanContext::get();
+    auto capacity = std::max(MinCapacity * MaxSceneGridEntriesPerBox, numEntries * 3 / 2);
+    auto entries = context.createBuffer(capacity * SceneGridEntrySize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VulkanMemory::DeviceLocal);
+    context.destroyBufferLater(_sceneGridEntries);
+    _sceneGridEntries = entries;
+    _sceneGridEntryCapacity = capacity;
 }
 
 namespace
@@ -770,6 +721,12 @@ void _RayTracingResources::updateFrameConstants(
         .shadowGrid = {_shadowGrid.origin.x, _shadowGrid.origin.y, _shadowGrid.nodeDistance, shadowGridBlur},
         .shadowGridSize = {_shadowGrid.size.x, _shadowGrid.size.y, shadowGridBlurRadius, 0},
         .numSourceLights = {static_cast<int32_t>(_layout.sourceLights.size()), 0, gasGrid.sourceLightSize.x, gasGrid.sourceLightSize.y},
+        .sceneGrid = {_layout.sceneGrid.slotSize, 0.0f, 0.0f, 0.0f},
+        .sceneGridSize =
+            {static_cast<uint32_t>(_layout.sceneGrid.size.x),
+             static_cast<uint32_t>(_layout.sceneGrid.size.y),
+             static_cast<uint32_t>(_sceneGridEntryCapacity),
+             0},
     };
     for (auto&& [light, lightConstants] : std::views::zip(_layout.sourceLights, constants.sourceLights)) {
         lightConstants = SourceLightConstants{
@@ -785,6 +742,7 @@ void _RayTracingResources::updateFrameConstants(
     std::ranges::fill(lightConstants.counts, 0u);
     lightConstants.gasSize[3] = 0;
     lightConstants.world[3] = 0.0f;
+    std::ranges::fill(lightConstants.sceneGridSize, 0u);
     updateLightReuse(std::as_bytes(std::span(&lightConstants, 1)), simulationFacade);
 }
 
@@ -805,9 +763,8 @@ void _RayTracingResources::writeDescriptorSet(VulkanGeometryBuffers const& geome
     _descriptorSet = VulkanContext::get().allocateFrameDescriptorSet(_descriptorSetLayout);
     auto constexpr General = VK_IMAGE_LAYOUT_GENERAL;
     auto constexpr ShaderReadOnly = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    DescriptorSetWriter()
-        .uniformBuffer(Binding_FrameConstants, _frameConstants.buffer)
-        .accelerationStructure(Binding_Scene, _scene.topLevel)
+    DescriptorSetWriter writer;
+    writer.uniformBuffer(Binding_FrameConstants, _frameConstants.buffer)
         .storageBuffer(Binding_Objects, geometryBuffers->getBuffer(GeometryBufferType_Objects))
         .storageBuffer(Binding_LineIndices, geometryBuffers->getBuffer(GeometryBufferType_LineIndices))
         .storageBuffer(Binding_TriangleIndices, geometryBuffers->getBuffer(GeometryBufferType_TriangleIndices))
@@ -832,46 +789,17 @@ void _RayTracingResources::writeDescriptorSet(VulkanGeometryBuffers const& geome
         .storageBuffer(Binding_ShadowGridNodes, geometryBuffers->getBuffer(GeometryBufferType_ShadowGrid))
         .storageImage(Binding_ShadowGridImage, _shadowGridImage.view)
         .sampledImage(Binding_ShadowGridSampler, _shadowGridImage.view, General)
-        .storageBuffer(Binding_ShadowCasters, _scene.shadowCasters.buffer)
         .storageBuffer(Binding_OcclusionAccumulation, _occlusionAccumulation.buffer)
         .storageImage(Binding_OcclusionImage, _occlusionImage.view)
-        .sampledImage(Binding_OcclusionSampler, _occlusionImage.view, General)
-        .write(_descriptorSet);
-}
-
-void _RayTracingResources::buildScene(VkCommandBuffer commandBuffer, NumRenderObjects const& numObjects)
-{
-    VulkanBarriers()
-        .add(_scene.sphereAabbs, BufferUsage::BuildInput)
-        .add(_scene.capsuleAabbs, BufferUsage::BuildInput)
-        .add(_scene.triangleAabbs, BufferUsage::BuildInput)
-        .add(_scene.bottomLevelBuffer, BufferUsage::BuildOutput)
-        .add(_scene.scratchBuffer, BufferUsage::BuildOutput)
-        .record(commandBuffer);
-    auto bottomLevelGeometries = createBottomLevelGeometries(_scene.sphereAabbs, _scene.capsuleAabbs, _scene.triangleAabbs);
-    auto bottomLevelBuildInfo = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, bottomLevelGeometries);
-    bottomLevelBuildInfo.dstAccelerationStructure = _scene.bottomLevel;
-    bottomLevelBuildInfo.scratchData.deviceAddress = getAlignedScratchAddress(_scene.scratchBuffer);
-    std::array bottomLevelRanges{
-        VkAccelerationStructureBuildRangeInfoKHR{.primitiveCount = static_cast<uint32_t>(numObjects.objects)},
-        VkAccelerationStructureBuildRangeInfoKHR{.primitiveCount = static_cast<uint32_t>(numObjects.lineIndices / 2)},
-        VkAccelerationStructureBuildRangeInfoKHR{.primitiveCount = static_cast<uint32_t>(numObjects.triangleIndices / 3)},
-    };
-    auto bottomLevelRangesPointer = bottomLevelRanges.data();
-    vkCmdBuildAccelerationStructuresKHR(commandBuffer, 1, &bottomLevelBuildInfo, &bottomLevelRangesPointer);
-
-    VulkanBarriers()
-        .add(_scene.bottomLevelBuffer, BufferUsage::BuildInput)
-        .add(_scene.topLevelBuffer, BufferUsage::BuildOutput)
-        .add(_scene.scratchBuffer, BufferUsage::BuildOutput)
-        .record(commandBuffer);
-    std::vector<VkAccelerationStructureGeometryKHR> topLevelGeometries{createInstanceGeometry(VulkanContext::get().getDeviceAddress(_scene.instanceBuffer))};
-    auto topLevelBuildInfo = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, topLevelGeometries);
-    topLevelBuildInfo.dstAccelerationStructure = _scene.topLevel;
-    topLevelBuildInfo.scratchData.deviceAddress = getAlignedScratchAddress(_scene.scratchBuffer);
-    VkAccelerationStructureBuildRangeInfoKHR topLevelRange{.primitiveCount = 1};
-    auto topLevelRangePointer = &topLevelRange;
-    vkCmdBuildAccelerationStructuresKHR(commandBuffer, 1, &topLevelBuildInfo, &topLevelRangePointer);
+        .sampledImage(Binding_OcclusionSampler, _occlusionImage.view, General);
+    if (_hardwareRayTracing) {
+        writer.accelerationStructure(Binding_Scene, _scene.topLevel).storageBuffer(Binding_ShadowCasters, _scene.shadowCasters.buffer);
+    } else {
+        writer.storageBuffer(Binding_SceneGridCounters, _sceneGridCounters.buffer)
+            .storageBuffer(Binding_SceneGridStarts, _sceneGridStarts.buffer)
+            .storageBuffer(Binding_SceneGridEntries, _sceneGridEntries.buffer);
+    }
+    writer.write(_descriptorSet);
 }
 
 VulkanBuffer& _RayTracingResources::getBuffer(RayTracingResource resource)
@@ -895,6 +823,12 @@ VulkanBuffer& _RayTracingResources::getBuffer(RayTracingResource resource)
         return _gasLightClusters;
     case RayTracingResource::OcclusionAccumulation:
         return _occlusionAccumulation;
+    case RayTracingResource::SceneGridCounters:
+        return _sceneGridCounters;
+    case RayTracingResource::SceneGridStarts:
+        return _sceneGridStarts;
+    case RayTracingResource::SceneGridEntries:
+        return _sceneGridEntries;
     default:
         THROW_NOT_IMPLEMENTED();
     }
@@ -931,6 +865,8 @@ VkDeviceSize _RayTracingResources::getUsedSize(RayTracingResource resource) cons
         return static_cast<VkDeviceSize>(_layout.gasGrid.numLightClusters.x) * _layout.gasGrid.numLightClusters.y * GasLightClusterStride * sizeof(uint32_t);
     case RayTracingResource::OcclusionAccumulation:
         return static_cast<VkDeviceSize>(_layout.gasGrid.size.x) * _layout.gasGrid.size.y * OcclusionStride * sizeof(uint32_t);
+    case RayTracingResource::SceneGridCounters:
+        return static_cast<VkDeviceSize>(_layout.sceneGrid.size.x) * _layout.sceneGrid.size.y * sizeof(uint32_t);
     default:
         THROW_NOT_IMPLEMENTED();
     }

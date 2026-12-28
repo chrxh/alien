@@ -561,6 +561,25 @@ void LocalLibraryService::deleteSimulation(std::filesystem::path const& libraryF
     removeEmptyFolders(simulationPath.parent_path(), libraryFolder);
 }
 
+std::optional<std::string>
+LocalLibraryService::adoptSimulation(std::filesystem::path const& libraryFolder, std::filesystem::path const& path, std::string const& name) const
+{
+    auto result = name;
+    for (int i = 2; isSimulationNameTaken(libraryFolder, result); ++i) {
+        result = name + " " + std::to_string(i);
+    }
+
+    // The library may be on another drive, where a file cannot be moved to by renaming it
+    auto simulationPath = getSimulationPath(libraryFolder, result);
+    std::error_code error;
+    std::filesystem::create_directories(simulationPath.parent_path(), error);
+    if (!std::filesystem::copy_file(path, simulationPath, error)) {
+        return std::nullopt;
+    }
+    std::filesystem::remove(path, error);
+    return result;
+}
+
 bool LocalLibraryService::isValidGenomeName(std::string const& name) const
 {
     return isValidName(name, MaxFolderDepth, false);

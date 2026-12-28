@@ -17,6 +17,15 @@
 #include "SpawningPointProcessor.cuh"
 #include "VoidProcessor.cuh"
 
+namespace
+{
+    template <typename T>
+    __device__ __inline__ void allocateProcessMemory(SimulationData& data, UnmanagedArray<T>& array, int size)
+    {
+        array.setMemory(data.processMemory.getTypedSubArray<T>(size), size);
+    }
+}
+
 __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
 {
     data.objectGrid.reset();
@@ -26,18 +35,20 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
     data.tempEntities.objects.reset();
     data.tempEntities.spawningPoints.reset();
 
-    // Heuristics
-    auto maxStructureOperations = 1000 + data.entities.objects.getNumEntries() / 2;
-    auto maxCellTypeOperations = data.entities.objects.getNumEntries();
-
-    data.structuralOperations.setMemory(data.processMemory.getTypedSubArray<StructuralOperation>(maxStructureOperations), maxStructureOperations);
-
-    for (int i = CellType_Base; i < CellType_Count; ++i) {
-        data.cellTypeOperations[i].setMemory(data.processMemory.getTypedSubArray<CellTypeOperation>(maxCellTypeOperations), maxCellTypeOperations);
-    }
-    data.mutatedGenomes.setMemory(data.processMemory.getTypedSubArray<Genome*>(maxCellTypeOperations), maxCellTypeOperations);
+    // Temporary memory
+    auto numObjects = data.entities.objects.getNumEntries();
     auto numEnergyParticles = data.entities.energies.getNumEntries();
-    data.energyParticlesNearSolids.setMemory(data.processMemory.getTypedSubArray<int>(numEnergyParticles), numEnergyParticles);
+    allocateProcessMemory(data, data.structuralOperations, SimulationData::calcMaxStructuralOperations(numObjects));
+    for (auto& cellTypeOperations : data.cellTypeOperations) {
+        allocateProcessMemory(data, cellTypeOperations, numObjects);
+    }
+    allocateProcessMemory(data, data.energyParticlesNearSolids, numEnergyParticles);
+    allocateProcessMemory(data, data.energyParticlesWithContact, numEnergyParticles);
+    allocateProcessMemory(data, data.genomeMutations, numObjects);
+    allocateProcessMemory(data, data.sensorScanResults, SimulationData::calcMaxSensorScanResults(numObjects));
+    allocateProcessMemory(data, data.attackerTargets, SimulationData::calcMaxAttackerTargets(numObjects));
+    allocateProcessMemory(data, data.firstAttackerTargets, numObjects);
+
     *data.externalEnergy = isPreview ? cudaSimulationParameters.externalEnergy.value : *data.externalEnergyParameter;
     for (int i = 0; i < MAX_COLORS; ++i) {
         data.numConstructorsNeedingEnergyByColor[i] = 0;
@@ -47,28 +58,28 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
     }
 
     data.entities.saveNumEntries();
+
+    EnergyProcessor::calcActiveSources_oneThread(data);
 }
 
 __global__ void cudaNextTimestep_physics_init(SimulationData data)
 {
     ObjectProcessor::init(data);
-    EnergyProcessor::calcActiveSources(data);
+    ObjectProcessor::clearDensityGrid(data);
+    ObjectProcessor::radiation(data);
 }
 
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 {
     ObjectProcessor::updateGrids(data);
-    ObjectProcessor::radiation(data);  // Do not use EnergyParticleProcessor in this calcKernel
-    ObjectProcessor::clearDensityGrid(data);
+    ObjectProcessor::fillDensityGrid(data);
+    EnergyProcessor::updateGrid(data);
+    EnergyProcessor::fillDensityGrid(data);
 }
 
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data)
 {
     ObjectProcessor::calcFluidForces_reconnectCells_correctOverlap(data);
-    ObjectProcessor::fillDensityGrid(data);
-    EnergyProcessor::fillDensityGrid(data);
-
-    EnergyProcessor::updateGrid(data);
 }
 
 __global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData data)
@@ -97,14 +108,21 @@ __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData dat
     SpawningPointProcessor::move(data);
 }
 
-__global__ void cudaNextTimestep_physics_calcConnectionForces(SimulationData data, bool considerAngles, bool tearOverstretchedConnections)
+__global__ void cudaNextTimestep_physics_calcDistanceForces(SimulationData data, bool tearOverstretchedConnections)
 {
-    ObjectProcessor::calcConnectionForces(data, considerAngles, tearOverstretchedConnections);
+    ObjectProcessor::calcConnectionForces<false>(data, tearOverstretchedConnections);
+}
+
+__global__ void cudaNextTimestep_physics_calcDistanceAndAngularForces(SimulationData data, bool tearOverstretchedConnections)
+{
+    ObjectProcessor::calcConnectionForces<true>(data, tearOverstretchedConnections);
 }
 
 __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData data)
 {
     ObjectProcessor::verletVelocityUpdate(data);
+
+    CellProcessor::calcEnergyFlow(data);
 }
 
 __global__ void cudaNextTimestep_signal_calcSignal(SimulationData data, SimulationStatistics statistics)
@@ -137,6 +155,8 @@ __global__ void cudaNextTimestep_cellState_substep1(SimulationData data)
 __global__ void cudaNextTimestep_cellState_substep2(SimulationData data)
 {
     CellProcessor::updateCellState_substep2(data);
+
+    EnergyProcessor::mergeOrAbsorbParticlesWithContact(data);
 }
 
 __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data)
@@ -156,22 +176,87 @@ __global__ void cudaNextTimestep_constructor_processSpawnedSeeds(SimulationData 
     ConstructorProcessor::processSpawnedSeeds(data);
 }
 
-__global__ void cudaNextTimestep_constructor_mutate(SimulationData data, SimulationStatistics statistics, bool isPreview)
+__global__ void cudaNextTimestep_constructor_prepare(SimulationData data, bool isPreview)
 {
-    // The mutation code takes the address of data, which would make every thread copy the whole parameter struct to its stack
-    alignas(SimulationData) __shared__ unsigned char sharedDataBuffer[sizeof(SimulationData)];
-    auto& sharedData = *reinterpret_cast<SimulationData*>(sharedDataBuffer);
-    if (0 == threadIdx.x) {
-        sharedData = data;
-    }
-    __syncthreads();
-
-    ConstructorProcessor::checkReadyAndMutate(sharedData, statistics, isPreview);
+    ConstructorProcessor::checkReadyAndPrepareMutations(data, isPreview);
 }
 
-__global__ void cudaNextTimestep_constructor_construct(SimulationData data, SimulationStatistics statistics, bool isPreview)
+namespace
 {
-    ConstructorProcessor::construct(data, statistics, isPreview);
+    // One thread block per genome so that the whole block is available for its mutation
+    template <auto MutationFunc>
+    __device__ __inline__ void executeForEachGenomeMutation(SimulationData const& data)
+    {
+        CHECK_BLOCK_SIZE(NEURAL_NET_INPUTS);
+
+        // The mutation code takes the address of data, which would make every thread copy the whole parameter struct to its stack
+        alignas(SimulationData) __shared__ unsigned char sharedDataBuffer[sizeof(SimulationData)];
+        auto& sharedData = *reinterpret_cast<SimulationData*>(sharedDataBuffer);
+        if (0 == threadIdx.x) {
+            sharedData = data;
+        }
+        __syncthreads();
+
+        __shared__ float accumulatedMutations;
+        auto partition = calcBlockPartition(data.genomeMutations.getNumEntries());
+        for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
+            auto& mutation = sharedData.genomeMutations.at(index);
+            if (0 == threadIdx.x) {
+                accumulatedMutations = mutation.accumulatedMutations;
+            }
+            __syncthreads();
+
+            MutationFunc(sharedData, mutation.genome, accumulatedMutations);
+            __syncthreads();
+
+            if (0 == threadIdx.x) {
+                mutation.accumulatedMutations = accumulatedMutations;
+            }
+            __syncthreads();
+        }
+    }
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNodes(SimulationData data)
+{
+    executeForEachGenomeMutation<MutationProcessor::applyNodeMutations>(data);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNumNodes(SimulationData data)
+{
+    executeForEachGenomeMutation<MutationProcessor::applyNumNodesMutations>(data);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateNodeSections(SimulationData data)
+{
+    executeForEachGenomeMutation<MutationProcessor::applyNodeSectionMutations>(data);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateRepetitions(SimulationData data)
+{
+    executeForEachGenomeMutation<MutationProcessor::applyRepetitionMutations>(data);
+}
+
+__global__ void cudaNextTimestep_constructor_mutateGenes(SimulationData data, SimulationStatistics statistics)
+{
+    executeForEachGenomeMutation<MutationProcessor::applyGeneMutations>(data);
+
+    if (0 == threadIdx.x) {
+        auto partition = calcBlockPartition(data.genomeMutations.getNumEntries());
+        for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
+            MutationProcessor::adoptMutatedGenome(data, statistics, data.genomeMutations.at(index));
+        }
+    }
+}
+
+__global__ void cudaNextTimestep_constructor_startBranches(SimulationData data, SimulationStatistics statistics, bool isPreview)
+{
+    ConstructorProcessor::construct<ConstructorProcessor::ConstructionStep::StartBranches>(data, statistics, isPreview);
+}
+
+__global__ void cudaNextTimestep_constructor_continueBranches(SimulationData data, SimulationStatistics statistics, bool isPreview)
+{
+    ConstructorProcessor::construct<ConstructorProcessor::ConstructionStep::ContinueBranches>(data, statistics, isPreview);
 }
 
 __global__ void cudaNextTimestep_constructor_countConstructorsNeedingEnergy(SimulationData data)
@@ -207,33 +292,33 @@ __global__ void cudaNextTimestep_constructor_provideExternalEnergy(SimulationDat
 
 __global__ void cudaNextTimestep_geneGraph_voidNodesUnreachableFromLastNode(SimulationData data)
 {
-    auto const partition = calcBlockPartition(data.mutatedGenomes.getNumEntries());
+    auto const partition = calcBlockPartition(data.genomeMutations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        GeneGraphProcessor::voidNodesUnreachableFromLastNode(data, data.mutatedGenomes.at(i));
+        GeneGraphProcessor::voidNodesUnreachableFromLastNode(data, data.genomeMutations.at(i).genome);
     }
 }
 
 __global__ void cudaNextTimestep_geneGraph_removeCyclesNotThroughRoot(SimulationData data)
 {
-    auto const partition = calcBlockPartition(data.mutatedGenomes.getNumEntries());
+    auto const partition = calcBlockPartition(data.genomeMutations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        GeneGraphProcessor::removeCyclesNotThroughRoot(data, data.mutatedGenomes.at(i));
+        GeneGraphProcessor::removeCyclesNotThroughRoot(data, data.genomeMutations.at(i).genome);
     }
 }
 
 __global__ void cudaNextTimestep_geneGraph_removeUnreachableGenesFromRoot(SimulationData data)
 {
-    auto const partition = calcBlockPartition(data.mutatedGenomes.getNumEntries());
+    auto const partition = calcBlockPartition(data.genomeMutations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        GeneGraphProcessor::removeUnreachableGenesFromRoot(data, data.mutatedGenomes.at(i));
+        GeneGraphProcessor::removeUnreachableGenesFromRoot(data, data.genomeMutations.at(i).genome);
     }
 }
 
 __global__ void cudaNextTimestep_geneGraph_limitGenesWithSeparation(SimulationData data)
 {
-    auto const partition = calcBlockPartition(data.mutatedGenomes.getNumEntries());
+    auto const partition = calcBlockPartition(data.genomeMutations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        GeneGraphProcessor::limitGenesWithSeparation(data, data.mutatedGenomes.at(i));
+        GeneGraphProcessor::limitGenesWithSeparation(data, data.genomeMutations.at(i).genome);
     }
 }
 
@@ -242,15 +327,20 @@ __global__ void cudaNextTimestep_geneGraph_updateTransitiveNumCells(SimulationDa
     if (threadIdx.x != 0) {
         return;
     }
-    auto const partition = calcBlockPartition(data.mutatedGenomes.getNumEntries());
+    auto const partition = calcBlockPartition(data.genomeMutations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; ++i) {
-        GeneGraphProcessor::updateTransitiveNumCells(data, data.mutatedGenomes.at(i));
+        GeneGraphProcessor::updateTransitiveNumCells(data, data.genomeMutations.at(i).genome);
     }
 }
 
 __global__ void cudaNextTimestep_cellType_injector(SimulationData data, SimulationStatistics statistics)
 {
     InjectorProcessor::process(data, statistics);
+}
+
+__global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData data)
+{
+    AttackerProcessor::findTargets(data);
 }
 
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics)
@@ -263,14 +353,24 @@ __global__ void cudaNextTimestep_cellType_depot(SimulationData data, SimulationS
     DepotProcessor::process(data, statistics);
 }
 
-__global__ void cudaNextTimestep_cellType_muscle(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaNextTimestep_cellType_muscle_bending(SimulationData data, SimulationStatistics statistics)
 {
-    MuscleProcessor::process(data, statistics);
+    MuscleProcessor::process<true>(data, statistics);
 }
 
-__global__ void cudaNextTimestep_cellType_sensor(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaNextTimestep_cellType_muscle_movement(SimulationData data, SimulationStatistics statistics)
 {
-    SensorProcessor::process(data, statistics);
+    MuscleProcessor::process<false>(data, statistics);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_scan(SimulationData data)
+{
+    SensorProcessor::scan(data);
+}
+
+__global__ void cudaNextTimestep_cellType_sensor_publish(SimulationData data)
+{
+    SensorProcessor::publishAndRegisterDetections(data);
 }
 
 __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, SimulationStatistics statistics)
@@ -278,9 +378,14 @@ __global__ void cudaNextTimestep_cellType_reconnector(SimulationData data, Simul
     ReconnectorProcessor::process(data, statistics);
 }
 
-__global__ void cudaNextTimestep_cellType_detonator(SimulationData data, SimulationStatistics statistics)
+__global__ void cudaNextTimestep_cellType_detonator_updateStates(SimulationData data)
 {
-    DetonatorProcessor::process(data, statistics);
+    DetonatorProcessor::updateStates(data);
+}
+
+__global__ void cudaNextTimestep_cellType_detonator_propagateExplosions(SimulationData data)
+{
+    DetonatorProcessor::propagateExplosions(data);
 }
 
 __global__ void cudaNextTimestep_cellType_digestor(SimulationData data, SimulationStatistics statistics)

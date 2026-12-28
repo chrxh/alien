@@ -5,7 +5,7 @@
 #include "RayTracingResources.h"
 #include "RenderSteps.h"
 
-// The ray tracing renders the creatures with hardware ray tracing as living tissue under a microscope, see Shaders/RayTracingTissueCS.h, and the
+// The ray tracing renders the creatures as living tissue under a microscope, see Shaders/RayTracingTissueCS.h, and the
 // fluids as gas around it, see Shaders/RayTracingGasShadingCS.h. The radiation sources shine, and their light forms columns of light and
 // shadow behind the objects on its way, see Shaders/RayTracingGasIrradianceCS.h. The inputs are the background and the energy particles, the
 // output is the light in front of the background in high dynamic range, to which the background is added after the tone mapping as in the
@@ -65,6 +65,7 @@ struct ComputeStepParameters
     MEMBER(ComputeStepParameters, RayTracingAccesses, accesses, RayTracingAccesses());
 
     MEMBER(ComputeStepParameters, bool, requiresScene, false);
+    MEMBER(ComputeStepParameters, bool, requiresTissue, false);
 
     // The result does not depend on the jittered rays of the pixels
     MEMBER(ComputeStepParameters, bool, reusedInStillPicture, false);
@@ -92,6 +93,7 @@ private:
     DispatchSizeFunc _dispatchSize;
     RayTracingAccesses _accesses;
     bool _reusedInNextFrame = false;
+    bool _requiresTissue = false;
     bool _antiAliasing = false;
 };
 

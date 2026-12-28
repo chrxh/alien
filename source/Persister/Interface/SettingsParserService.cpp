@@ -193,6 +193,15 @@ namespace
 
     auto const GeneralNode = std::string("General");
     auto const SimulationParametersNode = std::string("Simulation parameters");
+
+    // Older files contain the parameter "Ray tracing" under its former name
+    void convertHardwareRayTracing(boost::property_tree::ptree& tree)
+    {
+        auto visualizationNode = SimulationParametersNode + ".Visualization";
+        if (auto value = tree.get_optional<std::string>(visualizationNode + ".Hardware ray tracing.Base.Value")) {
+            tree.put(visualizationNode + ".Ray tracing.Base.Value", *value);
+        }
+    }
 }
 
 boost::property_tree::ptree SettingsParserService::encodeSimulationParameters(SimulationParameters const& data)
@@ -206,6 +215,7 @@ boost::property_tree::ptree SettingsParserService::encodeSimulationParameters(Si
 
 SimulationParameters SettingsParserService::decodeSimulationParameters(boost::property_tree::ptree tree)
 {
+    convertHardwareRayTracing(tree);
     SimulationParameters result;
     encodeDecodeSimulationParameters(tree, result, SimulationParametersNode, ParserTask::Decode);
     LocationEditService::get().assignLocationIds(result);

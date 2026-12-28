@@ -25,6 +25,7 @@ public:
 
     void onSpeedLimitChanged();
     void onSimulationSaved(std::string const& filename);
+    void onError(std::string const& message);
     void onMcpCommandExecuted(McpCommandLogEntry const& entry);
 
 private:

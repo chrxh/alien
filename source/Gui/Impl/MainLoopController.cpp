@@ -11,7 +11,9 @@
 
 #include <Fonts/IconsFontAwesome5.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/Definitions.h>
+#include <Base/ExceptionHelper.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
 #include <Base/Resources.h>
@@ -100,7 +102,12 @@ void MainLoopController::setup()
 void MainLoopController::process()
 {
     glfwPollEvents();
-    _SimulationFacade::get()->checkAndThrowException();
+    try {
+        _SimulationFacade::get()->checkAndThrowException();
+    } catch (MemoryAllocationException const& exception) {
+        showMessage("Error", exception.what());
+        ConsoleModeController::get().onError(exception.what());
+    }
 
     if (ConsoleModeController::get().isActive()) {
         ConsoleModeController::get().process();
@@ -183,9 +190,17 @@ void MainLoopController::processLoadingScreen()
 {
     drawLoadingScreen();
 
-    _autosaveProcessor->process();
-    _searchProcessor->process();
-    _downloadProcessor->process();
+    // The loading screen would freeze if it waited for the kernels
+    if (_SimulationFacade::get()->areDisplayKernelsCompiled()) {
+        _autosaveProcessor->process();
+        _searchProcessor->process();
+        _downloadProcessor->process();
+    }
+
+    if (_simulationLoaded && _SimulationFacade::get()->getKernelCompilationProgress() == 1.0f) {
+        _loadingFinishedTimepoint = std::chrono::steady_clock::now();
+        _programState = ProgramState::FadeOutLoadingScreen;
+    }
 
     OverlayController::get().process();
 
@@ -206,7 +221,17 @@ void MainLoopController::scheduleReadingAutosave()
             SimulationSessionGuiService::get().restoreAutosaveOrigin();
             finishSimulationLoading(data.simulationDesc);
         },
-        [this](auto const&) { scheduleSearchingStartupSimulation(); });
+        [this](std::vector<PersisterErrorInfo> const& errors) {
+            _loadingErrorMessage = "The last simulation could not be loaded";
+
+            // Saving on exit would replace the file
+            if (auto name = LocalLibraryController::get().onAdopt(Const::AutosaveFile, "Last simulation")) {
+                _loadingErrorMessage += " and has been moved to My simulations as \"" + *name + "\"";
+            }
+            _loadingErrorMessage += ".\n" + errors.front().message + "\n";
+            GenericMessageDialog::get().information("Error", _loadingErrorMessage);
+            scheduleSearchingStartupSimulation();
+        });
 }
 
 void MainLoopController::scheduleSearchingStartupSimulation()
@@ -241,13 +266,13 @@ void MainLoopController::scheduleDownloadingStartupSimulation(NetworkResourceRaw
                     .resourceName = resourceTO->resourceName,
                     .resourceVersion = resourceTO->version,
                     .resourceType = NetworkResourceType_Simulation,
-                    .downloadCache = BrowserWindow::get().getSimulationCache()});
+                    .downloadCache = BrowserWindow::get().getSimulationCache(),
+                    .initSimulation = true});
         },
         [this](auto const& requestId) {
             auto const& data = _PersisterFacade::get()->fetchDownloadNetworkResourcesData(requestId);
             auto const& deserializedSim = std::get<SimulationDesc>(data.resourceData);
             _loadedSimulationName = data.resourceName;
-            setupSimulation(deserializedSim);
             SimulationSessionGuiService::get().setOriginResourceId(data.resourceId);
             finishSimulationLoading(deserializedSim);
         },
@@ -256,6 +281,7 @@ void MainLoopController::scheduleDownloadingStartupSimulation(NetworkResourceRaw
 
 void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc)
 {
+    _SimulationFacade::get()->closeSimulation();
     _SimulationFacade::get()->newSimulation(simulationDesc._timestep, simulationDesc._worldSize, simulationDesc._simulationParameters);
     _SimulationFacade::get()->setSimulationData(simulationDesc._mainData);
     _SimulationFacade::get()->setStatisticsHistory(simulationDesc._statistics);
@@ -264,7 +290,8 @@ void MainLoopController::setupSimulation(SimulationDesc const& simulationDesc)
 
 void MainLoopController::setupEmptySimulation()
 {
-    GenericMessageDialog::get().information("Error", "The simulation could not be loaded.\nAn empty simulation will be created.");
+    GenericMessageDialog::get().information(
+        "Error", _loadingErrorMessage + "The startup simulation could not be loaded.\nAn empty simulation will be created.");
 
     SimulationDesc emptySim;
     emptySim.worldSize({1000, 500}).timestep(0).zoom(12.0f).center({500.0f, 250.0f}).realTime(std::chrono::milliseconds(0));
@@ -277,10 +304,11 @@ void MainLoopController::finishSimulationLoading(SimulationDesc const& simulatio
 {
     Viewport::get().setCenterInWorldPos(simulationDesc._center);
     Viewport::get().setZoomFactor(simulationDesc._zoom);
-    TemporalControlService::get().createFlashback();
+    if (ExceptionHelper::catchMemoryError([&] { TemporalControlService::get().createFlashback(ContentDesc(simulationDesc._mainData)); })) {
+        log(Priority::Important, "The main memory does not suffice for a flashback of the loaded simulation.");
+    }
 
-    _simulationLoadedTimepoint = std::chrono::steady_clock::now();
-    _programState = ProgramState::FadeOutLoadingScreen;
+    _simulationLoaded = true;
 }
 
 void MainLoopController::processFadeOutLoadingScreen()
@@ -288,6 +316,7 @@ void MainLoopController::processFadeOutLoadingScreen()
     drawLoadingScreen();
 
     SimulationView::get().draw();
+    OverlayController::get().process();
 
     decreaseAlphaForFadeOutLoadingScreen();
     if (ImGui::GetStyle().Alpha == 0.0f) {
@@ -318,7 +347,7 @@ void MainLoopController::processFadeInUI()
 
 void MainLoopController::processOperatingMode()
 {
-    RecorderController::get().processCamera();
+    GenericMessageDialog::get().informationOnMemoryError(&RecorderController::get(), [] { RecorderController::get().processCamera(); });
     SimulationView::get().draw();
 
     pushGlobalStyle();
@@ -372,7 +401,10 @@ void MainLoopController::processExiting()
                 _PersisterFacade::get()->fetchSaveSimulationData(*_saveSimRequestId);
                 _saveSimRequestId.reset();
             } else if (requestedSimState.value() == PersisterRequestState::Error) {
+                auto error = _PersisterFacade::get()->fetchError(*_saveSimRequestId);
                 _saveSimRequestId.reset();
+                askForExitingWithoutSaving(error.message);
+                return;
             }
         }
     }
@@ -381,6 +413,17 @@ void MainLoopController::processExiting()
     if (!_saveSimRequestId.has_value() && !LocalLibraryController::get().isSaving()) {
         _programState = ProgramState::Finished;
     }
+}
+
+void MainLoopController::askForExitingWithoutSaving(std::string const& errorMessage)
+{
+    auto window = WindowController::get().getWindowData().window;
+    glfwSetWindowShouldClose(window, GLFW_FALSE);
+    if (glfwGetWindowAttrib(window, GLFW_VISIBLE) == 0) {
+        WindowController::get().showWindow();  // It has been hidden by the console mode
+    }
+    GenericMessageDialog::get().yesNo("Exit", errorMessage + "\nDo you want to exit without saving?", [this] { _programState = ProgramState::Exiting; });
+    _programState = ProgramState::OperatingMode;
 }
 
 namespace
@@ -442,7 +485,7 @@ void MainLoopController::drawLoadingScreen()
 void MainLoopController::decreaseAlphaForFadeOutLoadingScreen()
 {
     auto now = std::chrono::steady_clock::now();
-    auto millisecSinceActivation = std::chrono::duration_cast<std::chrono::milliseconds>(now - *_simulationLoadedTimepoint).count();
+    auto millisecSinceActivation = std::chrono::duration_cast<std::chrono::milliseconds>(now - *_loadingFinishedTimepoint).count();
     millisecSinceActivation = std::min(FadeOutDuration, millisecSinceActivation);
     auto alphaFactor = 1.0f - toFloat(millisecSinceActivation) / FadeOutDuration;
     ImGui::GetStyle().Alpha = alphaFactor;
@@ -458,6 +501,11 @@ void MainLoopController::increaseAlphaForFadeInUI()
 }
 
 void MainLoopController::processMenubar()
+{
+    GenericMessageDialog::get().informationOnMemoryError(this, [this] { processMenubarIntern(); });
+}
+
+void MainLoopController::processMenubarIntern()
 {
     auto& io = ImGui::GetIO();
 
@@ -535,9 +583,11 @@ void MainLoopController::processMenubar()
             .selected(SimulationParametersMainWindow::get().isOn())
             .closeMenuWhenItemClicked(false),
         [&] { SimulationParametersMainWindow::get().setOn(!SimulationParametersMainWindow::get().isOn()); });
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters().name("MCP server").keyAlt(true).key(ImGuiKey_5).selected(McpWindow::get().isOn()).closeMenuWhenItemClicked(false),
-        [&] { McpWindow::get().setOn(!McpWindow::get().isOn()); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters().name("MCP server").keyAlt(true).key(ImGuiKey_5).selected(McpWindow::get().isOn()).closeMenuWhenItemClicked(false),
+            [&] { McpWindow::get().setOn(!McpWindow::get().isOn()); });
+    }
     AlienGui::MenuItem(
         AlienGui::MenuItemParameters().name("Log").keyAlt(true).key(ImGuiKey_6).selected(LogWindow::get().isOn()).closeMenuWhenItemClicked(false),
         [&] { LogWindow::get().setOn(!LogWindow::get().isOn()); });
@@ -654,22 +704,26 @@ void MainLoopController::processMenubar()
             .selected(SimulationView::get().isRenderSimulation())
             .closeMenuWhenItemClicked(false),
         [&] { SimulationView::get().setRenderSimulation(!SimulationView::get().isRenderSimulation()); });
-    AlienGui::MenuSeparator();
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters()
-            .name("Console mode")
-            .keyAlt(true)
-            .key(ImGuiKey_C)
-            .disabled(_programState != ProgramState::OperatingMode || RecorderController::get().isRecording()),
-        [&] { ConsoleModeController::get().activate(); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuSeparator();
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters()
+                .name("Console mode")
+                .keyAlt(true)
+                .key(ImGuiKey_C)
+                .disabled(_programState != ProgramState::OperatingMode || RecorderController::get().isRecording()),
+            [&] { ConsoleModeController::get().activate(); });
+    }
     AlienGui::EndMenu();
 
     AlienGui::BeginMenu(" " ICON_FA_TOOLS "  Tools ", _toolsMenuOpened);
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Mass operations").keyAlt(true).key(ImGuiKey_H), [&] { MassEditDialog::get().open(); });
     AlienGui::MenuItem(AlienGui::MenuItemParameters().name("Image converter").keyAlt(true).key(ImGuiKey_Y), [&] { ImageToPatternDialog::get().show(); });
-    AlienGui::MenuItem(
-        AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
-        [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
+    if constexpr (!Const::IsWebApplication) {
+        AlienGui::MenuItem(
+            AlienGui::MenuItemParameters().name("Recorder").keyAlt(true).key(ImGuiKey_V).selected(RecorderWindow::get().isOn()).closeMenuWhenItemClicked(false),
+            [&] { RecorderWindow::get().setOn(!RecorderWindow::get().isOn()); });
+    }
     AlienGui::EndMenu();
 
     AlienGui::BeginMenu(" " ICON_FA_COG "  Settings ", _settingsMenuOpened, false);

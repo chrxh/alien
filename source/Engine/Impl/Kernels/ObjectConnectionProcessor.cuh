@@ -118,13 +118,7 @@ __inline__ __device__ void ObjectConnectionProcessor::scheduleDeleteObject(Simul
     StructuralOperation operation;
     operation.type = StructuralOperation::Type::DelObject;
     operation.data.delObject.objectIndex = objectIndex;
-    if (data.structuralOperations.tryAddEntry(operation) == -1) {
-        return;
-    }
-    auto object = data.entities.objects.at(objectIndex);
-    if (object->type == ObjectType_Cell) {
-        alienAtomicSub32(&object->typeData.cell.creature->numCells, static_cast<uint32_t>(1));
-    }
+    data.structuralOperations.tryAddEntry(operation);
 }
 
 __inline__ __device__ void ObjectConnectionProcessor::processAddOperations(SimulationData& data)
@@ -205,6 +199,9 @@ __inline__ __device__ void ObjectConnectionProcessor::processDeleteObjectOperati
             Object* empty = nullptr;
             auto origObject = alienAtomicExch(&data.entities.objects.at(objectIndex), empty);
             if (origObject) {
+                if (origObject->type == ObjectType_Cell) {
+                    alienAtomicSub32(&origObject->typeData.cell.creature->numCells, static_cast<uint32_t>(1));
+                }
                 EnergyProcessor::createEnergyParticle(data, origObject->pos, origObject->vel, origObject->color, origObject->getEnergy());
             }
         }

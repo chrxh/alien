@@ -1,10 +1,13 @@
 #include "SimulationFacadeImpl.h"
 
+#include <Base/AlienExceptions.h>
 #include <Base/NumberGenerator.h>
 
 #include <Data/Descs.h>
 
 #include <Engine/Interface/GeometryBuffers.h>
+
+#include "KernelCompilationHelper.h"
 
 void _SimulationFacadeImpl::set(SimulationFacade const& instance)
 {
@@ -64,6 +67,16 @@ GpuUuid _SimulationFacadeImpl::getGpuUuid() const
     return _worker.getGpuUuid();
 }
 
+float _SimulationFacadeImpl::getKernelCompilationProgress() const
+{
+    return KernelCompilationHelper::getProgress();
+}
+
+bool _SimulationFacadeImpl::areDisplayKernelsCompiled() const
+{
+    return KernelCompilationHelper::isFinishedForDisplay();
+}
+
 bool _SimulationFacadeImpl::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const
 {
     return _worker.isRenderingInteropWorking(geometryBuffers);
@@ -114,6 +127,12 @@ ContentDesc _SimulationFacadeImpl::getInspectedSimulationData(std::vector<uint64
 void _SimulationFacadeImpl::addAndSelectSimulationData(ContentDesc&& dataToAdd)
 {
     _worker.addAndSelectSimulationData(std::move(dataToAdd));
+}
+
+void _SimulationFacadeImpl::replaceSelectedObjects(ContentDesc&& newData)
+{
+    _worker.replaceSelectedObjects(std::move(newData));
+    _selectionNeedsUpdate = true;
 }
 
 void _SimulationFacadeImpl::setSimulationData(ContentDesc const& dataToUpdate)
@@ -207,6 +226,7 @@ void _SimulationFacadeImpl::calcTimesteps(uint64_t timesteps)
     if (!_simRunTimePoint) {
         _realTime += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTimepoint);
     }
+    checkAndThrowException();
 }
 
 void _SimulationFacadeImpl::runSimulation()
@@ -234,9 +254,14 @@ bool _SimulationFacadeImpl::isSimulationRunning() const
     return _worker.isSimulationRunning();
 }
 
-void _SimulationFacadeImpl::checkAndThrowException() const
+void _SimulationFacadeImpl::checkAndThrowException()
 {
-    _worker.checkAndThrowException();
+    try {
+        _worker.checkAndThrowException();
+    } catch (MemoryAllocationException const&) {
+        pauseSimulation();
+        throw;
+    }
 }
 
 void _SimulationFacadeImpl::closeSimulation()
@@ -472,6 +497,11 @@ void _SimulationFacadeImpl::testOnly_cleanupAfterDataManipulation()
 void _SimulationFacadeImpl::testOnly_resizeArrays(ArraySizesForGpuEntities const& sizeDelta)
 {
     _worker.testOnly_resizeArrays(sizeDelta);
+}
+
+void _SimulationFacadeImpl::testOnly_setAvailableMemory(uint64_t bytes)
+{
+    _worker.testOnly_setAvailableMemory(bytes);
 }
 
 bool _SimulationFacadeImpl::testOnly_isDataValid()

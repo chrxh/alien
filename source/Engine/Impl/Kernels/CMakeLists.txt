@@ -2,6 +2,7 @@
 add_library(EngineKernels
     ActiveRadiationSources.cuh
     Array.cuh
+    ArrayCapacityHelper.cuh
     AttackerProcessor.cuh
     Base.cuh
     CellProcessor.cuh
@@ -12,6 +13,8 @@ add_library(EngineKernels
     Constants.cuh
     ConstructorHelper.cuh
     ConstructorProcessor.cuh
+    CounterHelper.cuh
+    CudaEvent.cuh
     CudaGeometryBuffers.cu
     CudaGeometryBuffers.cuh
     CudaMemoryManager.cuh
@@ -48,8 +51,10 @@ add_library(EngineKernels
     HashMap.cuh
     HashSet.cuh
     InjectorProcessor.cuh
+    LaneHelper.cuh
     LineageIdMap.cuh
     List.cuh
+    LockHelper.cuh
     Macros.cuh
     MapSectionCollector.cuh
     Math.cuh
@@ -99,4 +104,6 @@ target_link_libraries(EngineKernels EngineInterface)
 # See https://gitlab.kitware.com/cmake/cmake/-/issues/17520
 set_property(TARGET EngineKernels PROPERTY CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
-alien_mark_hip_target(EngineKernels)
+if(USE_WEBGPU)
+    alien_mark_webgpu_target(EngineKernels)
+endif()

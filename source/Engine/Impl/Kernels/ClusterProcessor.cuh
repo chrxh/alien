@@ -14,11 +14,18 @@ public:
     __device__ __inline__ static void applyClusterData(SimulationData& data);
 
 private:
+    __device__ __inline__ static bool isSolid(SimulationData& data, int objectIndex);
 };
 
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
+
+__device__ __inline__ bool ClusterProcessor::isSolid(SimulationData& data, int objectIndex)
+{
+    // The compact copies in the grid are faster to read than the objects. Objects created in the current timestep are not contained and never solids.
+    return objectIndex < data.objectGrid.getNumObjects() && data.objectGrid.getRecords()[objectIndex].type == ObjectType_Solid;
+}
 
 __device__ __inline__ void ClusterProcessor::initClusterData(SimulationData& data)
 {
@@ -26,14 +33,14 @@ __device__ __inline__ void ClusterProcessor::initClusterData(SimulationData& dat
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto& object = objects.at(index);
         object->typeData.solid.clusterIndex = index;
         object->typeData.solid.clusterBoundaries = 0;
-        object->typeData.solid.clusterPos = {0, 0};
-        object->typeData.solid.clusterVel = {0, 0};
+        object->typeData.solid.clusterPos = {};
+        object->typeData.solid.clusterVel = {};
         object->typeData.solid.clusterAngularMass = 0;
         object->typeData.solid.clusterAngularMomentum = 0;
         object->typeData.solid.numCellsInCluster = 0;
@@ -46,10 +53,10 @@ __device__ __inline__ void ClusterProcessor::findClusterIteration(SimulationData
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto currentObject = objects.at(index);
-        if (currentObject->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto currentObject = objects.at(index);
 
         // Heuristics to cover connected cells
         for (int i = 0; i < 30; ++i) {
@@ -80,10 +87,10 @@ __device__ __inline__ void ClusterProcessor::findClusterBoundaries(SimulationDat
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = objects.at(index);
-        if (object->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto object = objects.at(index);
         auto cluster = objects.at(object->typeData.solid.clusterIndex);
         if (object->pos.x < data.world.getSize().x / 3) {
             atomicOr(&cluster->typeData.solid.clusterBoundaries, 1);
@@ -100,10 +107,10 @@ __device__ __inline__ void ClusterProcessor::accumulateClusterPosAndVel(Simulati
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = objects.at(index);
-        if (object->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto object = objects.at(index);
         auto cluster = objects.at(object->typeData.solid.clusterIndex);
         atomicAdd(&cluster->typeData.solid.clusterVel.x, object->vel.x);
         atomicAdd(&cluster->typeData.solid.clusterVel.y, object->vel.y);
@@ -130,10 +137,10 @@ __device__ __inline__ void ClusterProcessor::accumulateClusterAngularProp(Simula
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = objects.at(index);
-        if (object->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto object = objects.at(index);
         auto cluster = objects.at(object->typeData.solid.clusterIndex);
         auto clusterVel = cluster->typeData.solid.clusterVel / cluster->typeData.solid.numCellsInCluster;
         auto clusterPos = cluster->typeData.solid.clusterPos / cluster->typeData.solid.numCellsInCluster;
@@ -161,10 +168,10 @@ __device__ __inline__ void ClusterProcessor::applyClusterData(SimulationData& da
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = objects.at(index);
-        if (object->type != ObjectType_Solid) {
+        if (!isSolid(data, index)) {
             continue;
         }
+        auto object = objects.at(index);
         auto cluster = objects.at(object->typeData.solid.clusterIndex);
         auto clusterPos = cluster->typeData.solid.clusterPos / cluster->typeData.solid.numCellsInCluster;
         auto clusterVel = cluster->typeData.solid.clusterVel / cluster->typeData.solid.numCellsInCluster;

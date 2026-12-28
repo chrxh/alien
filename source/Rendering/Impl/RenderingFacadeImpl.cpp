@@ -1,6 +1,5 @@
 #include "RenderingFacadeImpl.h"
 
-#include <ranges>
 #include <span>
 
 #include <GLFW/glfw3.h>
@@ -10,6 +9,7 @@
 #include <Base/ExitScopeGuard.h>
 #include <Base/GlobalSettings.h>
 #include <Base/LoggingService.h>
+#include <Base/Resources.h>
 
 #include <Engine/Interface/SimulationFacade.h>
 
@@ -45,7 +45,8 @@ namespace
     // Geometry buffers created afterwards are only shareable with the GPU engine if the check succeeds
     void checkInterop()
     {
-        if (!GlobalSettings::get().isInterop() || !VulkanContext::get().isMemorySharingSupported()) {
+        // The check waits for kernels in the browser, where the memory is always shared
+        if (Const::IsWebApplication || !GlobalSettings::get().isInterop() || !VulkanContext::get().isMemorySharingSupported()) {
             return;
         }
         auto interopWorking = false;
@@ -196,10 +197,11 @@ PictureData _RenderingFacadeImpl::renderDrawList(ImDrawList* drawList, IntVector
         .pixels = std::vector<uint8_t>(static_cast<size_t>(renderResolution.x) * renderResolution.y * PictureData::NumChannels)};
     auto isBgra = format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB;
     auto pixels = std::span(static_cast<uint8_t const*>(readbackBuffer.mapped), static_cast<size_t>(renderResolution.x) * renderResolution.y * 4);
-    for (auto const& [source, destination] : std::views::zip(pixels | std::views::chunk(4), result.pixels | std::views::chunk(PictureData::NumChannels))) {
-        destination[0] = isBgra ? source[2] : source[0];
-        destination[1] = source[1];
-        destination[2] = isBgra ? source[0] : source[2];
+    auto destination = result.pixels.begin();
+    for (auto source = pixels.begin(); source != pixels.end(); source += 4) {
+        *destination++ = isBgra ? source[2] : source[0];
+        *destination++ = source[1];
+        *destination++ = isBgra ? source[0] : source[2];
     }
     return result;
 }

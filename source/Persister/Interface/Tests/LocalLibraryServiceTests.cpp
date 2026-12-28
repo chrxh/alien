@@ -372,6 +372,21 @@ TEST_F(LocalLibraryServiceTests, moveSimulation_keepsFoldersWithOtherContent)
     EXPECT_TRUE(std::filesystem::exists(_library / "Drafts" / "notes.md"));
 }
 
+TEST_F(LocalLibraryServiceTests, adoptSimulation)
+{
+    auto source = _library / "autosave.sim";
+    auto library = _library / "Library";
+    for (auto const& name : {"Last simulation", "Last simulation 2", "Last simulation 3"}) {
+        createFile(source, name);
+
+        EXPECT_EQ(name, _service->adoptSimulation(library, source, "Last simulation"));
+
+        EXPECT_FALSE(std::filesystem::exists(source));
+        EXPECT_EQ(name, readFile(_service->getSimulationPath(library, name)));
+    }
+    EXPECT_FALSE(_service->adoptSimulation(library, source, "Last simulation").has_value());
+}
+
 TEST_F(LocalLibraryServiceTests, moveSimulation_autosaveIntoRenamedFolder)
 {
     auto source = _library / "Run 15" / "save_12400000.sim";

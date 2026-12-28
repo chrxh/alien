@@ -5,6 +5,8 @@
 #include <Fonts/AlienIconFont.h>
 #include <Fonts/IconsFontAwesome5.h>
 
+#include <Base/Resources.h>
+
 #include <Engine/Interface/SimulationFacade.h>
 
 #include "AlienGui.h"
@@ -87,12 +89,14 @@ void EditorWidget::processDock()
         }
         items.emplace_back(AlienGui::ToolbarItem::createSeparator());
     }
-    items.emplace_back(AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
-                                                               .icon(ICON_AGENT)
-                                                               .name("MCP server")
-                                                               .tooltip("Connect your AI agent to ALIEN")
-                                                               .selected(McpWindow::get().isOn())
-                                                               .action([] { McpWindow::get().setOn(!McpWindow::get().isOn()); })));
+    if constexpr (!Const::IsWebApplication) {
+        items.emplace_back(AlienGui::ToolbarItem::createButton(AlienGui::ToolbarItemParameters()
+                                                                   .icon(ICON_AGENT)
+                                                                   .name("MCP server")
+                                                                   .tooltip("Connect your AI agent to ALIEN")
+                                                                   .selected(McpWindow::get().isOn())
+                                                                   .action([] { McpWindow::get().setOn(!McpWindow::get().isOn()); })));
+    }
     items.emplace_back(AlienGui::ToolbarItem::createButton(
         AlienGui::ToolbarItemParameters().icon(ICON_IMAGE_PATTERN).name("Pattern from image").tooltip("Create a pattern from an image").action([] {
             ImageToPatternDialog::get().show();

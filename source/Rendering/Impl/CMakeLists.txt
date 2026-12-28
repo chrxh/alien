@@ -3,6 +3,7 @@ add_library(RenderingImpl
     Definitions.h
     GlslCompiler.cpp
     GlslCompiler.h
+    RayTracingAccelerationStructures.cpp
     RayTracingComputePipeline.cpp
     RayTracingComputePipeline.h
     RayTracingLayout.cpp

@@ -64,16 +64,40 @@ void SimulationStatistics::free()
     }
 }
 
-StatisticsEntry SimulationStatistics::getStatisticsEntry() const
+std::shared_ptr<SimulationStatistics::Download> SimulationStatistics::startDownload(uint32_t numExpectedLineageEntries) const
 {
-    StatisticsEntry result;
-    CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&result.objectStatistics, _objectStatisticsEntry, sizeof(ObjectStatisticsEntry), cudaMemcpyDeviceToHost));
+    auto result = std::make_shared<Download>();
+    result->lineageEntries.resize(std::min(numExpectedLineageEntries, static_cast<uint32_t>(LineageStatisticsEntriesCapacity)));
 
-    auto numEntries = std::min(readControl().numCompactedLineageEntries, static_cast<uint32_t>(LineageStatisticsEntriesCapacity));
-    result.colorGroupEntries.resize(numEntries);
-    if (numEntries > 0) {
-        CHECK_FOR_DEVICE_ERRORS(
-            cudaMemcpy(result.colorGroupEntries.data(), _lineageStatisticsEntries, sizeof(LineageStatisticsEntry) * numEntries, cudaMemcpyDeviceToHost));
+    auto download = [](void* target, void const* source, size_t size) {
+        CHECK_FOR_DEVICE_ERRORS(cudaMemcpyAsync(target, source, size, cudaMemcpyDeviceToHost, nullptr));
+    };
+    download(&result->control, _control, sizeof(StatisticsControl));
+    download(&result->objectStatistics, _objectStatisticsEntry, sizeof(ObjectStatisticsEntry));
+    for (size_t i = 0; i < result->numUsedAccumulatorSlots.size(); ++i) {
+        download(&result->numUsedAccumulatorSlots.at(i), _accumulatorMaps[i].getNumUsedSlotsPointer(), sizeof(uint32_t));
+    }
+    download(result->lineageEntries.data(), _lineageStatisticsEntries, sizeof(LineageStatisticsEntry) * result->lineageEntries.size());
+    result->event.record(nullptr);
+    return result;
+}
+
+StatisticsEntry SimulationStatistics::getStatisticsEntry(Download const& download) const
+{
+    download.event.wait();
+
+    StatisticsEntry result;
+    result.objectStatistics = download.objectStatistics;
+    result.colorGroupEntries = download.lineageEntries;
+
+    auto numDownloadedEntries = result.colorGroupEntries.size();
+    result.colorGroupEntries.resize(std::min(download.control.numCompactedLineageEntries, static_cast<uint32_t>(LineageStatisticsEntriesCapacity)));
+    if (result.colorGroupEntries.size() > numDownloadedEntries) {
+        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(
+            result.colorGroupEntries.data(),
+            _lineageStatisticsEntries,
+            sizeof(LineageStatisticsEntry) * result.colorGroupEntries.size(),
+            cudaMemcpyDeviceToHost));
     }
     std::ranges::sort(result.colorGroupEntries, [](auto const& lhs, auto const& rhs) {
         return std::tie(lhs.lineageId, lhs.colorBitset) < std::tie(rhs.lineageId, rhs.colorBitset);
@@ -82,15 +106,8 @@ StatisticsEntry SimulationStatistics::getStatisticsEntry() const
     return result;
 }
 
-bool SimulationStatistics::isLineageAccumulatorGCNeeded() const
+bool SimulationStatistics::isLineageAccumulatorGCNeeded(Download const& download)
 {
-    auto numUsedSlots = _accumulatorMaps[readControl().activeAccumulatorMapIndex].readNumUsedSlots();
-    return numUsedSlots > static_cast<uint32_t>(AccumulatorMap::Capacity * AccumulatorGCLoadFactor);
-}
-
-SimulationStatistics::StatisticsControl SimulationStatistics::readControl() const
-{
-    StatisticsControl result;
-    CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(&result, _control, sizeof(StatisticsControl), cudaMemcpyDeviceToHost));
-    return result;
+    return download.numUsedAccumulatorSlots.at(download.control.activeAccumulatorMapIndex)
+        > static_cast<uint32_t>(AccumulatorMap::Capacity * AccumulatorGCLoadFactor);
 }

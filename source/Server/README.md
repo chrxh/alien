@@ -140,9 +140,9 @@ the `active_simulator_counts` table. The active count needs 25 minutes of
 recording to cover all running clients, so no value is stored during that
 time. Until the last day count is available, it is stored as `NULL`.
 `/getactivesimulatorhistory` returns all stored values in chronological order
-and leaves out `lastDaySimulators` where it is missing. It allows requests from
-any origin (`Access-Control-Allow-Origin: *`), so web pages elsewhere and local
-HTML files can read it:
+and leaves out `lastDaySimulators` where it is missing. Like all endpoints, it
+allows requests from any origin (`Access-Control-Allow-Origin: *`), so web pages
+elsewhere and local HTML files can read it:
 
 ```json
 [{"timestamp": "2026-10-18T14:00:00+00:00", "activeSimulators": 12, "lastDaySimulators": 87}, ...]

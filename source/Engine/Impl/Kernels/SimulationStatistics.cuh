@@ -1,8 +1,13 @@
 #pragma once
 
+#include <array>
+#include <memory>
+#include <vector>
+
 #include <Engine/Interface/StatisticsEntry.h>
 
 #include "Base.cuh"
+#include "CudaEvent.cuh"
 #include "LineageIdMap.cuh"
 
 // Collects statistics of a single timestep (object counters and lineage values) plus accumulated lineage values that
@@ -21,8 +26,12 @@ public:
 
     __host__ void init();
     __host__ void free();
-    __host__ StatisticsEntry getStatisticsEntry() const;
-    __host__ bool isLineageAccumulatorGCNeeded() const;
+
+    // Reads the statistics without waiting for the GPU
+    struct Download;
+    __host__ std::shared_ptr<Download> startDownload(uint32_t numExpectedLineageEntries) const;
+    __host__ StatisticsEntry getStatisticsEntry(Download const& download) const;  // More lineage entries than expected are read here
+    __host__ static bool isLineageAccumulatorGCNeeded(Download const& download);
 
     // Object statistics (recalculated in every statistics timestep). Every object of the simulation contributes, so
     // the counters take a whole warp's contribution at once: a single address per counter would otherwise serialize
@@ -34,6 +43,7 @@ public:
     __inline__ __device__ void addNumCellObjects(uint32_t value);
     __inline__ __device__ void addNumEnergyParticles(uint32_t value);
     __inline__ __device__ void addInternalEnergy(float value);
+    __inline__ __device__ void finishObjectStatistics();
 
     // Lineage statistics (recalculated in every statistics timestep)
     __inline__ __device__ void resetLineageMapSlot(int index);
@@ -75,8 +85,8 @@ private:
         uint64_t sumCreatureCells;
         uint64_t sumCreatureGenerations;
         uint64_t sumGenomeNodes;
-        double sumMutationRates;
-        double sumCreatureEnergy;
+        AtomicSum<32> sumMutationRates;
+        AtomicSum<20> sumCreatureEnergy;
         uint64_t representativeCellId;  // Cell of a creature with the highest generation; 0 = not set
         uint32_t maxCreatureGeneration;
 
@@ -86,22 +96,21 @@ private:
     {
         uint64_t key;  // Lineage id and genome colors, EmptyKey = slot is unused
         uint64_t numCreatedCreatures;
-        double totalMutations;
-        double totalAttackedEnergy;
-        double totalMuscleActivity;
+        AtomicSum<20> totalMutations;
+        AtomicSum<20> totalAttackedEnergy;
+        AtomicSum<20> totalMuscleActivity;
     };
     struct StatisticsControl
     {
         uint32_t numCompactedLineageEntries;  // Number of elements added to _lineageStatisticsEntries
         uint32_t activeAccumulatorMapIndex;
+        AtomicSum<20> totalInternalEnergy;
     };
 
     using AccumulatorMap = LineageIdMap<LineageAccumulatorEntry>;
 
     // Entries of the color groups with creatures plus entries of the color groups that only have accumulated values
     static auto constexpr LineageStatisticsEntriesCapacity = LineageMap::Capacity + AccumulatorMap::Capacity;
-
-    __host__ StatisticsControl readControl() const;
 
     __inline__ __device__ void addCompactedEntry(LineageStatisticsEntry const& entry);
     __inline__ __device__ static void copyAccumulatedValues(LineageAccumulatorEntry const& accumulatorSlot, LineageStatisticsEntry& entry);
@@ -125,6 +134,15 @@ private:
     AccumulatorMap _accumulatorMaps[2];
 };
 
+struct SimulationStatistics::Download
+{
+    StatisticsControl control;
+    ObjectStatisticsEntry objectStatistics;
+    std::array<uint32_t, 2> numUsedAccumulatorSlots;
+    std::vector<LineageStatisticsEntry> lineageEntries;
+    CudaEvent event;
+};
+
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
@@ -132,6 +150,7 @@ private:
 __inline__ __device__ void SimulationStatistics::resetObjectStatistics()
 {
     *_objectStatisticsEntry = ObjectStatisticsEntry{};
+    _control->totalInternalEnergy = 0;
 }
 
 __inline__ __device__ void SimulationStatistics::addNumSolidObjects(uint32_t value)
@@ -171,7 +190,12 @@ __inline__ __device__ void SimulationStatistics::addNumEnergyParticles(uint32_t 
 
 __inline__ __device__ void SimulationStatistics::addInternalEnergy(float value)
 {
-    atomicAdd(&_objectStatisticsEntry->totalInternalEnergy, toDouble(value));
+    atomicAdd(&_control->totalInternalEnergy, toDouble(value));
+}
+
+__inline__ __device__ void SimulationStatistics::finishObjectStatistics()
+{
+    _objectStatisticsEntry->totalInternalEnergy = _control->totalInternalEnergy;
 }
 
 __inline__ __device__ void SimulationStatistics::resetLineageMapSlot(int index)
@@ -215,7 +239,7 @@ __inline__ __device__ void SimulationStatistics::addLineageEnergy(int slotIndex,
 __inline__ __device__ void SimulationStatistics::updateLineageRepresentativeCell(int slotIndex, uint32_t generation, uint64_t cellId)
 {
     auto& slot = _lineageMap.at(slotIndex);
-    if (generation == slot.maxCreatureGeneration) {
+    if (generation == slot.maxCreatureGeneration && slot.representativeCellId == 0) {
         atomicCAS(reinterpret_cast<unsigned long long*>(&slot.representativeCellId), 0ull, static_cast<unsigned long long>(cellId));
     }
 }

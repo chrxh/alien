@@ -1,4 +1,6 @@
-#include <stdexcept>
+#include <new>
+
+#include <Base/AlienExceptions.h>
 
 #include "TOProvider.cuh"
 
@@ -13,11 +15,15 @@ _TOProvider::~_TOProvider()
 
 namespace
 {
+    auto constexpr OutOfMemoryMessage = "There is not enough main memory available for this operation.";
+
     template <typename T>
     void checkAndExtendCapacity(T*& array, uint64_t& actualSize, uint64_t& actualCapacity, uint64_t requiredCapacity)
     {
         if (actualCapacity < requiredCapacity) {
             delete[] array;
+            array = nullptr;
+            actualCapacity = 0;
             array = new T[requiredCapacity];
             actualCapacity = requiredCapacity;
             actualSize = 0;
@@ -42,15 +48,14 @@ TOs _TOProvider::provideDataTO(ArraySizesForTOs const& requiredCapacity)
         }
         return _to.value();
     } catch (std::bad_alloc const&) {
-        throw std::runtime_error("There is not sufficient CPU memory available.");
+        throw MemoryAllocationException(OutOfMemoryMessage);
     }
 }
 
 TOs _TOProvider::provideNewUnmanagedDataTO(ArraySizesForTOs const& requiredCapacity)
 {
+    TOs result;
     try {
-        TOs result;
-
         result.capacities = requiredCapacity;
 
         result.numObjects = new uint64_t;
@@ -83,7 +88,8 @@ TOs _TOProvider::provideNewUnmanagedDataTO(ArraySizesForTOs const& requiredCapac
         return result;
 
     } catch (std::bad_alloc const&) {
-        throw std::runtime_error("There is not sufficient CPU memory available.");
+        destroy(result);
+        throw MemoryAllocationException(OutOfMemoryMessage);
     }
 }
 

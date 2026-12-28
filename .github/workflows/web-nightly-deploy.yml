@@ -1,0 +1,68 @@
+name: web-nightly-deploy
+
+# Builds the web version, runs all tests and publishes the result at https://app.alien-project.org. The
+# EngineTests occupy the GPU for several minutes. They need the Windows runner because Chrome finds no GPU
+# on the Linux runner.
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+      timezone: 'Europe/Berlin'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-build:
+    uses: ./.github/workflows/web-ci.yml
+    with:
+      upload-artifacts: true
+
+  web-engine-tests:
+    needs: web-build
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 120
+
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: web-engine-tests
+        path: web-engine-tests
+
+    - name: Run EngineTests
+      shell: pwsh
+      run: python web-engine-tests/external/webgpu/run_tests.py web-engine-tests/build-web EngineTests --pages 6 --hardware
+
+  # Needs the private key of the server account alien-deploy as repository secret WEB_DEPLOY_KEY. The server
+  # restricts this key to uploads into the directory of the web version.
+  web-deploy:
+    needs: [web-build, web-engine-tests]
+    if: github.ref == 'refs/heads/develop'
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: web-version
+        path: ${{ runner.temp }}/web-version
+
+    - name: Upload to app.alien-project.org
+      env:
+        WEB_DEPLOY_KEY: ${{ secrets.WEB_DEPLOY_KEY }}
+        HOST_KEY: app.alien-project.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILXCBqPCIq8H/SlohGBXMBh6v6D0TMXfWnAKJbbsvega
+      run: |
+        if [ -z "$WEB_DEPLOY_KEY" ]; then
+          echo "WEB_DEPLOY_KEY has to be set as repository secret."
+          exit 1
+        fi
+        cd "$RUNNER_TEMP"
+        # The server delivers the compressed files
+        gzip -9 --force --keep web-version/alien.{html,js,wasm,data}
+        (umask 077 && echo "$WEB_DEPLOY_KEY" > deploy-key)
+        echo "$HOST_KEY" > known-hosts
+        # Replaces all files at the end of the transfer because they belong together
+        rsync --recursive --times --delay-updates --stats \
+          -e "ssh -i deploy-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known-hosts" \
+          web-version/ alien-deploy@app.alien-project.org:

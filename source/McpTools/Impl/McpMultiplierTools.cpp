@@ -76,15 +76,6 @@ std::vector<McpTool> McpMultiplierTools::getTools(McpToolContext& context)
     };
 }
 
-namespace
-{
-    void replaceSelection(ContentDesc&& content)
-    {
-        _SimulationFacade::get()->removeSelectedObjects(true);
-        _SimulationFacade::get()->addAndSelectSimulationData(std::move(content));
-    }
-}
-
 McpToolResult McpMultiplierTools::multiplyInGrid(boost::json::object const& arguments)
 {
     auto defaults = MultiplierService::GridParameters();
@@ -104,7 +95,7 @@ McpToolResult McpMultiplierTools::multiplyInGrid(boost::json::object const& argu
     checkSelectionForMultiplication(toFloat(parameters._horizontalNumber) * toFloat(parameters._verticalNumber));
 
     auto origSelection = _SimulationFacade::get()->getSelectedSimulationData(true);
-    replaceSelection(MultiplierService::get().multiplyInGrid(origSelection, parameters));
+    _SimulationFacade::get()->replaceSelectedObjects(MultiplierService::get().multiplyInGrid(origSelection, parameters));
     storeForUndo(std::move(origSelection));
     _context->onSelectionChanged();
     return {.text = std::format("Arranged the selection in a {} x {} grid. {}", parameters._horizontalNumber, parameters._verticalNumber, describeSelection())};
@@ -143,7 +134,7 @@ McpToolResult McpMultiplierTools::multiplyRandomly(boost::json::object const& ar
 
     auto origSelection = _SimulationFacade::get()->getSelectedSimulationData(true);
     auto multiplication = MultiplierService::get().multiplyRandomly(origSelection, parameters);
-    replaceSelection(std::move(multiplication.content));
+    _SimulationFacade::get()->replaceSelectedObjects(std::move(multiplication.content));
     storeForUndo(std::move(origSelection));
     _context->onSelectionChanged();
 
@@ -163,7 +154,7 @@ McpToolResult McpMultiplierTools::undoMultiplication()
     if (!_selectionAfterMultiplication->compareSizes(_SimulationFacade::get()->getSelectionShallowData())) {
         throw std::invalid_argument("The selection has changed since the last multiplication, so it can no longer be undone.");
     }
-    replaceSelection(std::move(*_origSelection));
+    _SimulationFacade::get()->replaceSelectedObjects(std::move(*_origSelection));
     _context->onSelectionChanged();
     _origSelection.reset();
     _selectionAfterMultiplication.reset();

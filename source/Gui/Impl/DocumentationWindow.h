@@ -20,6 +20,7 @@ private:
     void shutdownIntern() override;
     void processIntern() override;
     void processBackground() override;
+    bool isOnAfterStartup() const override { return _showAfterStartup; }
 
     void loadChapters();
     void updateSearchResults();

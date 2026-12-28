@@ -40,6 +40,8 @@ TEST_F(McpToolsFacadeTests, toolNamesAreUnique)
     EXPECT_TRUE(toolNames.contains("step_forward"));
 }
 
+// Browsers cannot open server ports
+#ifndef USE_WEBGPU
 TEST_F(McpToolsFacadeTests, serverIsStoppedOnShutdown)
 {
     auto constexpr AnyFreePort = 0;
@@ -51,3 +53,4 @@ TEST_F(McpToolsFacadeTests, serverIsStoppedOnShutdown)
     _facade.shutdown();
     EXPECT_FALSE(_facade.isServerRunning());
 }
+#endif

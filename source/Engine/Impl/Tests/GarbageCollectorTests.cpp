@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <functional>
 
 #include <gtest/gtest.h>
 
+#include <Base/AlienExceptions.h>
 #include <Base/NumberGenerator.h>
 
 #include <Data/CreatorService.h>
@@ -21,6 +23,152 @@ public:
 
     ~GarbageCollectorTests() = default;
 };
+
+class GarbageCollectorTests_LimitedMemory : public GarbageCollectorTests
+{
+public:
+    GarbageCollectorTests_LimitedMemory() { resetSimulation(); }
+
+    ~GarbageCollectorTests_LimitedMemory()
+    {
+        _simulationFacade->testOnly_setAvailableMemory(UnlimitedMemory);
+        resetSimulation();
+    }
+
+protected:
+    static auto constexpr UnlimitedMemory = 1ull << 40;
+
+    // The arrays get their initial capacities again
+    void resetSimulation()
+    {
+        _simulationFacade->closeSimulation();
+        _simulationFacade->newSimulation(0, {1000, 1000}, _parameters);
+    }
+
+    void addObjects()
+    {
+        RealVector2D center{500.0f, toFloat(_numObjects) / 40};
+        _simulationFacade->addAndSelectSimulationData(
+            CreatorService::get().createRectangle(CreatorService::ObjectProperties().material(CreationMaterial_FreeCell), center, {200, 5}, 5.0f));
+        _numObjects += 1000;
+    }
+
+    // Without any available memory, the simulation can grow up to the limit of its arrays
+    void addObjectsUpToLimit(uint64_t availableMemory = 0)
+    {
+        addObjects();
+        _simulationFacade->testOnly_setAvailableMemory(availableMemory);
+        EXPECT_THROW(while (_numObjects < 100000) { addObjects(); }, MemoryAllocationException);
+    }
+
+    // The function must not change the simulation until the available memory suffices
+    void executeWithIncreasingMemory(std::function<void()> const& func)
+    {
+        auto data = _simulationFacade->getSimulationData();
+        auto isExecuted = false;
+        auto numFailures = 0;
+        for (auto availableMemory = 0ull; !isExecuted && availableMemory < 1ull << 30; availableMemory += 1ull << 24) {
+            _simulationFacade->testOnly_setAvailableMemory(availableMemory);
+            try {
+                func();
+                isExecuted = true;
+            } catch (MemoryAllocationException const&) {
+                ++numFailures;
+            }
+            _simulationFacade->testOnly_setAvailableMemory(UnlimitedMemory);
+            EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
+            if (!isExecuted) {
+                EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+            }
+        }
+        EXPECT_TRUE(isExecuted);
+        EXPECT_GT(numFailures, 0);
+    }
+
+    int _numObjects = 0;
+};
+
+TEST_F(GarbageCollectorTests_LimitedMemory, resizeArrays)
+{
+    auto data = CreatorService::get().createHexagon(CreatorService::ObjectProperties(), {100.0f, 100.0f}, 10, 1.0f);
+    _simulationFacade->setSimulationData(data);
+
+    executeWithIncreasingMemory([&] { _simulationFacade->testOnly_resizeArrays({.objectArray = 10000, .energyArray = 10000, .heap = 10000000}); });
+
+    EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+}
+
+TEST_F(GarbageCollectorTests_LimitedMemory, growingSimulation)
+{
+    for (int i = 0; i < MAX_COLORS; ++i) {
+        _parameters.radiationType1_strength.baseValue[i] = 0.001f;
+    }
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    addObjectsUpToLimit();
+
+    // The arrays are enlarged less than usual with little available memory
+    _simulationFacade->testOnly_setAvailableMemory(10ull << 20);
+    addObjects();
+
+    _simulationFacade->testOnly_setAvailableMemory(0);
+    EXPECT_THROW(_simulationFacade->calcTimesteps(1000), MemoryAllocationException);
+    auto timestep = _simulationFacade->getCurrentTimestep();
+    EXPECT_THROW(_simulationFacade->calcTimesteps(1), MemoryAllocationException);
+    EXPECT_EQ(timestep, _simulationFacade->getCurrentTimestep());
+
+    _simulationFacade->testOnly_setAvailableMemory(UnlimitedMemory);
+    EXPECT_TRUE(_simulationFacade->testOnly_isDataValid());
+    EXPECT_EQ(_numObjects, toInt(_simulationFacade->getSimulationData()._objects.size()));
+
+    // The simulation can continue after objects have been removed
+    _simulationFacade->testOnly_setAvailableMemory(0);
+    _simulationFacade->setSelection({0, 0}, {1000.0f, 1000.0f});
+    _simulationFacade->removeSelectedObjects(true);
+    _simulationFacade->calcTimesteps(1);
+    EXPECT_EQ(timestep + 1, _simulationFacade->getCurrentTimestep());
+}
+
+TEST_F(GarbageCollectorTests_LimitedMemory, saveAndLoadSimulation)
+{
+    addObjectsUpToLimit(50ull << 20);
+
+    auto data = _simulationFacade->getSimulationData();
+    resetSimulation();
+    _simulationFacade->setSimulationData(data);
+
+    EXPECT_TRUE(compare(data, _simulationFacade->getSimulationData()));
+}
+
+TEST_F(GarbageCollectorTests_LimitedMemory, replaceObjects)
+{
+    addObjectsUpToLimit();
+
+    // The download also provides the memory for the following uploads
+    _simulationFacade->testOnly_setAvailableMemory(UnlimitedMemory);
+    auto data = _simulationFacade->getSimulationData();
+
+    // The memory of the replaced objects can be used again
+    _simulationFacade->testOnly_setAvailableMemory(0);
+    _simulationFacade->setSelection({0, 0}, {1000.0f, 1000.0f});
+    _simulationFacade->replaceSelectedObjects(ContentDesc(data));
+    _simulationFacade->setSimulationData(data);
+
+    _simulationFacade->testOnly_setAvailableMemory(UnlimitedMemory);
+    auto largeData = data;
+    largeData.add(
+        CreatorService::get().createRectangle(CreatorService::ObjectProperties().material(CreationMaterial_FreeCell), {500.0f, 500.0f}, {200, 500}, 1.0f));
+    executeWithIncreasingMemory([&] {
+        _simulationFacade->setSelection({0, 0}, {1000.0f, 1000.0f});
+        _simulationFacade->replaceSelectedObjects(ContentDesc(largeData));
+    });
+    EXPECT_EQ(largeData._objects.size(), _simulationFacade->getSimulationData()._objects.size());
+
+    resetSimulation();
+    _simulationFacade->setSimulationData(data);
+    executeWithIncreasingMemory([&] { _simulationFacade->setSimulationData(largeData); });
+    EXPECT_TRUE(compare(largeData, _simulationFacade->getSimulationData()));
+}
 
 enum class CleanupAction
 {

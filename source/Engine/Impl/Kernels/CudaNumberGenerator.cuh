@@ -24,17 +24,9 @@ public:
     // Methods for host
     __host__ void init(int size)
     {
-        CHECK(std::has_single_bit(static_cast<uint32_t>(size)));
-        _indexMask = static_cast<uint32_t>(size) - 1;
+        initRandomNumbers(size);
 
-        CudaMemoryManager::getInstance().acquireMemory(1, _currentRandomNumberIndex);
-        CudaMemoryManager::getInstance().acquireMemory(size, _array);
         CudaMemoryManager::getInstance().acquireMemory(1, _ids);
-
-        CHECK_FOR_DEVICE_ERRORS(cudaMemset(_currentRandomNumberIndex, 0, sizeof(uint32_t)));
-        auto const& randomNumbers = getRandomNumbers_host(size);
-        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_array, randomNumbers.data(), sizeof(int) * size, cudaMemcpyHostToDevice));
-
         Ids hostIds;
         CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_ids, &hostIds, sizeof(hostIds), cudaMemcpyHostToDevice));
     }
@@ -81,13 +73,8 @@ public:
     // Same result as random(), but one atomic serves the whole warp.
     __device__ __inline__ float randomForAllThreads()
     {
-        auto const warp = cg::coalesced_threads();
-        uint32_t firstIndex = 0;
-        if (warp.thread_rank() == 0) {
-            firstIndex = atomicAdd(_currentRandomNumberIndex, warp.size());
-        }
-        firstIndex = warp.shfl(firstIndex, 0);
-        return static_cast<float>(_array[(firstIndex + warp.thread_rank()) & _indexMask]) / RAND_MAX;
+        int number = getRandomNumberForAllThreads();
+        return static_cast<float>(number) / RAND_MAX;
     }
 
     __device__ __inline__ bool randomBool() { return random(1) == 0; }
@@ -111,6 +98,24 @@ public:
     }
 
 private:
+#ifdef USE_WEBGPU
+    // Each thread has its own sequence because the atomic operation would slow down the kernels considerably
+    __host__ void initRandomNumbers(int) {}
+    __device__ __inline__ int getRandomNumber() { return gpu_randomNumber(); }
+    __device__ __inline__ int getRandomNumberForAllThreads() { return gpu_randomNumber(); }
+#else
+    __host__ void initRandomNumbers(int size)
+    {
+        CHECK(std::has_single_bit(static_cast<uint32_t>(size)));
+        _indexMask = static_cast<uint32_t>(size) - 1;
+
+        CudaMemoryManager::getInstance().acquireMemory(1, _currentRandomNumberIndex);
+        CudaMemoryManager::getInstance().acquireMemory(size, _array);
+        CHECK_FOR_DEVICE_ERRORS(cudaMemset(_currentRandomNumberIndex, 0, sizeof(uint32_t)));
+        auto const& randomNumbers = getRandomNumbers_host(size);
+        CHECK_FOR_DEVICE_ERRORS(cudaMemcpy(_array, randomNumbers.data(), sizeof(int) * size, cudaMemcpyHostToDevice));
+    }
+
     __host__ __inline__ static std::vector<int> const& getRandomNumbers_host(int size)
     {
         static std::mutex mutex;
@@ -128,6 +133,18 @@ private:
     }
 
     __device__ __inline__ int getRandomNumber() { return _array[atomicAdd(_currentRandomNumberIndex, 1u) & _indexMask]; }
+
+    __device__ __inline__ int getRandomNumberForAllThreads()
+    {
+        auto const warp = cg::coalesced_threads();
+        uint32_t firstIndex = 0;
+        if (warp.thread_rank() == 0) {
+            firstIndex = atomicAdd(_currentRandomNumberIndex, warp.size());
+        }
+        firstIndex = warp.shfl(firstIndex, 0);
+        return _array[(firstIndex + warp.thread_rank()) & _indexMask];
+    }
+#endif
 
     uint32_t* _currentRandomNumberIndex = nullptr;
     int* _array = nullptr;

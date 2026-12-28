@@ -207,7 +207,9 @@ void VulkanFrameRenderer::render(ImDrawData* drawData)
     auto sceneCopied = false;
     if (_scene) {
         _scene->updateFunc();
-        sceneImage = &_scene->renderFunc(_commandBuffer);
+        sceneImage = _scene->renderFunc(_commandBuffer);
+    }
+    if (sceneImage != nullptr) {
         sceneCopied = copySceneIfCaptureDue(*sceneImage);
         VulkanContext::useImage(_commandBuffer, *sceneImage, ImageUsage::ShaderRead);
     }
@@ -345,7 +347,8 @@ void VulkanFrameRenderer::renderFrameWithoutScreen()
         checkVkResult(vkResetCommandBuffer(_commandBuffer, 0), "vkResetCommandBuffer");
         VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         checkVkResult(vkBeginCommandBuffer(_commandBuffer, &beginInfo), "vkBeginCommandBuffer");
-        auto sceneCopied = copySceneIfCaptureDue(_scene->renderFunc(_commandBuffer));
+        auto sceneImage = _scene->renderFunc(_commandBuffer);
+        auto sceneCopied = sceneImage != nullptr && copySceneIfCaptureDue(*sceneImage);
         checkVkResult(vkEndCommandBuffer(_commandBuffer), "vkEndCommandBuffer");
 
         VkCommandBufferSubmitInfo commandBufferInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = _commandBuffer};

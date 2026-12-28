@@ -260,6 +260,20 @@ TEST_F(SerializerServiceTests, simulationParametersFile_singleValueForColorDepen
     EXPECT_TRUE(parameters.attackerSizeProtection.layerValues[0].enabled);
 }
 
+TEST_F(SerializerServiceTests, simulationParametersFile_formerParameterName)
+{
+    auto filename = _testDirectory / "parameters.settings.json";
+    {
+        std::ofstream stream(filename);
+        stream << R"({"Simulation parameters": {"Visualization": {"Hardware ray tracing": {"Base": {"Value": "false"}}}}})";
+    }
+
+    SimulationParameters parameters;
+    ASSERT_TRUE(_serializerService->deserializeSimulationParametersFromFile(parameters, filename));
+
+    EXPECT_FALSE(parameters.rayTracing.value);
+}
+
 TEST_F(SerializerServiceTests, simulationParametersFile_digestionRules)
 {
     auto filename = _testDirectory / "parameters.settings.json";

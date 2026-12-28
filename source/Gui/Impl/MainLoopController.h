@@ -40,6 +40,7 @@ private:
     void processOperatingMode();
     void processScheduleExit();
     void processExiting();
+    void askForExitingWithoutSaving(std::string const& errorMessage);
 
     void scheduleReadingAutosave();
     void scheduleSearchingStartupSimulation();
@@ -52,6 +53,7 @@ private:
     void decreaseAlphaForFadeOutLoadingScreen();
     void increaseAlphaForFadeInUI();
     void processMenubar();
+    void processMenubarIntern();
 
     void pushGlobalStyle();
     void popGlobalStyle();
@@ -74,13 +76,15 @@ private:
     TaskProcessor _searchProcessor;
     TaskProcessor _downloadProcessor;
     std::optional<PersisterRequestId> _saveSimRequestId;
+    bool _simulationLoaded = false;
     std::string _loadedSimulationName;
+    std::string _loadingErrorMessage;
 
     MenuBarInfoWidget _menuBarInfoWidget;
 
     TextureData _logoCore;
     TextureData _logoGlow;
-    std::optional<std::chrono::steady_clock::time_point> _simulationLoadedTimepoint;
+    std::optional<std::chrono::steady_clock::time_point> _loadingFinishedTimepoint;
     std::optional<std::chrono::steady_clock::time_point> _fadedOutTimepoint;
 
     bool _simulationMenuOpened = false;
