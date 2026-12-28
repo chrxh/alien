@@ -133,7 +133,7 @@ The version for Windows and Linux offers big worlds, full speed and AI agents th
 | **Graphics card**           | with CUDA support (GTX 16, RTX 20 or newer) | almost any modern one |
 | **Performance**             | 2× to 3× on the same graphics card | 1× |
 | **Size of the worlds**      | uses the whole graphics memory | limited by the browser |
-| **[Work with AI agents](resources/docs/ai-agents.md)** | ✅ | – |
+| **Work with AI agents** | ✅ | – |
 
 The browser version works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
 
