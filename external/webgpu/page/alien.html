@@ -42,7 +42,7 @@
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
 <div id="status">
-    <canvas id="loading" role="img" aria-label="Loading ALIEN" hidden></canvas>
+    <canvas id="loading" role="img" aria-label="Loading ALIEN"></canvas>
     <div id="consent" hidden>
         <h1>ALIEN in the browser <small>Experimental</small></h1>
         <ul>
@@ -361,9 +361,11 @@
     // Resolves as soon as the user has agreed to the permanent storage, otherwise ALIEN does not start
     async function requestStorageConsent() {
         if (!hasStorageConsent()) {
+            // The buttons must not move any more once they are visible
+            await Promise.race([showGraphicsCard().catch(console.warn), new Promise((resolve) => setTimeout(resolve, 3000))]);
             const consent = document.getElementById("consent");
+            loading.hidden = true;
             consent.hidden = false;
-            showGraphicsCard().catch(console.warn);
             const agreed = await new Promise((resolve) => {
                 document.getElementById("agree").onclick = () => resolve(true);
                 document.getElementById("decline").onclick = () => resolve(false);
@@ -444,7 +446,6 @@
     });
     window.addEventListener("paste", (event) => { Module.alienClipboard = event.clipboardData.getData("text/plain"); });
 
-    loading.hidden = !hasStorageConsent();
     Promise.all([logoCore.decode(), logoGlow.decode(), reefFont.load()]).then(() => {
         document.fonts.add(reefFont);
         drawLoadingScreen();
