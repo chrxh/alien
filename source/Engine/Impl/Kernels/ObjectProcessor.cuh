@@ -216,6 +216,9 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
 
                 data.world.correctDirection(posDelta);
                 auto adaptedDistance = Math::length(posDelta);
+                if (adaptedDistance * invSmoothingLength > 2.0f) {
+                    continue;
+                }
                 auto origDistance = adaptedDistance;
                 if ((objectNumConnections < 3 || other.numConnections < 3) && objectType == ObjectType_Cell && other.type == ObjectType_Cell
                     && object->typeData.cell.isSameCreature(&other.self->typeData.cell)

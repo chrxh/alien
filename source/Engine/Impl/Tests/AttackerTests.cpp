@@ -731,6 +731,40 @@ TEST_F(AttackerTests, sensorTargeting_multipleSensors)
     EXPECT_TRUE(actualTarget2.getCellRef()._usableEnergy < 100.0f - NEAR_ZERO);
 }
 
+TEST_F(AttackerTests, sensorTargeting_manyCreaturesDetectSameCreature)
+{
+    // The energy of the target has to suffice for all attackers
+    _parameters.attackerStrength.value = 0.001f;
+    _simulationFacade->setSimulationParameters(_parameters);
+
+    auto constexpr NumAttackers = 24;
+    auto center = RealVector2D{100.5f, 100.5f};
+    auto sensor = SensorDesc().mode(DetectCreatureDesc().restrictToColors(1 << 1));
+
+    auto data = createTargetCreature(center, 1, 1, 1000.0f);
+    for (int i = 0; i < NumAttackers; ++i) {
+        auto direction = Math::unitVectorOfAngle(360.0f * toFloat(i) / toFloat(NumAttackers));
+        uint64_t attackerId = 1000 + i;
+        uint64_t sensorId = 2000 + i;
+        data.addCreature(
+            {
+                ObjectDesc().id(attackerId).pos(center + direction * 2.0f).type(createAttackerCell()),
+                ObjectDesc().id(sensorId).pos(center + direction * 3.0f).type(createSensorCell(sensor)),
+            },
+            CreatureDesc().id(10 + i));
+        data.addConnection(attackerId, sensorId);
+    }
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    for (int i = 0; i < NumAttackers; ++i) {
+        EXPECT_EQ(std::optional(1), getLastMatchedCreatureIdPart(actualData, 2000 + i));
+        EXPECT_EQ(CellEvent_Attacking, actualData.getObjectRef(1000 + i).getCellRef()._event);
+    }
+}
+
 /**
  * Tests for the nearby creatures which a sensor in SensorMode_DetectCreature detects together with the match
  * The sensor is at (101.5, 100.5), the match is creature 2 at a distance of 2, the other creatures are farther away from the sensor

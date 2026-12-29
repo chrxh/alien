@@ -274,7 +274,6 @@ namespace
             cell.constructor.offspring = nullptr;
         }
         if (auto creature = visitor.visitOnce(cell.creature)) {
-            visitor.visit(creature->detectedBy, creature->detectedByCapacity);
             visitGenome(visitor, creature->genome);
         }
     }

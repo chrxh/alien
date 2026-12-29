@@ -77,6 +77,7 @@ add_library(EngineKernels
     SelectionKernels.cu
     SelectionKernels.cuh
     SelectionResult.cuh
+    SensorDetectionHelper.cuh
     SensorProcessor.cuh
     SimulationData.cu
     SimulationData.cuh

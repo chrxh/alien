@@ -2,7 +2,7 @@
 
 #include <Data/DistanceSignal.h>
 
-#include "LockHelper.cuh"
+#include "SensorDetectionHelper.cuh"
 #include "SimulationData.cuh"
 
 class SensorProcessor
@@ -10,7 +10,6 @@ class SensorProcessor
 public:
     __inline__ __device__ static void scan(SimulationData& data);
     __inline__ __device__ static void publishAndRegisterDetections(SimulationData& data);
-    __inline__ __device__ static void resetSensorDetections(SimulationData& data);
 
 private:
     static int constexpr MaxSameNearCreatureCells = 9 * 9;
@@ -69,11 +68,10 @@ private:
         Creature* creature;
     };
 
-    __inline__ __device__ static void registerDetections(SimulationData& data, Object* object);
+    __inline__ __device__ static void registerDetections(SimulationData& data, Object* object, int sensorIndex);
     template <int NumCreatures>
     __inline__ __device__ static void insertNearCreature(NearCreature (&creatures)[NumCreatures], NearCreature creature);  // Sorted, each creature only once
     __inline__ __device__ static Creature* findNearestCreature(NearCreature const& nearCreature);  // Among the values of all threads of the block
-    __inline__ __device__ static void registerDetection(SimulationData& data, Creature* creature, uint16_t creatureIdPart, uint16_t restrictToColors);
 
     __inline__ __device__ static uint64_t matchEnergy(SimulationData& data, float minDensity, float2 const& scanPos, float2 const& delta, float distance);
     __inline__ __device__ static uint64_t
@@ -122,7 +120,6 @@ private:
     static int constexpr MaxNearbyCreatures = 3;
     static float constexpr NearbyCreatureRadius = 4.0f;
     static uint32_t constexpr NoNearbyCreature = 0xffffffff;
-    static uint32_t constexpr MinDetectedByCapacity = 4;
 };
 
 /************************************************************************/
@@ -181,22 +178,9 @@ __inline__ __device__ void SensorProcessor::publishAndRegisterDetections(Simulat
         __syncthreads();
 
         if (withDetections) {
-            registerDetections(data, object);
+            registerDetections(data, object, index);
         }
         __syncthreads();
-    }
-}
-
-__inline__ __device__ void SensorProcessor::resetSensorDetections(SimulationData& data)
-{
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->type == ObjectType_Cell) {
-            object->typeData.cell.creature->numDetectedBy = 0;
-        }
     }
 }
 
@@ -490,14 +474,17 @@ __inline__ __device__ void SensorProcessor::publishNoMatch(Object* object)
 }
 
 // Registers the sensor's creature at the matched creature and at the matching creatures nearest to the match, a creature counts with its nearest cell
-__inline__ __device__ void SensorProcessor::registerDetections(SimulationData& data, Object* object)
+__inline__ __device__ void SensorProcessor::registerDetections(SimulationData& data, Object* object, int sensorIndex)
 {
     __shared__ Creature* detectedCreatures[1 + MaxNearbyCreatures];
 
     auto& cell = object->typeData.cell;
     auto const& sensor = cell.cellTypeData.sensor;
-    auto creatureIdPart = static_cast<uint16_t>(cell.creature->id & 0xffff);
-    auto restrictToColors = sensor.modeData.detectCreature.restrictToColors;
+    auto registerDetection = [&](Creature* creature, int detectionNumber) {
+        // The most important detections come first
+        auto index = data.cellTypeOperations[CellType_Sensor].getNumEntries() * detectionNumber + sensorIndex;
+        SensorDetectionHelper::add(data, index, creature, cell.creature, sensor.modeData.detectCreature.restrictToColors);
+    };
 
     if (threadIdx.x == 0) {
         for (auto& detectedCreature : detectedCreatures) {
@@ -533,7 +520,7 @@ __inline__ __device__ void SensorProcessor::registerDetections(SimulationData& d
     auto matchedCreature = findNearestCreature(matchedCreatures[0]);
     if (threadIdx.x == 0 && matchedCreature != nullptr) {
         detectedCreatures[0] = matchedCreature;
-        registerDetection(data, matchedCreature, creatureIdPart, restrictToColors);
+        registerDetection(matchedCreature, 0);
     }
     __syncthreads();
 
@@ -555,7 +542,7 @@ __inline__ __device__ void SensorProcessor::registerDetections(SimulationData& d
         }
         if (threadIdx.x == 0) {
             detectedCreatures[i] = nearbyCreature;
-            registerDetection(data, nearbyCreature, creatureIdPart, restrictToColors);
+            registerDetection(nearbyCreature, i);
         }
         __syncthreads();
     }
@@ -602,32 +589,6 @@ __inline__ __device__ Creature* SensorProcessor::findNearestCreature(NearCreatur
     auto result = nearestCreature;
     __syncthreads();
     return result;
-}
-
-__inline__ __device__ void SensorProcessor::registerDetection(SimulationData& data, Creature* creature, uint16_t creatureIdPart, uint16_t restrictToColors)
-{
-    LockHelper::executeLocked(*creature, [&] {
-        auto numDetections = creature->numDetectedBy;
-        auto index = 0u;
-        while (index < numDetections && creature->detectedBy[index].creatureIdPart != creatureIdPart) {
-            ++index;
-        }
-        if (index < numDetections) {
-            creature->detectedBy[index].restrictToColors |= restrictToColors;
-        } else {
-            if (numDetections == creature->detectedByCapacity) {
-                auto newCapacity = max(MinDetectedByCapacity, 2 * numDetections);
-                auto newDetectedBy = data.entities.heap.getTypedSubArray<SensorDetection>(newCapacity);
-                for (uint32_t i = 0; i < numDetections; ++i) {
-                    newDetectedBy[i] = creature->detectedBy[i];
-                }
-                creature->detectedBy = newDetectedBy;
-                creature->detectedByCapacity = newCapacity;
-            }
-            creature->detectedBy[numDetections] = SensorDetection{creatureIdPart, restrictToColors};
-            creature->numDetectedBy = numDetections + 1;
-        }
-    });
 }
 
 __inline__ __device__ uint64_t SensorProcessor::matchEnergy(SimulationData& data, float minDensity, float2 const& scanPos, float2 const& delta, float distance)

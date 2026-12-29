@@ -179,7 +179,8 @@ void SimulationKernelsService::launchTimestepKernels(
         launchKernel(KERNEL(cudaNextTimestep_cellType_injector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_scan), LaunchConfig{numBlocks, 64}, _stream, data);  // Sensor must run before attackers
         launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_publish), LaunchConfig{numBlocks, 64}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_findTargets), LaunchConfig{numBlocks, 4}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_findTargets), LaunchConfig{numBlocks, 64}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_excludeHiddenTargets), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_attacker), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_depot), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchMuscleKernels(_stream, numBlocks, data, statistics);

@@ -85,8 +85,10 @@ __global__ void cudaApplyForceFields(SimulationData data)
             if (!cudaSimulationParameters.layerForceFieldType.layerValues[i].enabled) {
                 continue;
             }
-            auto acceleration = calcAcceleration(data.world, pos, mass, i, timestep);
-            result = ParameterCalculator::blendLayerValue(result, acceleration, data, pos, i);
+            auto weight = ParameterCalculator::calcWeight(data, pos, i);
+            if (weight < 1.0f) {
+                result = result * weight + calcAcceleration(data.world, pos, mass, i, timestep) * (1.0f - weight);
+            }
         }
         return result;
     };

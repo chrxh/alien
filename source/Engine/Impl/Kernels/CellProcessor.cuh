@@ -23,10 +23,17 @@ public:
 
 private:
     __inline__ __device__ static void aging(SimulationData& data, Object* object);
-    __inline__ __device__ static void cellStateTransition_calcFutureState(SimulationData& data, Object* object);
+
+    struct HeadUpdate
+    {
+        uint32_t id;
+        float frontAngle;
+    };
+    __inline__ __device__ static int getTimestepSinceHeadUpdate(SimulationData& data);
+    __inline__ __device__ static CellState cellStateTransition_calcFutureState(Object* object, int timestepSinceHeadUpdate);
     __inline__ __device__ static void cellStateTransition_applyNextState(Object* object);
-    __inline__ __device__ static void headUpdate_calcFutureValue(SimulationData& data, Object* object);
-    __inline__ __device__ static void headUpdate_applyFutureValue(SimulationData& data, Object* object);
+    __inline__ __device__ static HeadUpdate headUpdate_calcFutureValue(Object* object, int timestepSinceHeadUpdate);
+    __inline__ __device__ static void headUpdate_applyFutureValue(Object* object, int timestepSinceHeadUpdate);
 
     __inline__ __device__ static int calcTimestepForEnergyFlow(SimulationData& data);
     __inline__ __device__ static Object* getConnectedObjectForEnergyFlow(Object* object, int timestep);
@@ -73,28 +80,44 @@ __inline__ __device__ bool CellProcessor::isCellReady(SimulationData& data, Obje
         && object->typeData.cell.activationTime == 0;
 }
 
+// Neighbor cells still need the old values, therefore the changes are applied in the next substep. Most cells do not change in a timestep.
 __inline__ __device__ void CellProcessor::updateCellState_substep1(SimulationData& data)
 {
     auto& objects = data.entities.objects;
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
+    auto timestepSinceHeadUpdate = getTimestepSinceHeadUpdate(data);
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto object = objects.at(index);
         aging(data, object);
-        cellStateTransition_calcFutureState(data, object);
-        headUpdate_calcFutureValue(data, object);
+        if (object->type != ObjectType_Cell) {
+            continue;
+        }
+        auto& cell = object->typeData.cell;
+        auto cellState = cellStateTransition_calcFutureState(object, timestepSinceHeadUpdate);
+        auto headUpdate = headUpdate_calcFutureValue(object, timestepSinceHeadUpdate);
+        if (!cell.headCell) {
+            ++cell.lastUpdate;
+        }
+        if (cellState != cell.cellState || headUpdate.id != cell.headUpdateId || timestepSinceHeadUpdate == 0
+            || (timestepSinceHeadUpdate == 1 && cell.headCell)) {
+            object->tempValue1.as_uint32_float.uint32Part = cellState;
+            object->tempValue2.as_uint32_float.uint32Part = headUpdate.id;
+            object->tempValue2.as_uint32_float.floatPart = headUpdate.frontAngle;
+            data.changingCells.tryAddEntry(object);
+        }
     }
 }
 
 __inline__ __device__ void CellProcessor::updateCellState_substep2(SimulationData& data)
 {
-    auto& objects = data.entities.objects;
-    auto const partition = calcSystemThreadPartition(objects.getNumEntries());
+    auto const partition = calcSystemThreadPartition(data.changingCells.getNumEntries());
+    auto timestepSinceHeadUpdate = getTimestepSinceHeadUpdate(data);
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto object = objects.at(index);
+        auto object = data.changingCells.at(index);
         cellStateTransition_applyNextState(object);
-        headUpdate_applyFutureValue(data, object);
+        headUpdate_applyFutureValue(object, timestepSinceHeadUpdate);
     }
 }
 
@@ -135,131 +158,101 @@ __inline__ __device__ void CellProcessor::aging(SimulationData& data, Object* ob
     }
 }
 
-__inline__ __device__ void CellProcessor::cellStateTransition_calcFutureState(SimulationData& data, Object* object)
+__inline__ __device__ int CellProcessor::getTimestepSinceHeadUpdate(SimulationData& data)
 {
-    if (object->type != ObjectType_Cell) {
-        return;
-    }
+    return toInt(data.getTimestep() % CELL_UPDATE_INTERVAL);
+}
 
-    auto origCellState = object->typeData.cell.cellState;
-    auto cellState = origCellState;
-
+__inline__ __device__ CellState CellProcessor::cellStateTransition_calcFutureState(Object* object, int timestepSinceHeadUpdate)
+{
+    auto const& cell = object->typeData.cell;
     if (object->isStatic()) {
-        cellState = CellState_Ready;
-    } else {
-        if (origCellState == CellState_BeingActivated) {
-            cellState = CellState_Ready;
-        } else if (origCellState == CellState_UnderConstruction) {
-            if (object->numConnections > 0 && object->connections[0].object->typeData.cell.cellState == CellState_BeingActivated) {
-                cellState = CellState_BeingActivated;
-            }
-        }
-        if (object->type != ObjectType_Cell) {
-            cellState = origCellState;
-        }
-        if (object->typeData.cell.lastUpdate >= 2 * CELL_UPDATE_INTERVAL) {
-            cellState = CellState_Dying;
-        }
-        if (origCellState == CellState_UnderConstruction && object->typeData.cell.headCell && data.getTimestep() % CELL_UPDATE_INTERVAL == 1
-            && object->typeData.cell.creature->creatureState == CreatureState_HostUnconfirmed) {
-            cellState = CellState_Dying;
-        }
+        return CellState_Ready;
     }
-    object->tempValue1.as_uint32_float.uint32Part = cellState;
+    if (cell.cellState == CellState_UnderConstruction && cell.headCell && timestepSinceHeadUpdate == 1
+        && cell.creature->creatureState == CreatureState_HostUnconfirmed) {
+        return CellState_Dying;
+    }
+    if (cell.lastUpdate >= 2 * CELL_UPDATE_INTERVAL) {
+        return CellState_Dying;
+    }
+    if (cell.cellState == CellState_BeingActivated) {
+        return CellState_Ready;
+    }
+    if (cell.cellState == CellState_UnderConstruction && object->numConnections > 0
+        && object->connections[0].object->typeData.cell.cellState == CellState_BeingActivated) {
+        return CellState_BeingActivated;
+    }
+    return cell.cellState;
 }
 
 __inline__ __device__ void CellProcessor::cellStateTransition_applyNextState(Object* object)
 {
-    if (object->type != ObjectType_Cell) {
-        return;
-    }
+    auto& cell = object->typeData.cell;
     auto nextCellState = object->tempValue1.as_uint32_float.uint32Part;
     if (nextCellState == CellState_BeingActivated) {
-        object->typeData.cell.creature->creatureState = CreatureState_HostConfirmed;
+        cell.creature->creatureState = CreatureState_HostConfirmed;
     }
-    object->typeData.cell.cellState = nextCellState;
-    object->tempValue1.as_uint32_float.uint32Part = 0;
+    cell.cellState = nextCellState;
 }
 
-__inline__ __device__ void CellProcessor::headUpdate_calcFutureValue(SimulationData& data, Object* object)
+__inline__ __device__ CellProcessor::HeadUpdate CellProcessor::headUpdate_calcFutureValue(Object* object, int timestepSinceHeadUpdate)
 {
-    if (object->type != ObjectType_Cell) {
-        return;
-    }
-    if (data.getTimestep() % CELL_UPDATE_INTERVAL == 0) {
-        object->typeData.cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
-        if (object->typeData.cell.constructorAvailable) {
+    auto& cell = object->typeData.cell;
+    if (timestepSinceHeadUpdate == 0) {
+        cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
+        if (cell.constructorAvailable) {
             ConstructorHelper::confirmOffspring(object);
         }
     }
 
-    auto update = false;
-    if (object->typeData.cell.headUpdateId != object->typeData.cell.creature->headUpdateId) {
-        if (!object->typeData.cell.headCell) {
-            for (int i = 0, j = object->numConnections; i < j; ++i) {
-                auto const& otherObject = object->connections[i].object;
-                if (otherObject->type != ObjectType_Cell) {
-                    continue;
-                }
-                if (!object->typeData.cell.isSameCreature(&otherObject->typeData.cell)) {
-                    continue;
-                }
-                if (otherObject->typeData.cell.headUpdateId > object->typeData.cell.headUpdateId) {
-                    auto frontAngle_otherObject_object = Math::getNormalizedAngle(
-                        -getInitialAngelSpan(otherObject, object, otherObject->connections[0].object) - otherObject->typeData.cell.frontAngle, -180.0f);
+    if (!cell.headCell && cell.headUpdateId != cell.creature->headUpdateId) {
+        for (int i = 0, j = object->numConnections; i < j; ++i) {
+            auto const& otherObject = object->connections[i].object;
+            if (otherObject->type != ObjectType_Cell || !cell.isSameCreature(&otherObject->typeData.cell)) {
+                continue;
+            }
+            auto const& otherCell = otherObject->typeData.cell;
+            if (otherCell.headUpdateId > cell.headUpdateId) {
+                auto frontAngle_otherObject_object =
+                    Math::getNormalizedAngle(-getInitialAngelSpan(otherObject, object, otherObject->connections[0].object) - otherCell.frontAngle, -180.0f);
 
-                    auto frontAngle_object_otherObject = Math::getNormalizedAngle(180.0f - frontAngle_otherObject_object, -180.0f);
-                    auto frontAngle_object_connection0 = Math::getNormalizedAngle(frontAngle_object_otherObject + getInitialAngelSpan(object, 0, i), -180.0f);
-                    object->tempValue2.as_uint32_float.uint32Part = otherObject->typeData.cell.headUpdateId;
-                    object->tempValue2.as_uint32_float.floatPart = frontAngle_object_connection0;
-                    update = true;
-                    break;
-                }
+                auto frontAngle_object_otherObject = Math::getNormalizedAngle(180.0f - frontAngle_otherObject_object, -180.0f);
+                auto frontAngle_object_connection0 = Math::getNormalizedAngle(frontAngle_object_otherObject + getInitialAngelSpan(object, 0, i), -180.0f);
+                return {otherCell.headUpdateId, frontAngle_object_connection0};
             }
         }
     }
-    if (!update) {
-        object->tempValue2.as_uint32_float.uint32Part = object->typeData.cell.headUpdateId;
-    }
+    return {cell.headUpdateId, 0.0f};
 }
 
-__inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(SimulationData& data, Object* object)
+__inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(Object* object, int timestepSinceHeadUpdate)
 {
-    if (object->type != ObjectType_Cell) {
-        return;
-    }
+    auto& cell = object->typeData.cell;
 
     // Regularly update creature's for headUpdateId to trigger head update
-    auto const& creature = object->typeData.cell.creature;
-    if (data.getTimestep() % CELL_UPDATE_INTERVAL == 0) {
+    auto const& creature = cell.creature;
+    if (timestepSinceHeadUpdate == 0) {
         if (alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0)) == VALUE_NOT_SET_UINT64) {
             ++creature->headUpdateId;
         }
     }
 
-    if (!object->typeData.cell.headCell) {
-        ++object->typeData.cell.lastUpdate;
-    }
-
-    if (object->typeData.cell.headCell) {
-        if (data.getTimestep() % CELL_UPDATE_INTERVAL == 1) {
-            object->typeData.cell.headUpdateId = creature->headUpdateId;
-            object->typeData.cell.frontAngle = creature->genome->frontAngle;
-            if (object->typeData.cell.cellState == CellState_UnderConstruction) {
+    if (cell.headCell) {
+        if (timestepSinceHeadUpdate == 1) {
+            cell.headUpdateId = creature->headUpdateId;
+            cell.frontAngle = creature->genome->frontAngle;
+            if (cell.cellState == CellState_UnderConstruction) {
                 creature->creatureState = CreatureState_HostUnconfirmed;
             }
         }
     } else {
-        auto const& newHeadUpdateId = object->tempValue2.as_uint32_float.uint32Part;
-        auto const& newFrontAngle = object->tempValue2.as_uint32_float.floatPart;
-
-        if (newHeadUpdateId > object->typeData.cell.headUpdateId) {
-            object->typeData.cell.headUpdateId = newHeadUpdateId;
-            object->typeData.cell.frontAngle = newFrontAngle;
-            object->typeData.cell.lastUpdate = 0;
+        auto headUpdateId = object->tempValue2.as_uint32_float.uint32Part;
+        if (headUpdateId > cell.headUpdateId) {
+            cell.headUpdateId = headUpdateId;
+            cell.frontAngle = object->tempValue2.as_uint32_float.floatPart;
+            cell.lastUpdate = 0;
         }
-
-        object->tempValue2.as_uint64 = 0;
     }
 }
 

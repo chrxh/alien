@@ -44,6 +44,12 @@ public:
 
     __inline__ __device__ static bool existsOwnIntersectingObjectInBetween(SimulationData& data, Object* object, Object* otherObject);
 
+    // Calls execFunc with both objects of each connection near the object that can block its view on others.
+    // The positions are distributed among numLanes threads, each calling this method with its own lane
+    template <typename ExecFunc>
+    __inline__ __device__ static void
+    executeForEachViewBlockingConnection(SimulationData& data, Object* object, float radius, int lane, int numLanes, ExecFunc const& execFunc);
+
     __inline__ __device__ static float2 calcReferenceDirection(SimulationData& data, Object* object);
     __inline__ __device__ static float2 convertAngleSignalToAbsoluteDirection(SimulationData& data, Object* object, float const& angleSignal);
     __inline__ __device__ static float convertAbsoluteDirectionToAngleSignal(SimulationData& data, Object* object, float2 const& direction);
@@ -610,28 +616,35 @@ ObjectConnectionProcessor::calcLargestGapReferenceAndActualAngle(SimulationData&
 __inline__ __device__ bool ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(SimulationData& data, Object* object, Object* otherObject)
 {
     auto result = false;
-    data.objectGrid.executeForEach(object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](Object* nearObject) {
-        if (result) {
-            return;
+    auto radius = cudaSimulationParameters.attackerRadius.value[object->color];
+    executeForEachViewBlockingConnection(data, object, radius, 0, 1, [&](Object* nearObject, Object* connectedNearObject) {
+        if (!result && nearObject != otherObject) {
+            result = Math::crossing(nearObject->pos, connectedNearObject->pos, object->pos, otherObject->pos);
         }
+    });
+    return result;
+}
+
+template <typename ExecFunc>
+__inline__ __device__ void ObjectConnectionProcessor::executeForEachViewBlockingConnection(
+    SimulationData& data,
+    Object* object,
+    float radius,
+    int lane,
+    int numLanes,
+    ExecFunc const& execFunc)
+{
+    data.objectGrid.executeForEach(object->pos, radius, object->detached(), lane, numLanes, [&](Object* nearObject) {
         if (nearObject == object) {
-            return;
-        }
-        if (nearObject == otherObject) {
             return;
         }
         if (object->type == ObjectType_Cell && nearObject->type == ObjectType_Cell && !object->typeData.cell.isSameCreature(&nearObject->typeData.cell)) {
             return;
         }
         for (int i = 0; i < nearObject->numConnections; ++i) {
-            auto connectedNearObject = nearObject->connections[i].object;
-            if (Math::crossing(nearObject->pos, connectedNearObject->pos, object->pos, otherObject->pos)) {
-                result = true;
-                return;
-            }
+            execFunc(nearObject, nearObject->connections[i].object);
         }
     });
-    return result;
 }
 
 __inline__ __device__ float2 ObjectConnectionProcessor::calcReferenceDirection(SimulationData& data, Object* object)

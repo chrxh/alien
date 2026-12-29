@@ -6,23 +6,41 @@
 #include "NeuronProcessor.cuh"
 #include "ObjectConnectionProcessor.cuh"
 #include "RawEnergyHelper.cuh"
+#include "SensorDetectionHelper.cuh"
 #include "SimulationStatistics.cuh"
 
 class AttackerProcessor
 {
 public:
-    // Collects the targets for process. It does not modify the objects, which makes it considerably faster on WebGPU.
+    // Collect the targets for process. They do not modify the objects, which makes them considerably faster on WebGPU.
     __inline__ __device__ static void findTargets(SimulationData& data);
+    __inline__ __device__ static void excludeHiddenTargets(SimulationData& data);  // Keeps only targets in a visible cone with respect to the attacker
     __inline__ __device__ static void process(SimulationData& data, SimulationStatistics& result);
 
 private:
+    static int constexpr MaxScanParts = 16;
+
+    // The surrounding of an attacker is scanned by several threads, each of them has an own list of targets
+    struct ScanPart
+    {
+        int index;
+        int numParts;
+    };
+    __inline__ __device__ static int calcNumScanParts(SimulationData& data);
+    template <typename ExecFunc>
+    __inline__ __device__ static void executeForEachScanPart(SimulationData& data, ExecFunc const& execFunc);
+    template <typename ExecFunc>
+    __inline__ __device__ static void executeForEachTarget(SimulationData& data, int operationIndex, int numParts, ExecFunc const& execFunc);
+    __inline__ __device__ static bool hasTargets(SimulationData& data, int operationIndex, int numParts);
+
     __inline__ __device__ static bool isAttacking(SimulationData& data, Object* object);
 
-    __inline__ __device__ static int findTargets(SimulationData& data, Object* object);
-    __inline__ __device__ static bool isAttackable(Object* object, Object* otherObject);
+    __inline__ __device__ static int findTargets(SimulationData& data, Object* object, ScanPart const& part);
+    __inline__ __device__ static void excludeHiddenTargets(SimulationData& data, Object* object, int operationIndex, ScanPart const& part);
+    __inline__ __device__ static bool isAttackable(SimulationData& data, Object* object, Object* otherObject);
     __inline__ __device__ static float calcEnergyFraction(SimulationData& data, Object* object, Object* otherObject);
 
-    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int firstTargetIndex);
+    __inline__ __device__ static void processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int operationIndex);
     __inline__ __device__ static float attackFreeCell(Object* object, AttackerTarget const& target);
     __inline__ __device__ static float attackCell(Object* object, AttackerTarget const& target);
 
@@ -39,11 +57,18 @@ private:
 
 __device__ __inline__ void AttackerProcessor::findTargets(SimulationData& data)
 {
-    auto& operations = data.cellTypeOperations[CellType_Attacker];
-    auto partition = calcSystemThreadPartition(operations.getNumEntries());
-    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        data.firstAttackerTargets.at(i) = findTargets(data, operations.at(i).object);
-    }
+    executeForEachScanPart(data, [&](Object* object, int operationIndex, ScanPart const& part) {
+        data.firstAttackerTargets.at(operationIndex * part.numParts + part.index) = findTargets(data, object, part);
+    });
+}
+
+__device__ __inline__ void AttackerProcessor::excludeHiddenTargets(SimulationData& data)
+{
+    executeForEachScanPart(data, [&](Object* object, int operationIndex, ScanPart const& part) {
+        if (isAttacking(data, object) && hasTargets(data, operationIndex, part.numParts)) {
+            excludeHiddenTargets(data, object, operationIndex, part);
+        }
+    });
 }
 
 __device__ __inline__ void AttackerProcessor::process(SimulationData& data, SimulationStatistics& result)
@@ -51,8 +76,48 @@ __device__ __inline__ void AttackerProcessor::process(SimulationData& data, Simu
     auto& operations = data.cellTypeOperations[CellType_Attacker];
     auto partition = calcSystemThreadPartition(operations.getNumEntries());
     for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
-        processCell(data, result, operations.at(i).object, data.firstAttackerTargets.at(i));
+        processCell(data, result, operations.at(i).object, i);
     }
+}
+
+__device__ __inline__ int AttackerProcessor::calcNumScanParts(SimulationData& data)
+{
+    auto numOperations = max(1, data.cellTypeOperations[CellType_Attacker].getNumEntries());
+    return max(1, min(MaxScanParts, data.firstAttackerTargets.getSize() / numOperations));
+}
+
+template <typename ExecFunc>
+__device__ __inline__ void AttackerProcessor::executeForEachScanPart(SimulationData& data, ExecFunc const& execFunc)
+{
+    auto& operations = data.cellTypeOperations[CellType_Attacker];
+    auto numParts = calcNumScanParts(data);
+    auto partition = calcSystemThreadPartition(operations.getNumEntries() * numParts);
+    for (int i = partition.startIndex; i <= partition.endIndex; i += partition.step) {
+        auto operationIndex = i / numParts;
+        execFunc(operations.at(operationIndex).object, operationIndex, ScanPart{i % numParts, numParts});
+    }
+}
+
+template <typename ExecFunc>
+__device__ __inline__ void AttackerProcessor::executeForEachTarget(SimulationData& data, int operationIndex, int numParts, ExecFunc const& execFunc)
+{
+    for (int part = 0; part < numParts; ++part) {
+        for (int i = data.firstAttackerTargets.at(operationIndex * numParts + part); i != -1;) {
+            auto& target = data.attackerTargets.at(i);
+            execFunc(target);
+            i = target.nextTargetIndex;
+        }
+    }
+}
+
+__device__ __inline__ bool AttackerProcessor::hasTargets(SimulationData& data, int operationIndex, int numParts)
+{
+    for (int part = 0; part < numParts; ++part) {
+        if (data.firstAttackerTargets.at(operationIndex * numParts + part) != -1) {
+            return true;
+        }
+    }
+    return false;
 }
 
 __device__ __inline__ bool AttackerProcessor::isAttacking(SimulationData& data, Object* object)
@@ -62,23 +127,19 @@ __device__ __inline__ bool AttackerProcessor::isAttacking(SimulationData& data, 
 }
 
 // Returns the index of the first target or -1
-__device__ __inline__ int AttackerProcessor::findTargets(SimulationData& data, Object* object)
+__device__ __inline__ int AttackerProcessor::findTargets(SimulationData& data, Object* object, ScanPart const& part)
 {
     auto result = -1;
     if (!isAttacking(data, object)) {
         return result;
     }
-    data.objectGrid.executeForEach(object->pos, cudaSimulationParameters.attackerRadius.value[object->color], object->detached(), [&](auto const& otherObject) {
-        if (!isAttackable(object, otherObject)) {
+    auto radius = cudaSimulationParameters.attackerRadius.value[object->color];
+    data.objectGrid.executeForEach(object->pos, radius, object->detached(), part.index, part.numParts, [&](auto const& otherObject) {
+        if (!isAttackable(data, object, otherObject)) {
             return;
         }
         auto energyFraction = calcEnergyFraction(data, object, otherObject);
         if (energyFraction <= 0) {
-            return;
-        }
-
-        // Only attack other cells which are in a visible cone with respect to the attack cell (expensive, should be checked last)
-        if (ObjectConnectionProcessor::existsOwnIntersectingObjectInBetween(data, object, otherObject)) {
             return;
         }
         auto targetIndex = data.attackerTargets.tryAddEntry({otherObject, result, energyFraction});
@@ -89,7 +150,20 @@ __device__ __inline__ int AttackerProcessor::findTargets(SimulationData& data, O
     return result;
 }
 
-__device__ __inline__ bool AttackerProcessor::isAttackable(Object* object, Object* otherObject)
+__device__ __inline__ void AttackerProcessor::excludeHiddenTargets(SimulationData& data, Object* object, int operationIndex, ScanPart const& part)
+{
+    auto radius = cudaSimulationParameters.attackerRadius.value[object->color];
+    ObjectConnectionProcessor::executeForEachViewBlockingConnection(
+        data, object, radius, part.index, part.numParts, [&](Object* nearObject, Object* connectedNearObject) {
+            executeForEachTarget(data, operationIndex, part.numParts, [&](AttackerTarget& target) {
+                if (nearObject != target.object && Math::crossing(nearObject->pos, connectedNearObject->pos, object->pos, target.object->pos)) {
+                    target.energyFraction = 0;
+                }
+            });
+        });
+}
+
+__device__ __inline__ bool AttackerProcessor::isAttackable(SimulationData& data, Object* object, Object* otherObject)
 {
     if (otherObject->isStatic()) {
         return false;
@@ -113,11 +187,11 @@ __device__ __inline__ bool AttackerProcessor::isAttackable(Object* object, Objec
         if (cell.isSameCreature(&otherCell)) {
             return false;
         }
-        // Do not attack offspring
-        if (otherCell.creature->ancestorId == cell.creature->id) {
+        if (!SensorDetectionHelper::isDetected(data, otherCell.creature, cell.creature, otherObject->color)) {
             return false;
         }
-        if (!otherCell.creature->isDetectedBy(static_cast<uint16_t>(cell.creature->id & 0xffff), otherObject->color)) {
+        // Do not attack offspring
+        if (otherCell.creature->ancestorId == cell.creature->id) {
             return false;
         }
     } else {
@@ -160,7 +234,7 @@ __device__ __inline__ float AttackerProcessor::calcEnergyFraction(SimulationData
     return result;
 }
 
-__device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int firstTargetIndex)
+__device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, SimulationStatistics& statistics, Object* object, int operationIndex)
 {
     auto const& cell = &object->typeData.cell;
     if (isAttacking(data, object)) {
@@ -173,13 +247,14 @@ __device__ __inline__ void AttackerProcessor::processCell(SimulationData& data, 
         }
 
         auto sumEnergyToTransfer = 0.0f;
-        for (int i = firstTargetIndex; i != -1;) {
-            auto const& target = data.attackerTargets.at(i);
+        executeForEachTarget(data, operationIndex, calcNumScanParts(data), [&](AttackerTarget const& target) {
+            if (target.energyFraction <= 0) {
+                return;
+            }
             auto energyToTransfer = target.object->type == ObjectType_FreeCell ? attackFreeCell(object, target) : attackCell(object, target);
             RawEnergyHelper::add(*cell, target.object->color, energyToTransfer);
             sumEnergyToTransfer += energyToTransfer;
-            i = target.nextTargetIndex;
-        }
+        });
 
         // Energy gain
         if (sumEnergyToTransfer > NEAR_ZERO) {

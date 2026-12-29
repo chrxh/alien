@@ -27,6 +27,7 @@ namespace
         auto numEnergyParticles = toInt(data.entities.energies.getNumEntries());
         execFunc(data.structuralOperations, SimulationData::calcMaxStructuralOperations(numObjects));
         execFunc(data.objectsWithConnectionsToDelete, toInt(data.entities.objects.getCapacity()));
+        execFunc(data.changingCells, toInt(data.entities.objects.getCapacity()));
         for (auto& cellTypeOperations : data.cellTypeOperations) {
             execFunc(cellTypeOperations, numObjects);
         }
@@ -34,8 +35,10 @@ namespace
         execFunc(data.energyParticlesWithContact, numEnergyParticles);
         execFunc(data.genomeMutations, numObjects);
         execFunc(data.sensorScanResults, SimulationData::calcMaxSensorScanResults(numObjects));
+        execFunc(data.sensorDetections, SimulationData::calcMaxSensorDetections(numObjects));
+        execFunc(data.firstSensorDetections, SimulationData::calcMaxSensorDetections(numObjects));
         execFunc(data.attackerTargets, SimulationData::calcMaxAttackerTargets(numObjects));
-        execFunc(data.firstAttackerTargets, numObjects);
+        execFunc(data.firstAttackerTargets, SimulationData::calcMaxFirstAttackerTargets(numObjects));
     }
 
     // One allocation for all arrays is faster than separate ones, which would have to wait for each other
@@ -165,7 +168,7 @@ __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data)
 {
     CellProcessor::collectCellTypeOperations(data);
     CellProcessor::updateCellEvents(data);
-    SensorProcessor::resetSensorDetections(data);
+    SensorDetectionHelper::clear(data);
 }
 
 __global__ void cudaNextTimestep_cellType_generator(SimulationData data, SimulationStatistics statistics)
@@ -343,6 +346,11 @@ __global__ void cudaNextTimestep_cellType_injector(SimulationData data, Simulati
 __global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData data)
 {
     AttackerProcessor::findTargets(data);
+}
+
+__global__ void cudaNextTimestep_cellType_attacker_excludeHiddenTargets(SimulationData data)
+{
+    AttackerProcessor::excludeHiddenTargets(data);
 }
 
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics)
