@@ -176,7 +176,7 @@ __global__ void cudaRolloutSelectionStep(SimulationData data, int step, int* las
                 bool found = false;
                 for (int j = 0; j < currentObject->numConnections; ++j) {
                     auto candidateObject = currentObject->connections[j].object;
-                    if (0 == candidateObject->selected) {
+                    if (0 == candidateObject->selected && isfinite(candidateObject->pos.x) && isfinite(candidateObject->pos.y)) {
                         currentObject = candidateObject;
                         found = true;
                         break;

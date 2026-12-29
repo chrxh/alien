@@ -302,7 +302,10 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
         float2 F_pressure = {cg::reduce(warp, localF_pressure.x, cg::plus<float>()), cg::reduce(warp, localF_pressure.y, cg::plus<float>())};
         float2 F_other = {cg::reduce(warp, localF_other.x, cg::plus<float>()), cg::reduce(warp, localF_other.y, cg::plus<float>())};
         float2 cellPosDelta = {cg::reduce(warp, localCellPosDelta.x, cg::plus<float>()), cg::reduce(warp, localCellPosDelta.y, cg::plus<float>())};
-        float density = cg::reduce(warp, localDensity, cg::plus<float>()) * invSmoothingLength * invSmoothingLength;
+
+        // The scan may not reach the object itself at crowded grid positions, but its density must not be zero
+        auto minDensity = getMassForSPH(object) * calcKernel(0);
+        float density = max(minDensity, cg::reduce(warp, localDensity, cg::plus<float>())) * invSmoothingLength * invSmoothingLength;
 
         if (localClosestFixedObjectIndex >= 0) {
             alienAtomicMin64(

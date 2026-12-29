@@ -202,6 +202,9 @@ __inline__ __device__ float2 Math::applyMatrix(float2 const& vec, Matrix const& 
 
 __inline__ __device__ bool Math::isInBetweenModulo(float value1, float value2, float candidate, float size)
 {
+    if (!isfinite(candidate)) {
+        return false;
+    }
     if (value2 - value1 >= size) {
         return true;
     }

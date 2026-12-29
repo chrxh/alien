@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <ranges>
 
 #include <gtest/gtest.h>
@@ -90,8 +91,8 @@ TEST_F(EditTests, getSelectionShallowData_selectCreatures)
 TEST_F(EditTests, getSelectionShallowData_selectParticles)
 {
     auto data = ContentDesc().energies({
-        EnergyDesc().id(1).pos({50, 50}).energy(10.0f),
-        EnergyDesc().id(2).pos({51, 50}).energy(10.0f),
+        EnergyDesc().id(1).pos({50, 50}).vel({0.1f, -0.2f}).energy(10.0f),
+        EnergyDesc().id(2).pos({51, 50}).vel({0.1f, -0.2f}).energy(10.0f),
         EnergyDesc().id(3).pos({70, 50}).energy(10.0f),
     });
     _simulationFacade->setSimulationData(data);
@@ -103,6 +104,40 @@ TEST_F(EditTests, getSelectionShallowData_selectParticles)
     EXPECT_EQ(0, selectionData.numCreatures);
     EXPECT_EQ(0, selectionData.numClusterCells);
     EXPECT_EQ(2, selectionData.numEnergyParticles);
+    EXPECT_TRUE(approxCompare(50.5f, selectionData.centerPosX));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.centerPosY));
+    EXPECT_TRUE(approxCompare(0.1f, selectionData.centerVelX));
+    EXPECT_TRUE(approxCompare(-0.2f, selectionData.centerVelY));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.minPosX));
+    EXPECT_TRUE(approxCompare(51.0f, selectionData.maxPosX));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.maxPosY));
+}
+
+TEST_F(EditTests, getSelectionShallowData_invalidPositionsNotSelected)
+{
+    auto constexpr InvalidValue = std::numeric_limits<float>::quiet_NaN();
+    auto data = ContentDesc()
+                    .addObjects({
+                        ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
+                        ObjectDesc().id(2).pos({InvalidValue, InvalidValue}).type(SolidDesc()),
+                        ObjectDesc().id(3).pos({InvalidValue, InvalidValue}).type(SolidDesc()),
+                    })
+                    .energies({
+                        EnergyDesc().id(4).pos({InvalidValue, InvalidValue}).energy(10.0f),
+                    });
+    data.addConnection(1, 2);
+    _simulationFacade->setSimulationData(data);
+
+    _simulationFacade->setSelection({49, 49}, {51, 51});
+    auto selectionData = _simulationFacade->getSelectionShallowData();
+
+    EXPECT_EQ(1, selectionData.numObjects);
+    EXPECT_EQ(1, selectionData.numClusterCells);
+    EXPECT_EQ(0, selectionData.numEnergyParticles);
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.clusterCenterPosX));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.clusterMaxPosX));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.centerPosX));
+    EXPECT_TRUE(approxCompare(50.0f, selectionData.maxPosX));
 }
 
 TEST_F(EditTests, getSelectionShallowData_selectMixed)
