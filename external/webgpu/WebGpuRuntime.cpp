@@ -361,7 +361,6 @@ void WebGpuContext::init()
 
     wgpu::AdapterInfo info;
     _adapter.GetInfo(&info);
-    _isIntel = toString(info.vendor) == "intel";
     _deviceName = toString(info.description);
     if (_deviceName.empty()) {
         auto vendor = toString(info.vendor);
@@ -369,6 +368,7 @@ void WebGpuContext::init()
         _deviceName = *model != 0 ? std::string(model) : vendor + " " + toString(info.architecture);
         std::free(model);
     }
+    _isIntel = toString(info.vendor) == "intel" || _deviceName.contains("Intel");  // Firefox hides the vendor
 
     wgpu::DeviceDescriptor deviceDescriptor;
     deviceDescriptor.requiredLimits = &_limits;
