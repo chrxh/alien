@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include <gtest/gtest.h>
 
 #include <Base/Math.h>
@@ -170,6 +172,37 @@ TEST_F(PhysicsTests, noGhostMovements)
     auto newCenter = DescEditService::get().calcCenter(actualData);
 
     EXPECT_TRUE(approxCompare(center, newCenter, 0.01f));
+}
+
+TEST_F(PhysicsTests, finiteMovementsInCrowdedFluid)
+{
+    auto constexpr NumPairs = 50;
+    auto constexpr NumFluidsPerPosition = 30;
+
+    ContentDesc data;
+    for (int i = 0; i < NumPairs; ++i) {
+        auto x = 10.0f + 15.0f * toFloat(i);
+        data.addObjects({
+            ObjectDesc().pos({x + 0.5f, 10.5f}).type(FreeCellDesc()),
+            ObjectDesc().pos({x + 1.5f, 10.5f}).type(FreeCellDesc()),
+        });
+        for (int j = 0; j < NumFluidsPerPosition; ++j) {
+            auto offset = toFloat(j) / NumFluidsPerPosition;
+            data.addObjects({
+                ObjectDesc().pos({x + offset, 10.1f}).type(FluidDesc()),
+                ObjectDesc().pos({x + 1.0f + offset, 10.9f}).type(FluidDesc()),
+            });
+        }
+    }
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(5);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    ASSERT_EQ(data._objects.size(), actualData._objects.size());
+    for (auto const& object : actualData._objects) {
+        EXPECT_TRUE(std::isfinite(object._pos.x) && std::isfinite(object._pos.y));
+        EXPECT_TRUE(std::isfinite(object._vel.x) && std::isfinite(object._vel.y));
+    }
 }
 
 TEST_F(PhysicsTests, connectionBetweenStaticObjectsTears)

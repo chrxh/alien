@@ -5,6 +5,7 @@
 #include <Engine/Impl/Kernels/SelectionKernels.cuh>
 
 #include "GarbageCollectorKernelsService.cuh"
+#include "PropagationHelper.cuh"
 
 void SelectionKernelsService::init()
 {
@@ -59,10 +60,7 @@ void SelectionKernelsService::updateSelection(KernelLaunchSettings const& launch
 
 void SelectionKernelsService::rolloutSelection(KernelLaunchSettings const& launchSettings, SimulationData const& data)
 {
-    do {
-        setValueToDevice(_cudaRolloutResult, 0);
-        launchKernelOnDefaultStream(KERNEL(cudaRolloutSelectionStep), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaRolloutResult);
-        cudaDeviceSynchronize();
-
-    } while (1 == copyToHost(_cudaRolloutResult));
+    PropagationHelper::launchUntilUnchanged(_cudaRolloutResult, [&](int step) {
+        launchKernelOnDefaultStream(KERNEL(cudaRolloutSelectionStep), LaunchConfig{launchSettings.numBlocks, 8}, data, step, _cudaRolloutResult);
+    });
 }

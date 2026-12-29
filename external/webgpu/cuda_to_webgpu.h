@@ -182,9 +182,16 @@ using std::round;
 using std::sqrt;
 using std::signbit;
 #ifdef ALIEN_WEBGPU_KERNELS
-// The shader compilers assume finite values, therefore the bits are tested
-inline bool gpu_isfinite(float value) { return (std::bit_cast<uint32_t>(value) & 0x7f800000u) != 0x7f800000u; }
-inline bool gpu_isnan(float value) { return (std::bit_cast<uint32_t>(value) & 0x7fffffffu) > 0x7f800000u; }
+// The shader compilers assume finite values, therefore the bits are tested. So does clang because of -ffast-math, the empty
+// assembler statement hides from it that the bits belong to a float.
+inline uint32_t gpu_getBits(float value)
+{
+    auto result = std::bit_cast<uint32_t>(value);
+    __asm__("" : "=r"(result) : "0"(result));
+    return result;
+}
+inline bool gpu_isfinite(float value) { return (gpu_getBits(value) & 0x7f800000u) != 0x7f800000u; }
+inline bool gpu_isnan(float value) { return (gpu_getBits(value) & 0x7fffffffu) > 0x7f800000u; }
 #define isfinite gpu_isfinite
 #define isnan gpu_isnan
 #else

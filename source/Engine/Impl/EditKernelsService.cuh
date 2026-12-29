@@ -60,6 +60,6 @@ private:
     float2* _cudaCenter = nullptr;
     float2* _cudaVelocity = nullptr;
     int* _cudaNumEntities = nullptr;
-    float4* _cudaAngleSums = nullptr;
+    SelectionReference* _cudaSelectionReference = nullptr;
     Genome** _genomePtr = nullptr;
 };
