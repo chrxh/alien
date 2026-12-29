@@ -2,6 +2,8 @@
 
 #include <string_view>
 
+#include <Rendering/Impl/Shaders/SharedFunctions.h>
+
 namespace Shaders
 {
     std::string_view const MetaballsFS = R"(
@@ -17,7 +19,7 @@ uniform float zoom;
 // The objects can also be drawn on a target cleared to a transparent black, so that the alpha channel holds their coverage. The density then
 // derives from the coverage alone and dim objects keep their brightness.
 uniform bool coverageDensity;
-
+)" METABALLS_GLSL R"(
 void main()
 {
     // Sample the input texture
@@ -30,15 +32,7 @@ void main()
     // Also incorporate alpha for smoother edges from anti-aliasing
     float density = coverageDensity ? color.a : luminance * color.a;
     
-    // Apply metaballs threshold with smoothstep for smooth blob-like edges
-    float threshold = 0.3;
-    float smoothRange = 0.25;
-    float metaball = smoothstep(threshold - smoothRange, threshold + smoothRange, density);
-    
-    // Output with metaball effect - modulate color intensity
-    vec3 outputColor = color.rgb * metaball;
-    
-    FragColor = vec4(outputColor, 1.0f);
+    FragColor = vec4(color.rgb * getMetaballCoverage(density), 1.0f);
 }
 )";
 }

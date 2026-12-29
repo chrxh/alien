@@ -2,6 +2,7 @@
 
 #include <Data/ObjectColoring.h>
 
+#include "CounterHelper.cuh"
 #include "ParameterCalculator.cuh"
 
 namespace
@@ -299,7 +300,7 @@ namespace
     // The number of elements also covers those that do not fit into the buffer, which is then enlarged and filled once again
     __device__ __inline__ uint64_t reserveElements(uint64_t* numElements, uint64_t maxElements, int count)
     {
-        return min(alienAtomicAdd64(numElements, toUInt64(count)), maxElements - count);
+        return min(CounterHelper::increase(numElements, toUInt64(count)), maxElements - count);
     }
 
     // Random number in [0, 1] that stays with an object
@@ -461,25 +462,30 @@ namespace
         if (!isMovableOnOutline(object)) {
             return false;
         }
-        int numConnections = object->numConnections;
-        auto pos = positions.get(object);
-        float2 directions[MAX_OBJECT_CONNECTIONS];
-        for (int i = 0; i < numConnections; ++i) {
-            directions[i] = data.world.getCorrectedDirection(positions.get(object->connections[i].object) - pos);
-        }
         auto uncoveredSector = -1;
         auto numUncoveredSectors = 0;
-        auto coveredAngle = 0.0f;
         forEachSector(object, [&](int i, int prevIndex, Sector const& sector) {
             if (!sector.isCovered()) {
                 uncoveredSector = i;
                 ++numUncoveredSectors;
-                return;
             }
-            coveredAngle += atan2f(abs(Math::cross(directions[prevIndex], directions[i]).z), Math::dot(directions[prevIndex], directions[i]));
         });
         if (numUncoveredSectors != 1) {
             return false;
+        }
+
+        // The covered sectors follow the uncovered one
+        int numConnections = object->numConnections;
+        auto pos = positions.get(object);
+        auto getDirection = [&](int index) {
+            return data.world.getCorrectedDirection(positions.get(object->connections[index % numConnections].object) - pos);
+        };
+        auto coveredAngle = 0.0f;
+        auto prevDirection = getDirection(uncoveredSector);
+        for (int i = 1; i < numConnections; ++i) {
+            auto direction = getDirection(uncoveredSector + i);
+            coveredAngle += atan2f(abs(Math::cross(prevDirection, direction).z), Math::dot(prevDirection, direction));
+            prevDirection = direction;
         }
         auto openAngle = 2.0f * Const::PI - coveredAngle;
         result.previous = object->connections[(uncoveredSector + numConnections - 1) % numConnections].object;
@@ -692,6 +698,10 @@ cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, u
     // Each location is rendered 5 times (normal + 4 world offsets for periodic boundaries)
     auto worldSize = data.world.getSize();
 
+    // Only one thread runs this kernel
+    uint64_t numAddedLocations = 0;
+    auto addLocation = [&]() -> LocationVertexData& { return locationData[min(numAddedLocations++, maxLocations - 1)]; };
+
     // Process layers
     for (int i = 0; i < cudaSimulationParameters.numLayers; ++i) {
         auto const& pos_asRealVector2D = cudaSimulationParameters.layerPosition.layerValues[i];
@@ -746,7 +756,7 @@ cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, u
         };
 
         for (int j = 0; j < 9; ++j) {
-            auto& location = locationData[reserveElements(numLocations, maxLocations, 1)];
+            auto& location = addLocation();
             location.pos[0] = pos.x + offsets[j][0];
             location.pos[1] = pos.y + offsets[j][1];
             location.color[0] = color.r;
@@ -793,7 +803,7 @@ cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, u
             {0.0f, -static_cast<float>(worldSize.y)}};
 
         for (int j = 0; j < 5; ++j) {
-            auto& location = locationData[reserveElements(numLocations, maxLocations, 1)];
+            auto& location = addLocation();
             location.pos[0] = pos.x + offsets[j][0];
             location.pos[1] = pos.y + offsets[j][1];
             location.color[0] = color.x;
@@ -819,14 +829,14 @@ cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, u
     }
 
     // The spawning points follow and are written in parallel by cudaExtractSpawningPointLocationData
-    *numLocations += NumSpawningPointCopies * data.entities.spawningPoints.getNumEntries();
+    *numLocations = numAddedLocations + NumSpawningPointCopies * data.entities.spawningPoints.getNumEntries();
 }
 
 __global__ void cudaExtractSpawningPointLocationData(SimulationData data, LocationVertexData* locationData, uint64_t maxLocations, uint64_t* numLocations)
 {
     auto worldSize = data.world.getSize();
     auto numSpawningPoints = data.entities.spawningPoints.getNumEntries();
-    auto firstLocationIndex = *numLocations - NumSpawningPointCopies * numSpawningPoints;
+    auto firstLocationIndex = CounterHelper::load(numLocations) - NumSpawningPointCopies * numSpawningPoints;
 
     auto const& partition = calcSystemThreadPartition(numSpawningPoints);
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {

@@ -11,7 +11,6 @@ namespace Shaders
 out vec4 FragColor;
 
 in vec3 gColor;
-in vec2 gWorldPos;
 flat in int gShapeType;
 in float gDimension1;
 in float gDimension2;
@@ -21,12 +20,10 @@ flat in int gFieldType;
 in float gFieldParam1;
 in float gFieldParam2;
 flat in int gColored;
-in vec2 gQuadCoord;
+in vec2 gOffset;
 
 uniform float zoom;
-uniform vec2 worldSize;
 uniform float radius;
-uniform bool borderlessRendering;
 uniform float renderScale;
 
 const int ForceField_None = 0;
@@ -74,28 +71,7 @@ float fieldHeight(vec2 relPos, float outerRadius)
 
 void main()
 {
-    // Calculate the world position of this pixel using quad coordinates
-    // gQuadCoord ranges from -0.5 to 0.5
-    float maxDim = (gShapeType == 0) ? (gDimension1 + gFadeoutRadius) * 2.0 : max(gDimension1 + gFadeoutRadius * 2, gDimension2 + gFadeoutRadius * 2);
-    // vec2 maxDim;
-    // if (gShapeType == 0) {
-    //     maxDim = vec2((gDimension1 + gFadeoutRadius) * 2.0, (gDimension1 + gFadeoutRadius) * 2.0);
-    // } else {
-    //     maxDim = vec2(gDimension1 + gFadeoutRadius * 2.0, gDimension2 + gFadeoutRadius * 2.0);
-    // }
-    float padding = 4.0 * renderScale / zoom;
-    float halfSize = maxDim * 0.5 + padding;
-    vec2 pixelOffset = gQuadCoord * 2.0 * halfSize;
-    vec2 pixelWorldPos = gWorldPos + pixelOffset;
-    
-    // Clip pixels outside world boundaries (pixel-wise clipping)
-    if (!borderlessRendering) {
-        if (pixelWorldPos.x < 0.0 || pixelWorldPos.x > worldSize.x ||
-            pixelWorldPos.y < 0.0 || pixelWorldPos.y > worldSize.y) {
-            discard;
-        }
-    }
-    
+    vec2 pixelOffset = gOffset;
     float alpha = 0.0;
     
     if (gShapeType == 0) {
@@ -138,14 +114,6 @@ void main()
             discard;
         }
 
-        // Discard when closer to other wrapped edge
-        if (abs(pixelOffset.x) - halfSize.x > (worldSize.x - gDimension1) / 2) {
-            discard;
-        }
-        if (abs(pixelOffset.y) - halfSize.y > (worldSize.y - gDimension2) / 2) {
-            discard;
-        }
-       
         // Calculate alpha based on distance to edge
         if (distToEdge > 0.0) {
             // Outside rectangle, in fadeout zone

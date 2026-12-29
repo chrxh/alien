@@ -58,8 +58,8 @@ using RayTracingComputeStep = std::shared_ptr<_RayTracingComputeStep>;
 class _RayTracingSceneStep;
 using RayTracingSceneStep = std::shared_ptr<_RayTracingSceneStep>;
 
-class _RayTracingPresentStep;
-using RayTracingPresentStep = std::shared_ptr<_RayTracingPresentStep>;
+class _RayTracingMergeStep;
+using RayTracingMergeStep = std::shared_ptr<_RayTracingMergeStep>;
 
 class _RayTracingResources;
 using RayTracingResources = std::shared_ptr<_RayTracingResources>;

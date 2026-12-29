@@ -32,6 +32,10 @@ struct RenderSequence
         }
     }
     std::variant<int, RepetitionFunc> _repetitions = 1;
+
+    // A sequence whose output is not used in a frame is skipped and hands on the first output of the previous block instead
+    using SkipFunc = std::function<bool(RenderView const&)>;
+    MEMBER(RenderSequence, SkipFunc, skipFunc, {});
 };
 
 // Contains RenderSequences that are independent
@@ -60,17 +64,22 @@ public:
 
 private:
     void applyViewSize(bool withScreenTarget);
-    void resizeTarget(TextureTarget const& target);
+    void resizeTarget(TextureTarget const& target, int resolutionDivisor);
+
+    // The view as a step with the divisor sees it
+    RenderView getScaledView(int resolutionDivisor) const;
 
     // Steps without target get no render target, steps that pass their input through are not executed
+    using TextureTargetFunc = std::function<TextureTarget(int resolutionDivisor)>;
     void forEachStep(
         SimulationParameters const& parameters,
-        std::function<TextureTarget()> const& getTextureTarget,
+        TextureTargetFunc const& getTextureTarget,
         std::function<void(RenderStep& step, std::vector<TextureTarget> const& textures, std::optional<RenderTarget> const& target, int repetition)> const&
             executeStep);
 
     struct TargetInfo
     {
+        int resolutionDivisor = 1;
         size_t block = 0;
         bool lastStepInSequence = false;
     };
@@ -83,7 +92,7 @@ private:
         size_t repetitionIndex,
         size_t stepIndex,
         bool isLastBlock,
-        std::function<TextureTarget()> const& getTextureTarget,
+        TextureTargetFunc const& getTextureTarget,
         std::vector<RenderTarget> const& previousTargets,
         std::map<RenderTarget, TargetInfo>& usedTargets);
 
@@ -94,6 +103,6 @@ private:
     RenderTarget _finalTarget = ScreenTarget();
 
     TextureTarget _screenTarget;
-    std::vector<TextureTarget> _textureTargets;
+    std::map<int, std::vector<TextureTarget>> _textureTargets;  // Key = resolution divisor
     std::optional<IntVector2D> _textureSize;
 };

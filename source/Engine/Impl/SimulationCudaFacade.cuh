@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -49,9 +50,13 @@ public:
 
     void calcTimesteps(uint64_t timesteps, bool forceUpdateStatistics);
 
-    // Returns the number of launched timesteps, the GPU may still calculate them
+    // Returns the number of launched timesteps, the GPU may still calculate them. It is 0 if long timesteps are still pending.
     int calcTimestepBatch(uint64_t maxTimesteps, bool forceCellFunctionExecution = false);
     void finishPendingTimesteps();
+
+    // The GPU should then calculate at most one timestep between two frames
+    bool areTimestepsLong() const;
+    bool isFrameSinceLastBatch() const;
     void applyCataclysm(int power);
 
     Ids getMaxIds() const;
@@ -155,7 +160,8 @@ private:
     void finishOldestStatistics();
     int calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const;
     int calcNumBlocksForTimesteps() const;
-    void updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps);
+    struct PendingBatch;
+    void updateBatchEstimates(PendingBatch const& batch, double durationInMs);
     void cleanupArraysIfNecessary(TimestepResult const& result);
     void resizeArrays(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted = false);
     void checkMemoryForTransfer() const;
@@ -183,9 +189,13 @@ private:
     std::optional<TimestepResult> _timestepResult;
     std::optional<double> _timestepDurationInMs;
 
+    // Only measured for batches that directly follow another one
+    std::optional<double> _timestepDurationWithoutFramesInMs;
+    int _numBatchesSinceDurationMeasurement = 0;
+    std::atomic<bool> _frameSinceLastBatch = false;
+
     bool _memoryExhausted = false;  // The arrays could not be enlarged
 
-    struct PendingBatch;
     std::deque<std::shared_ptr<PendingBatch>> _pendingBatches;
     std::chrono::steady_clock::time_point _lastBatchTimepoint;
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <deque>
 #include <map>
 #include <optional>
@@ -201,6 +202,7 @@ fn countIteration() -> bool {
         uint64_t size = 0;
         std::optional<wgpu::Future> future;
         bool finished = false;
+        std::chrono::steady_clock::time_point finishTimepoint;
         bool success = false;
         cudaError_t error = cudaSuccess;
     };
@@ -1085,6 +1087,7 @@ std::shared_ptr<Download> Runtime::startDownload(std::vector<MemoryRegion> const
     flush();
     result->future = WebGpuContext::get().mapForReading(result->buffer, result->size, [result](bool success) {
         result->finished = true;
+        result->finishTimepoint = std::chrono::steady_clock::now();
         result->success = success;
     });
     return result;
@@ -1419,6 +1422,15 @@ cudaError_t cudaEventQuery(cudaEvent_t event)
 cudaError_t cudaEventSynchronize(cudaEvent_t event)
 {
     return event->download ? Runtime::get().finishDownload(*event->download) : cudaSuccess;
+}
+
+cudaError_t cudaEventElapsedTime(float* milliseconds, cudaEvent_t start, cudaEvent_t end)
+{
+    if (!start->download || !start->download->finished || !end->download || !end->download->finished) {
+        return cudaErrorNotReady;
+    }
+    *milliseconds = std::chrono::duration<float, std::milli>(end->download->finishTimepoint - start->download->finishTimepoint).count();
+    return cudaSuccess;
 }
 
 cudaError_t cudaDeviceReset()

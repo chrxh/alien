@@ -98,6 +98,10 @@ void GeometryKernelsService::correctPositionsForRendering(SettingsForSimulation 
 
 void GeometryKernelsService::restorePositions(SettingsForSimulation const& settings, SimulationData data)
 {
+    if (!settings.simulationParameters.borderlessRendering.value) {
+        return;
+    }
+
     auto const& launchSettings = settings.kernelLaunchSettings;
 
     launchKernelOnDefaultStream(KERNEL(cudaCorrectPositionsForRendering), LaunchConfig{launchSettings.numBlocks, 8}, data, float2{0, 0});
@@ -126,8 +130,10 @@ void GeometryKernelsService::extractObjectData(
         renderingData.getCapacity(GeometryBufferType_Objects),
         &_counters->objects,
         context);
-    for (auto pass : std::views::iota(0, SolidOutlineSmoothingPasses)) {
-        launchKernelOnDefaultStream(KERNEL(cudaSmoothSolidOutlines), LaunchConfig{launchSettings.numBlocks, 8}, data, objectData, context, pass % 2 == 1);
+    if (request.smoothSolidOutlines) {
+        for (auto pass : std::views::iota(0, SolidOutlineSmoothingPasses)) {
+            launchKernelOnDefaultStream(KERNEL(cudaSmoothSolidOutlines), LaunchConfig{launchSettings.numBlocks, 8}, data, objectData, context, pass % 2 == 1);
+        }
     }
     launchKernelOnDefaultStream(
         KERNEL(cudaExtractFluidParticleData),
@@ -173,22 +179,26 @@ void GeometryKernelsService::extractObjectData(
         renderingData.getCapacity(GeometryBufferType_TriangleIndices),
         &_counters->triangleIndices,
         context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractSelectedConnectionData),
-        LaunchConfig{launchSettings.numBlocks, 8},
-        data,
-        renderingData.getBuffer<ConnectionArrowVertexData>(GeometryBufferType_SelectedConnections),
-        renderingData.getCapacity(GeometryBufferType_SelectedConnections),
-        &_counters->connectionArrowVertices,
-        context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractAttackEventData),
-        LaunchConfig{launchSettings.numBlocks, 8},
-        data,
-        renderingData.getBuffer<AttackEventVertexData>(GeometryBufferType_AttackEvents),
-        renderingData.getCapacity(GeometryBufferType_AttackEvents),
-        &_counters->attackEventVertices,
-        context);
+    if (request.selectedConnections) {
+        launchKernelOnDefaultStream(
+            KERNEL(cudaExtractSelectedConnectionData),
+            LaunchConfig{launchSettings.numBlocks, 8},
+            data,
+            renderingData.getBuffer<ConnectionArrowVertexData>(GeometryBufferType_SelectedConnections),
+            renderingData.getCapacity(GeometryBufferType_SelectedConnections),
+            &_counters->connectionArrowVertices,
+            context);
+    }
+    if (request.attackEvents) {
+        launchKernelOnDefaultStream(
+            KERNEL(cudaExtractAttackEventData),
+            LaunchConfig{launchSettings.numBlocks, 8},
+            data,
+            renderingData.getBuffer<AttackEventVertexData>(GeometryBufferType_AttackEvents),
+            renderingData.getCapacity(GeometryBufferType_AttackEvents),
+            &_counters->attackEventVertices,
+            context);
+    }
     launchKernelOnDefaultStream(
         KERNEL(cudaExtractDetonationEventData),
         LaunchConfig{launchSettings.numBlocks, 8},

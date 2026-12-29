@@ -112,6 +112,11 @@ struct GeometryRequest
 {
     RealRect visibleWorldRect;
     ShadowGridLayout shadowGrid;
+
+    // Details that are only visible when zoomed in
+    bool smoothSolidOutlines = true;
+    bool selectedConnections = true;
+    bool attackEvents = true;
 };
 
 // Fixed point sums of the objects around a node of the shadow grid, each object is distributed bilinearly over the four nodes around it. The

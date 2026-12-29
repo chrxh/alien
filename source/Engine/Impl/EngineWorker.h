@@ -150,6 +150,12 @@ private:
     bool isReadyForTimesteps() const;  // The user interface would freeze if it waited for kernels that are still being compiled
     void pauseIfMemoryIsExhausted(std::function<void()> const& timestepFunc);
     void syncSimulationWithRenderingIfDesired();
+
+    // Browsers execute all commands of the GPU one after another. If the timesteps take long, the simulation and the rendering take turns, so
+    // that each frame shows a new timestep and waits for one at most.
+    bool areFramesDelayedByTimesteps() const;
+    void waitForNewTimesteps() const;
+
     void waitAndAllowAccess(std::chrono::microseconds const& duration);
     void measureTPS(uint64_t numTimesteps = 1);
     void slowdownTPS();

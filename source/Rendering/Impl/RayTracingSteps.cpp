@@ -80,27 +80,22 @@ _RayTracingSceneStep::_RayTracingSceneStep(RayTracingResources const& resources)
     : _RayTracingStep(resources, true, true)
 {}
 
-RayTracingPresentStep _RayTracingPresentStep::create(RayTracingResources const& resources)
+RayTracingMergeStep _RayTracingMergeStep::create(RayTracingResources const& resources, StepParameters const& parameters)
 {
-    return RayTracingPresentStep(new _RayTracingPresentStep(resources));
+    return RayTracingMergeStep(new _RayTracingMergeStep(resources, parameters));
 }
 
-void _RayTracingPresentStep::execute(ExecutionParameters parameters)
+void _RayTracingMergeStep::execute(ExecutionParameters parameters)
 {
-    auto commandBuffer = parameters._renderInfo.commandBuffer;
     auto& image = _resources->getOutput();
-    VulkanBarriers().add(image, ImageUsage::ShaderRead).record(commandBuffer);
-
-    prepareExecution(parameters);
-    _shader->setTexture("inputTexture1", image);
-    _shader->bind(commandBuffer, PipelineState{.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .colorFormat = parameters._target->color.format});
-    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
-    finishExecution(parameters);
+    VulkanBarriers().add(image, ImageUsage::ShaderRead).record(parameters._renderInfo.commandBuffer);
+    _shader->setTexture("rayTracingTexture", image);
+    _PostProcessingRenderStep::execute(parameters);
 
     _resources->finishFrame();
 }
 
-_RayTracingPresentStep::_RayTracingPresentStep(RayTracingResources const& resources)
-    : _RenderStep(StepParameters().shader(ShaderSources::RayTracingPresent))
+_RayTracingMergeStep::_RayTracingMergeStep(RayTracingResources const& resources, StepParameters const& parameters)
+    : _PostProcessingRenderStep(parameters)
     , _resources(resources)
 {}

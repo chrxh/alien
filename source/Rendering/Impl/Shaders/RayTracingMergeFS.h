@@ -2,26 +2,37 @@
 
 #include <string_view>
 
+#include <Rendering/Impl/Shaders/SharedFunctions.h>
+
 namespace Shaders
 {
-    // Merges the ray tracing, the morsels of its attack events and the rasterized objects, which replace the tissue when zoomed out. The
-    // morsels only add their light. Like the tissue, the rasterized objects absorb the background in high dynamic range and scatter the light
-    // of the radiation sources. The absorption in the output of the ray tracing is therefore decoded, combined with the one of the rasterized
-    // objects and encoded again, see getForeground in Shaders/RayTracingTissueCS.h.
+    // Merges the ray tracing and the rasterized objects, which replace the tissue when zoomed out. Like the tissue, the rasterized objects
+    // absorb the background in high dynamic range and scatter the light of the radiation sources. The absorption in the output of the ray
+    // tracing is therefore decoded, combined with the one of the rasterized objects and encoded again, see getForeground in
+    // Shaders/RayTracingTissueCS.h.
     std::string_view const RayTracingMergeFS = R"(
 #version 450
 out vec4 FragColor;
 
 in vec2 texCoord;
 
+uniform sampler2D rayTracingTexture;
+
+// Ground and rasterized objects
 uniform sampler2D inputTexture1;
-uniform sampler2D inputTexture2;
 uniform sampler2D inputTexture3;
-uniform sampler2D inputTexture4;
+uniform vec2 viewportSize;
+uniform vec2 worldSize;
+uniform float zoom;
+uniform bool borderlessRendering;
 uniform float objectGain;
 uniform float tissueVisibility;
 uniform float backgroundScale;
 
+// The objects still have to be turned into metaballs
+uniform bool objectMetaballs;
+
+)" METABALLS_GLSL R"(
 // Brightness of the rasterized objects above which they cover the background completely
 const float CoverageBrightness = 0.3;
 
@@ -65,14 +76,29 @@ vec3 decodeAbsorption(vec3 light, vec3 background)
 
 void main()
 {
-    float bloomScale = 1.0 / backgroundScale;
-    vec3 background = inverseToneMapping(texture(inputTexture4, texCoord).rgb);
-    vec4 rayTracingOutput = texture(inputTexture1, texCoord);
-    vec3 rayTracing = decodeAbsorption(rayTracingOutput.rgb * bloomScale, background);
-    vec3 attackEvents = texture(inputTexture2, texCoord).rgb * tissueVisibility;
-    vec3 objects = texture(inputTexture3, texCoord).rgb * objectGain;
+    // The rows of the ray traced picture run from the top to the bottom. Its first period is repeated in a borderless world, see
+    // Shaders/ModuloCopyFS.h.
+    vec2 rayTracingTexCoord = vec2(texCoord.x, 1.0 - texCoord.y);
+    if (borderlessRendering) {
+        vec2 period = worldSize * zoom / viewportSize;
+        rayTracingTexCoord -= period * floor(rayTracingTexCoord / period);
+    }
+    vec4 rayTracingOutput = texture(rayTracingTexture, rayTracingTexCoord);
 
+    vec3 objects = vec3(0.0);
+    if (tissueVisibility < 1.0) {
+        vec4 objectColor = texture(inputTexture3, texCoord);
+        objects = objectColor.rgb * (objectMetaballs ? getMetaballCoverage(objectColor.a) : 1.0) * objectGain;
+    }
     float brightness = max(objects.r, max(objects.g, objects.b));
+    if (brightness <= 0.0) {
+        FragColor = vec4(rayTracingOutput.rgb, 1.0);
+        return;
+    }
+
+    float bloomScale = 1.0 / backgroundScale;
+    vec3 background = inverseToneMapping(texture(inputTexture1, vec2(rayTracingTexCoord.x, 1.0 - rayTracingTexCoord.y)).rgb);
+    vec3 rayTracing = decodeAbsorption(rayTracingOutput.rgb * bloomScale, background);
     vec3 hue = objects / max(brightness, 1e-4);
     vec3 color = mix(vec3(dot(hue, vec3(0.2126, 0.7152, 0.0722))), hue, Saturation);
     vec3 transmittance = exp(-Absorption * (vec3(1.0) - color * 0.85));
@@ -83,7 +109,7 @@ void main()
     vec3 objectLight = (objects * ObjectBrightness + sourceLight) * bloomScale - background * coverage * (vec3(1.0) - transmittance);
 
     vec3 light = rayTracing + objectLight * (1.0 - tissueVisibility);
-    FragColor = vec4(encodeAbsorption(light, background) * backgroundScale + attackEvents, 1.0);
+    FragColor = vec4(encodeAbsorption(light, background) * backgroundScale, 1.0);
 }
 )";
 }

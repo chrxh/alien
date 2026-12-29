@@ -51,6 +51,13 @@ namespace
     auto constexpr ThreadsPerIrradianceNode = 16;
     auto constexpr ThreadsPerIrradianceGroup = 64;
 
+    // The soft clouds of the particles and the glow are rendered at a lower resolution
+    auto constexpr CloudResolutionDivisor = 2;
+    auto constexpr GlowResolutionDivisor = 2;
+
+    // The smoothing of the outlines shifts the particles by less than a pixel below this zoom factor, see cudaSmoothSolidOutlines
+    auto constexpr MinZoomFactorForSolidOutlines = 1.5f;
+
     // The animations of the food have periods of powers of two time steps. Their time remains an exact float.
     auto constexpr AnimationPeriod = uint64_t(1) << 16;
 }
@@ -200,7 +207,14 @@ void SimulationRenderer::updateGeometry(RenderView const& view)
     auto parameters = simulationFacade->getSimulationParameters();
     _rayTracingLayout = isRayTracingActive(parameters) ? RayTracingLayout::calc(view, parameters, simulationFacade->getWorldSize()) : RayTracingLayout();
     simulationFacade->tryCopyBuffersFromCudaToRenderer(
-        _geometryBuffers, {.visibleWorldRect = view.visibleWorldRect, .shadowGrid = _rayTracingLayout.shadowGrid});
+        _geometryBuffers,
+        {
+            .visibleWorldRect = view.visibleWorldRect,
+            .shadowGrid = _rayTracingLayout.shadowGrid,
+            .smoothSolidOutlines = view.zoomFactor > MinZoomFactorForSolidOutlines,
+            .selectedConnections = _SelectedConnectionRenderStep::isVisible(view),
+            .attackEvents = _AttackEventRenderStep::isVisible(view),
+        });
 }
 
 bool SimulationRenderer::isRayTracingActive(SimulationParameters const& parameters) const
@@ -240,14 +254,18 @@ RenderGraph const& SimulationRenderer::selectGraph(RenderView const& view, Simul
 namespace
 {
     // The levels of the glow are blurred little while they are magnified again
-    auto constexpr GlowUpscaleBlurStrength = 0.12f / 8;
+    auto constexpr GlowUpscaleBlurStrength = 0.015f * GlowResolutionDivisor;
 
-    // Number of blur repetitions and blur strengths is based on zoom level to balance performance and quality.
+    // Limits of the horizontal blur radius in pixels of the screen
+    auto constexpr MaxBlurRadius = 20.0f;
+    auto constexpr MaxGlowBlurRadius = MaxBlurRadius * GlowResolutionDivisor;
+
+    // The number of levels of the glow and the blur strengths are based on the zoom level to balance performance and quality.
     // The screen zoom factor is used so that a picture rendered at a higher resolution keeps the same appearance.
     float getGlowBlurStrength(RenderView const& view)
     {
         auto zoom = view.getScreenZoomFactor();
-        float strength = 0.035f;
+        float strength = 0.035f * GlowResolutionDivisor;
         if (zoom < 100.0f) {
             strength *= 3.5f;
         }
@@ -271,10 +289,10 @@ namespace
         return UniformValueMap{{"strength", getGlowBlurStrength(view)}};
     }
 
-    int getBlurRepetitions(RenderView const& view)
+    int getNumGlowLevels(RenderView const& view)
     {
         auto zoom = view.getScreenZoomFactor();
-        auto result = 9;
+        auto result = 8;
         if (zoom < 100.0f) {
             --result;
         }
@@ -305,9 +323,14 @@ namespace
         return getBlurRadius(uniforms, view) < 1.0f;
     }
 
-    bool isModuloCopyPassThrough(UniformValueMap const& uniforms, RenderView const&)
+    // The view shows at most one period of the world
+    bool isModuloCopyPassThrough(UniformValueMap const& uniforms, RenderView const& view)
     {
-        return std::get<int>(uniforms.at("borderlessRendering")) == 0;
+        if (std::get<int>(uniforms.at("borderlessRendering")) == 0) {
+            return true;
+        }
+        auto period = toRealVector2D(_SimulationFacade::get()->getWorldSize()) * view.zoomFactor;
+        return toFloat(view.viewSize.x) <= period.x && toFloat(view.viewSize.y) <= period.y;
     }
 
     bool isGridLinesPassThrough(UniformValueMap const& uniforms, RenderView const&)
@@ -315,19 +338,14 @@ namespace
         return std::get<int>(uniforms.at("gridLines")) == 0;
     }
 
-    bool isZoomBrightnessCorrectionPassThrough(UniformValueMap const& uniforms, RenderView const& view)
-    {
-        return view.zoomFactor / view.renderScale * std::get<float>(uniforms.at("strength")) >= 1.0f;
-    }
-
     bool isOrganicSurfacePassThrough(UniformValueMap const& uniforms, RenderView const&)
     {
         return std::get<float>(uniforms.at("effectStrength")) <= 0.0f;
     }
 
-    // The levels of the glow lie around the center of their targets, each downsampling halves their extent, see Shaders/DownSamplerFS.h,
-    // each upsampling doubles it. The blurs widen them by their radius, see Shaders/BlurHorizontalFS.h. Outside of the extent of a level plus
-    // the margin, the targets are black, as the sampled texels are.
+    // The levels of the glow lie around the center of their targets. The first one has half their extent, see Shaders/GlowSourceFS.h, each
+    // downsampling halves it, see Shaders/DownSamplerFS.h, each upsampling doubles it. The blurs widen them by their radius, see
+    // Shaders/BlurHorizontalFS.h. Outside of the extent of a level plus the margin, the targets are black, as the sampled texels are.
     VkRect2D getGlowRect(RenderView const& view, float levelScale, float margin)
     {
         auto const& size = view.viewSize;
@@ -352,7 +370,7 @@ namespace
         return 1.0f / toFloat(1 << level);
     }
 
-    std::optional<VkRect2D> getGlowFirstDownsamplingRect(UniformValueMap const&, RenderView const& view, int)
+    std::optional<VkRect2D> getGlowSourceRect(UniformValueMap const&, RenderView const& view, int)
     {
         return getGlowRect(view, getLevelScale(1), 2.0f);
     }
@@ -368,10 +386,10 @@ namespace
         return getGlowRect(view, getLevelScale(repetition + 1), 2.0f * getGlowBlurRadius(view, getGlowBlurStrength(view)) + 4.0f);
     }
 
-    // The repetition j of the upscaling magnifies the level n - j into the level n - j - 1, where n is the number of levels below the original
+    // The repetition j of the upscaling magnifies the level n - j into the level n - j - 1, where n is the number of levels
     std::optional<VkRect2D> getGlowUpsamplingRect(UniformValueMap const&, RenderView const& view, int repetition)
     {
-        auto numLevels = getBlurRepetitions(view);
+        auto numLevels = getNumGlowLevels(view);
         auto margin = getGlowBlurRadius(view, getGlowBlurStrength(view)) + 4.0f;
         for ([[maybe_unused]] auto previousRepetition : std::views::iota(0, repetition + 1)) {
             margin = 2.0f * margin + 2.0f + getGlowBlurRadius(view, GlowUpscaleBlurStrength);
@@ -404,20 +422,27 @@ namespace
         return _PostProcessingRenderStep::create(parameters.shader(shader).addUniform("zoomDependent", true).passThroughFunc(isBlurPassThrough));
     }
 
-    RenderStep createModuloCopyStep()
+    RenderStep createModuloCopyStep(int resolutionDivisor = 1)
     {
-        return _PostProcessingRenderStep::create(
-            StepParameters().shader(ShaderSources::ModuloCopy).uniformFunc(getModuloUniforms).passThroughFunc(isModuloCopyPassThrough));
+        return _PostProcessingRenderStep::create(StepParameters()
+                                                     .shader(ShaderSources::ModuloCopy)
+                                                     .resolutionDivisor(resolutionDivisor)
+                                                     .uniformFunc(getModuloUniforms)
+                                                     .passThroughFunc(isModuloCopyPassThrough));
     }
 
-    // Inputs: glow, scene and its bright regions
-    UniformValueMap getBloomMergeUniforms(SimulationParameters const& parameters, RenderView const&)
+    RenderSequence createForwardSequence(int outputOfPreviousBlock)
+    {
+        return RenderSequence().steps({_ForwardRenderStep::create(StepParameters().previousTargetSelection(outputOfPreviousBlock))});
+    }
+
+    UniformValueMap getFinalMergeUniforms(SimulationParameters const& parameters, RenderView const&)
     {
         auto glow = parameters.glow.value;
         return UniformValueMap{
-            {"colorFactor1", glow * GlowWeight},
-            {"colorFactor2", SceneWeight},
-            {"colorFactor3", (ReferenceGlow - glow) * GlowWeight},
+            {"glowWeight", glow * GlowWeight},
+            {"sceneWeight", SceneWeight},
+            {"brightRegionsWeight", (ReferenceGlow - glow) * GlowWeight},
         };
     }
 
@@ -433,19 +458,33 @@ namespace
         return std::lerp(2.0f, 1.3f, getOrganicFadeIn(view));
     }
 
-    UniformValueMap getObjectMergeUniforms(SimulationParameters const&, RenderView const& view)
+    // The organic surface needs the metaballs of the objects as input, otherwise the merge takes over the metaballs
+    bool isMetaballsPassThrough(UniformValueMap const&, RenderView const& view)
     {
-        return UniformValueMap{{"colorFactor2", getObjectGain(view)}};
+        return getOrganicFadeIn(view) <= 0.0f;
     }
 
-    // Zoomed out, the rasterized objects replace the ray traced tissue and its attack events
-    UniformValueMap getRayTracingMergeUniforms(SimulationParameters const&, RenderView const& view)
+    UniformValueMap getObjectMergeUniforms(SimulationParameters const& parameters, RenderView const& view)
     {
         return UniformValueMap{
             {"objectGain", getObjectGain(view)},
-            {"tissueVisibility", _RayTracingResources::getTissueVisibility(view)},
-            {"backgroundScale", _RayTracingResources::getBackgroundScale()},
+            {"objectMetaballs", isMetaballsPassThrough({}, view)},
         };
+    }
+
+    // Zoomed out, the rasterized objects replace the ray traced tissue and its attack events
+    UniformValueMap getRayTracingMergeUniforms(SimulationParameters const& parameters, RenderView const& view)
+    {
+        auto result = getObjectMergeUniforms(parameters, view);
+        result.emplace("tissueVisibility", _RayTracingResources::getTissueVisibility(view));
+        result.emplace("backgroundScale", _RayTracingResources::getBackgroundScale());
+        result.emplace("borderlessRendering", parameters.borderlessRendering.value);
+        return result;
+    }
+
+    UniformValueMap getRayTracingAttackEventUniforms(SimulationParameters const&, RenderView const& view)
+    {
+        return UniformValueMap{{"visibility", _RayTracingResources::getTissueVisibility(view)}};
     }
 
     UniformValueMap getOrganicSurfaceUniforms(SimulationParameters const&, RenderView const& view)
@@ -494,9 +533,10 @@ namespace
                                                   .addUniform("cellBrightness", cellBrightness)
                                                   .previousTargetSelection(0)),
             createModuloCopyStep(),
-            createBlurStep(ShaderSources::BlurHorizontal, StepParameters().addUniform("strength", 0.1f)),
+            createBlurStep(ShaderSources::BlurHorizontal, StepParameters().addUniform("strength", 0.1f).addUniform("maxRadius", MaxBlurRadius)),
             createBlurStep(ShaderSources::BlurVertical, StepParameters().addUniform("strength", 0.1f)),
-            _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Metaballs).addUniform("coverageDensity", coverageDensity)),
+            _PostProcessingRenderStep::create(
+                StepParameters().shader(ShaderSources::Metaballs).addUniform("coverageDensity", coverageDensity).passThroughFunc(isMetaballsPassThrough)),
             _PostProcessingRenderStep::create(StepParameters()
                                                   .shader(ShaderSources::OrganicSurface)
                                                   .uniformFunc(getOrganicSurfaceUniforms)
@@ -519,9 +559,10 @@ namespace
         });
     }
 
-    void append(RenderBlocks& blocks, RenderBlocks&& otherBlocks)
+    template <typename T>
+    void append(std::vector<T>& elements, std::vector<T>&& otherElements)
     {
-        std::ranges::move(otherBlocks, std::back_inserter(blocks));
+        std::ranges::move(otherElements, std::back_inserter(elements));
     }
 
     // The particles of a glowing fluid layer, see Shaders/FluidParticleVS.h
@@ -532,199 +573,98 @@ namespace
         EnergyParticlesAndGlowCores,
     };
 
-    RenderStep createFluidParticleStep(FluidParticleSelection selection, bool onBackground)
+    // Two outputs: the clouds and the cores of the particles
+    RenderBlock createFluidParticleSequences(FluidParticleSelection selection)
     {
-        return _FluidParticleRenderStep::create(StepParameters()
-                                                    .shader(ShaderSources::FluidParticle)
-                                                    .addUniform("onBackground", onBackground)
-                                                    .addUniform("particleSelection", static_cast<int>(selection)));
-    }
-
-    // The first step of a sequence reads the first output of the previous block, another output is selected beforehand
-    std::vector<RenderStep> readOutput(int outputIndex, std::vector<RenderStep> steps)
-    {
-        if (outputIndex > 0) {
-            steps.insert(steps.begin(), _ForwardRenderStep::create(StepParameters().previousTargetSelection(outputIndex)));
-        }
-        return steps;
-    }
-
-    // Each selection of fluid particles is blurred into a glowing layer of its own, so that the clouds of one selection do not lift those of
-    // another above the threshold of the metaballs. The layers are rendered side by side and add up in the merge, which takes two at most.
-    RenderBlocks createFluidParticleBlocks(std::vector<FluidParticleSelection> const& selections)
-    {
-        CHECK(selections.size() <= 2);
-
-        RenderBlock particleBlock;
-        RenderBlock downscaleBlock;
-        RenderBlock upscaleBlock;
-        for (auto const& [index, selection] : std::views::enumerate(selections)) {
-            auto layer = toInt(index);
-            particleBlock.emplace_back(RenderSequence().steps({createFluidParticleStep(selection, true), createModuloCopyStep()}));
-            downscaleBlock.emplace_back(RenderSequence().repetitions(1).steps(readOutput(
-                layer,
-                {
-                    createBlurStep(ShaderSources::BlurHorizontal, StepParameters().addUniform("strength", 0.1f)),
-                    createBlurStep(ShaderSources::BlurVertical, StepParameters().addUniform("strength", 0.1f)),
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::DownSampler).addUniform("scale", 0.5f)),
-                })));
-            downscaleBlock.emplace_back(RenderSequence().steps({createFluidParticleStep(selection, false)}));
-            upscaleBlock.emplace_back(RenderSequence().repetitions(1).steps(readOutput(
-                2 * layer,
-                {
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::UpSampler).addUniform("scale", 2.0f)),
-                    createBlurStep(ShaderSources::BlurHorizontal, StepParameters().addUniform("strength", 0.1f)),
-                    createBlurStep(ShaderSources::BlurVertical, StepParameters().addUniform("strength", 0.1f)),
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Metaballs)),
-                })));
-            upscaleBlock.emplace_back(RenderSequence().steps({
-                _ForwardRenderStep::create(StepParameters().previousTargetSelection(2 * layer + 1)),
-            }));
-        }
-        return RenderBlocks{
-
-            // Render block: Render fluid particles of each layer
-            particleBlock,
-
-            // Render block: Two outputs for each layer: Downscale blur for fluid particles and their cores
-            downscaleBlock,
-
-            // Render block: Two outputs for each layer: Upscale blur for fluid particles and their cores
-            upscaleBlock,
-
-            // Render block: Merge fluid particles for bloom
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::MergeMax).addUniform("colorFactor1", 0.8f)),
-                    _PostProcessingRenderStep::create(StepParameters()
-                                                          .shader(ShaderSources::ZoomBrightnessCorrection)
-                                                          .addUniform("strength", 8.0f)
-                                                          .passThroughFunc(isZoomBrightnessCorrectionPassThrough)),
-                }),
-            },
+        auto createStep = [&](bool onBackground, int resolutionDivisor) {
+            return _FluidParticleRenderStep::create(StepParameters()
+                                                        .shader(ShaderSources::FluidParticle)
+                                                        .resolutionDivisor(resolutionDivisor)
+                                                        .addUniform("onBackground", onBackground)
+                                                        .addUniform("particleSelection", static_cast<int>(selection)));
+        };
+        return RenderBlock{
+            RenderSequence().steps({createStep(true, CloudResolutionDivisor), createModuloCopyStep(CloudResolutionDivisor)}),
+            RenderSequence().steps({createStep(false, 1)}),
         };
     }
 
-    // Detonation flashes, a blurred copy of the bright regions, the original and its bright regions remain for the merge
-    RenderBlocks createDetonationAndBloomBlocks()
+    std::vector<RenderStep> createBackgroundSteps()
     {
+        return {
+            _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Background).uniformFunc(getBackgroundUniforms)),
+            _LocationRenderStep::create(StepParameters().shader(ShaderSources::Location).previousTargetSelection(0)),
+            _PostProcessingRenderStep::create(
+                StepParameters().shader(ShaderSources::GridLines).uniformFunc(getGridLinesUniforms).passThroughFunc(isGridLinesPassThrough)),
+        };
+    }
+
+    // Inputs: the scene and the background, which is added after the glow and the tone mapping, so that it keeps its color and does not glow
+    RenderBlocks createGlowAndBackgroundBlocks(ImFont* labelFont)
+    {
+        auto getNumGlowRepetitions = [](RenderView const& view) { return getNumGlowLevels(view) - 1; };
+        auto glowParameters = StepParameters().resolutionDivisor(GlowResolutionDivisor);
         return RenderBlocks{
 
-            // Render block: Two outputs: Detonation flashes lighting the scene and the scene
+            // Render block: Three outputs: the first level of the glow, the scene and the background
             RenderBlock{
                 RenderSequence().steps({
-                    _DetonationEventRenderStep::create(StepParameters().shader(ShaderSources::DetonationEvent)),
+                    _PostProcessingRenderStep::create(StepParameters(glowParameters).shader(ShaderSources::GlowSource).renderAreaFunc(getGlowSourceRect)),
                 }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
+                createForwardSequence(0),
+                createForwardSequence(1),
             },
 
-            // Render block: Add detonation flashes to the scene
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::MergeAdditive).addUniform("colorFactor1", 1.0f).addUniform("colorFactor2", 1.0f)),
-                }),
-            },
-
-            // Render block: Two outputs: Threshold and original
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Threshold)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
-            },
-
-            // Render block: Three outputs: threshold at half the resolution, original and threshold
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::DownSampler).addUniform("scale", 1.0f / 2.0f).renderAreaFunc(getGlowFirstDownsamplingRect)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(1)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                })},
-
-            // Render block: Three outputs: downscale blur, original and threshold. The threshold is not blurred before its first downsampling,
-            // since the blurs of the smaller levels widen the glow far more.
+            // Render block: Three outputs: the last level of the glow, the scene and the background
             RenderBlock{
                 RenderSequence()
-                    .repetitions([](RenderView const& view) { return getBlurRepetitions(view) - 1; })
+                    .repetitions(getNumGlowRepetitions)
                     .steps({
-                        createBlurStep(ShaderSources::BlurHorizontal, StepParameters().uniformFunc(getBlurStrength).renderAreaFunc(getGlowBlurRect)),
-                        createBlurStep(ShaderSources::BlurVertical, StepParameters().uniformFunc(getBlurStrength).renderAreaFunc(getGlowBlurRect)),
-                        _PostProcessingRenderStep::create(
-                            StepParameters().shader(ShaderSources::DownSampler).addUniform("scale", 1.0f / 2.0f).renderAreaFunc(getGlowDownsamplingRect)),
-                    }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(1)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(2)),
-                })},
-
-            // Render block: Three outputs: upscale blur, original and threshold
-            RenderBlock{
-                RenderSequence()
-                    .repetitions(getBlurRepetitions)
-                    .steps({
-                        _PostProcessingRenderStep::create(
-                            StepParameters().shader(ShaderSources::UpSampler).addUniform("scale", 2.0f).renderAreaFunc(getGlowUpsamplingRect)),
                         createBlurStep(
                             ShaderSources::BlurHorizontal,
-                            StepParameters().addUniform("strength", GlowUpscaleBlurStrength).renderAreaFunc(getGlowUpsamplingRect)),
+                            StepParameters(glowParameters)
+                                .uniformFunc(getBlurStrength)
+                                .addUniform("maxRadius", MaxGlowBlurRadius)
+                                .renderAreaFunc(getGlowBlurRect)),
+                        createBlurStep(
+                            ShaderSources::BlurVertical, StepParameters(glowParameters).uniformFunc(getBlurStrength).renderAreaFunc(getGlowBlurRect)),
+                        _PostProcessingRenderStep::create(StepParameters(glowParameters)
+                                                              .shader(ShaderSources::DownSampler)
+                                                              .addUniform("scale", 1.0f / 2.0f)
+                                                              .renderAreaFunc(getGlowDownsamplingRect)),
+                    }),
+                createForwardSequence(1),
+                createForwardSequence(2),
+            },
+
+            // Render block: Three outputs: the whole glow with the extent of the first level, the scene and the background with the selection
+            RenderBlock{
+                RenderSequence()
+                    .repetitions(getNumGlowRepetitions)
+                    .steps({
+                        _PostProcessingRenderStep::create(
+                            StepParameters(glowParameters).shader(ShaderSources::UpSampler).addUniform("scale", 2.0f).renderAreaFunc(getGlowUpsamplingRect)),
+                        createBlurStep(
+                            ShaderSources::BlurHorizontal,
+                            StepParameters(glowParameters)
+                                .addUniform("strength", GlowUpscaleBlurStrength)
+                                .addUniform("maxRadius", MaxGlowBlurRadius)
+                                .renderAreaFunc(getGlowUpsamplingRect)),
                         createBlurStep(
                             ShaderSources::BlurVertical,
-                            StepParameters().addUniform("strength", GlowUpscaleBlurStrength).renderAreaFunc(getGlowUpsamplingRect)),
+                            StepParameters(glowParameters).addUniform("strength", GlowUpscaleBlurStrength).renderAreaFunc(getGlowUpsamplingRect)),
                     }),
+                createForwardSequence(1),
                 RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(1)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(2)),
-                })},
-        };
-    }
-
-    // The background is added after the bloom and the tone mapping, so that it keeps its color and does not glow
-    RenderBlocks createToneMappingAndBackgroundBlocks(ImFont* labelFont)
-    {
-        return RenderBlocks{
-
-            // Render block: Merge and tone mapping
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::MergeAdditive).uniformFunc(getBloomMergeUniforms)),
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::ToneMapping)),
-                }),
-            },
-
-            // Render block: Background
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Background).uniformFunc(getBackgroundUniforms)),
-                    _LocationRenderStep::create(StepParameters().shader(ShaderSources::Location).previousTargetSelection(0)),
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::GridLines).uniformFunc(getGridLinesUniforms).passThroughFunc(isGridLinesPassThrough)),
-                    _SelectedObjectRenderStep::create(StepParameters().shader(ShaderSources::SelectedObject).previousTargetSelection(0)),
+                    _SelectedObjectRenderStep::create(StepParameters().shader(ShaderSources::SelectedObject).previousTargetSelection(2)),
                     createModuloCopyStep(),
                 }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
             },
 
-            // Render block: Merge background and foreground
+            // Render block: Merge glow, scene and background
             RenderBlock{
                 RenderSequence().steps({
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::MergeAdditive).addUniform("colorFactor1", 1.0f).addUniform("colorFactor2", 1.0f)),
+                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::FinalMerge).uniformFunc(getFinalMergeUniforms)),
                     _SelectedConnectionRenderStep::create(StepParameters().shader(ShaderSources::SelectedConnection).previousTargetSelection(0)),
                     _CellTypeOverlayRenderStep::create(StepParameters().shader(ShaderSources::CellTypeOverlay).previousTargetSelection(0), labelFont),
                     _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::DeNoise)),
@@ -736,50 +676,29 @@ namespace
 
 void SimulationRenderer::createRasterGraph(ImFont* labelFont)
 {
-    // The energy particles form the same clouds as in the ray tracing, where the fluids do not lift them above the threshold of the metaballs
-    auto blocks = createFluidParticleBlocks({FluidParticleSelection::Fluids, FluidParticleSelection::EnergyParticles});
-    append(
-        blocks,
-        RenderBlocks{
+    // Each selection of particles forms a layer of its own, so that the clouds of the fluids do not lift those of the energy particles above the
+    // threshold of the metaballs. The energy particles thus form the same clouds as in the ray tracing.
+    RenderBlock layerBlock;
+    append(layerBlock, createFluidParticleSequences(FluidParticleSelection::Fluids));
+    append(layerBlock, createFluidParticleSequences(FluidParticleSelection::EnergyParticles));
+    layerBlock.emplace_back(createObjectSequence(1.0f, 1.0f, MetaballDensity::Brightness));
+    RenderBlocks blocks{
 
-            // Render block: Render objects in different sequences
-            RenderBlock{
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
-                createObjectSequence(1.0f, 1.0f, MetaballDensity::Brightness),
-            },
+        // Render block: Five outputs: clouds and cores of both layers of particles and the objects
+        layerBlock,
 
-            // Render block: Merge fluid, connections and objects sequence
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::MergeAdditive).addUniform("colorFactor1", 1.0f).uniformFunc(getObjectMergeUniforms)),
-                }),
-            },
-
-            // Render block: Two outputs: The morsels of the attack events and the scene. The morsels are not processed like the objects, whose
-            // blur would wipe them out.
-            RenderBlock{
-                RenderSequence().steps({
-                    _AttackEventRenderStep::create(StepParameters().shader(ShaderSources::AttackEvent)),
-                    createModuloCopyStep(),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
-            },
-
-            // Render block: Add the morsels to the scene
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::MergeAdditive).addUniform("colorFactor1", 1.0f).addUniform("colorFactor2", 1.0f)),
-                }),
-            },
-        });
-    append(blocks, createDetonationAndBloomBlocks());
-    append(blocks, createToneMappingAndBackgroundBlocks(labelFont));
+        // Render block: Two outputs: the scene and the background. The morsels of the attack events are not processed like the objects, whose blur
+        // would wipe them out.
+        RenderBlock{
+            RenderSequence().steps({
+                _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::FluidMerge).uniformFunc(getObjectMergeUniforms)),
+                _AttackEventRenderStep::create(StepParameters().shader(ShaderSources::AttackEvent).addUniform("visibility", 1.0f).previousTargetSelection(0)),
+                _DetonationEventRenderStep::create(StepParameters().shader(ShaderSources::DetonationEvent)),
+            }),
+            RenderSequence().steps(createBackgroundSteps()),
+        },
+    };
+    append(blocks, createGlowAndBackgroundBlocks(labelFont));
     _rasterGraph = std::make_shared<_RenderGraph>(std::move(blocks), _geometryBuffers);
 }
 
@@ -878,7 +797,7 @@ namespace
     }
 
     // The ray tracing steps compute into the shared resources, see RayTracingSteps.h
-    RenderSequence createRayTracingSequence(RayTracingResources const& resources)
+    std::vector<RenderStep> createRayTracingSteps(RayTracingResources const& resources)
     {
         using enum RayTracingResource;
         using enum RayTracingAccess;
@@ -1025,10 +944,8 @@ namespace
                         .dispatchSize(perPixel)
                         .antiAliasing(true)
                         .accesses({{SceneColor, Read}, {PreviousAntiAliased, Read}, {AntiAliased, ReadWrite}})),
-                _RayTracingPresentStep::create(resources),
-                createModuloCopyStep(),
             });
-        return RenderSequence().steps(steps);
+        return steps;
     }
 }
 
@@ -1037,46 +954,40 @@ void SimulationRenderer::createRayTracingGraph(ImFont* labelFont)
     _rayTracingResources = _RayTracingResources::create();
 
     // The ray tracing renders the fluids itself as gas, the energy particles and the cores of glowing fluids keep the look of the rasterized view
-    auto blocks = createFluidParticleBlocks({FluidParticleSelection::EnergyParticlesAndGlowCores});
+    auto particleBlock = createFluidParticleSequences(FluidParticleSelection::EnergyParticlesAndGlowCores);
+    particleBlock.emplace_back(RenderSequence().steps(createBackgroundSteps()));
+
+    // The merge adds the ray traced picture to the scene
+    auto sceneSteps = createRayTracingSteps(_rayTracingResources);
     append(
-        blocks,
-        RenderBlocks{
-
-            // Render block: Two outputs: The background as ground and the energy particles
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::Background).uniformFunc(getBackgroundUniforms)),
-                    _LocationRenderStep::create(StepParameters().shader(ShaderSources::Location).previousTargetSelection(0)),
-                    _PostProcessingRenderStep::create(
-                        StepParameters().shader(ShaderSources::GridLines).uniformFunc(getGridLinesUniforms).passThroughFunc(isGridLinesPassThrough)),
-                }),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
-            },
-
-            // Render block: Four outputs: Ray tracing of the objects on the ground, the morsels of its attack events, the rasterized objects,
-            // which replace the ray tracing when zoomed out, and the ground, which they absorb like the tissue
-            RenderBlock{
-                createRayTracingSequence(_rayTracingResources),
-                RenderSequence().steps({
-                    _AttackEventRenderStep::create(StepParameters().shader(ShaderSources::AttackEvent)),
-                    createModuloCopyStep(),
-                }),
-                createObjectSequence(RayTracedSolidBrightness, RayTracedCellBrightness, MetaballDensity::Coverage),
-                RenderSequence().steps({
-                    _ForwardRenderStep::create(StepParameters().previousTargetSelection(0)),
-                }),
-            },
-
-            // Render block: Merge ray tracing, attack events and rasterized objects
-            RenderBlock{
-                RenderSequence().steps({
-                    _PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::RayTracingMerge).uniformFunc(getRayTracingMergeUniforms)),
-                }),
-            },
+        sceneSteps,
+        std::vector<RenderStep>{
+            _RayTracingMergeStep::create(_rayTracingResources, StepParameters().shader(ShaderSources::RayTracingMerge).uniformFunc(getRayTracingMergeUniforms)),
+            _AttackEventRenderStep::create(
+                StepParameters().shader(ShaderSources::AttackEvent).uniformFunc(getRayTracingAttackEventUniforms).previousTargetSelection(0)),
+            _DetonationEventRenderStep::create(StepParameters().shader(ShaderSources::DetonationEvent)),
         });
-    append(blocks, createDetonationAndBloomBlocks());
-    append(blocks, createToneMappingAndBackgroundBlocks(labelFont));
+    RenderBlocks blocks{
+
+        // Render block: Three outputs: clouds and cores of the particles and the background
+        particleBlock,
+
+        // Render block: Three outputs: the background as ground, the particles and the rasterized objects, which replace the ray traced tissue when
+        // zoomed out
+        RenderBlock{
+            createForwardSequence(2),
+            RenderSequence().steps({_PostProcessingRenderStep::create(StepParameters().shader(ShaderSources::FluidMerge))}),
+            createObjectSequence(RayTracedSolidBrightness, RayTracedCellBrightness, MetaballDensity::Coverage).skipFunc([](RenderView const& view) {
+                return _RayTracingResources::getTissueVisibility(view) >= 1.0f;
+            }),
+        },
+
+        // Render block: Two outputs: the scene and the background
+        RenderBlock{
+            RenderSequence().steps(sceneSteps),
+            createForwardSequence(0),
+        },
+    };
+    append(blocks, createGlowAndBackgroundBlocks(labelFont));
     _rayTracingGraph = std::make_shared<_RenderGraph>(std::move(blocks), _geometryBuffers);
 }

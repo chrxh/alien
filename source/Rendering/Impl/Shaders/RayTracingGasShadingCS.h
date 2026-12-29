@@ -80,7 +80,7 @@ vec3 shadeGas(vec2 position, vec3 background, vec3 sourceLight)
     saturatedHue *= min(luminance(hue) / max(luminance(saturatedHue), 1e-4), NebulaMaxLuminanceGain);
     float core = NebulaCoreWeight * smoothstep(NebulaCoreStart, NebulaCoreEnd, thickness);
     vec3 nebulaColor = mix(saturatedHue, NebulaCoreColor, core);
-    float edge = smoothstep(0.1, 0.5, length(getThicknessGradient(position))) * coverage;
+    float edge = coverage > 0.0 ? smoothstep(0.1, 0.5, length(getThicknessGradient(position))) * coverage : 0.0;
     vec3 nebula = brightness * nebulaColor * (1.0 + NebulaEdgeGlow * edge);
 
     // The light of many cells, for example along chains of cells, would outshine the gas, hence it is limited. The simulation parameter

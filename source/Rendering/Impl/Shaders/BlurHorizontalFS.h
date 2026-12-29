@@ -16,6 +16,7 @@ uniform float zoom;
 uniform float strength;
 uniform bool zoomDependent;
 uniform float renderScale;
+uniform float maxRadius;
 
 void main()
 {
@@ -23,7 +24,7 @@ void main()
     vec4 result = vec4(0.0);
     float totalWeight = 0.0;
     float blurRadius = zoomDependent ? zoom * strength : strength * renderScale;
-    blurRadius = min(blurRadius, 20.0 * renderScale);
+    blurRadius = min(blurRadius, maxRadius * renderScale);
     
     if (blurRadius < 1.0) {
         FragColor = texture(inputTexture1, texCoord);

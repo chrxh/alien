@@ -47,7 +47,11 @@ const float MinEnergyCloudIntensity = 0.2;
 // cores and points of a few pixels stay round.
 const float ElongationPerSpeed = 2.5;
 const float MaxElongation = 5.0;
-const float MinElongatedSize = 3.0;
+const float MinElongatedSize = 1.5;
+
+// The clouds are rendered at a lower resolution. Small ones are widened by about one pixel while they keep their light, so that they do not
+// flicker when they move across the pixels.
+const float CloudFilterSize = 2.0;
 
 void main()
 {
@@ -60,6 +64,10 @@ void main()
     bool hidden = particleSelection == Selection_Fluids ? energyParticle
         : particleSelection == Selection_EnergyParticles ? !energyParticle
         : !energyParticle && (onBackground || glowCoreVisibility <= 0.0);
+
+    // Zoomed out, only glowing cores remain
+    float coreVisibility = clamp((screenZoom - CoreHiddenZoom) / (CoreDetailZoom - CoreHiddenZoom), 0.0, 1.0);
+    hidden = hidden || (!onBackground && max(coreVisibility, glow * glowCoreVisibility) <= 0.0);
     if (hidden) {
         gl_Position = vec4(-2.0, -2.0, -2.0, 1.0);
         gl_PointSize = 0.0;
@@ -75,12 +83,10 @@ void main()
     gl_Position = vec4(ndc, 0.0, 1.0);
 
     float ballSize;
-    float coreVisibility = 1.0;
     if (onBackground) {
         ballSize = 15.0;
     } else {
         ballSize = screenZoom < CoreDetailZoom ? 0.0 : 0.2;
-        coreVisibility = clamp((screenZoom - CoreHiddenZoom) / (CoreDetailZoom - CoreHiddenZoom), 0.0, 1.0);
     }
 
     if (onBackground) {
@@ -107,9 +113,14 @@ void main()
         float speed = length(aVel);
         if (speed > 1e-4) {
             vAxis = vec2(aVel.x, -aVel.y) / speed;
-            vElongation = mix(1.0, min(1.0 + ElongationPerSpeed * speed, MaxElongation), smoothstep(1.0, MinElongatedSize, size));
+            vElongation = mix(1.0, min(1.0 + ElongationPerSpeed * speed, MaxElongation), smoothstep(0.5, MinElongatedSize, size));
             size *= sqrt(vElongation);
         }
+    }
+    if (onBackground) {
+        float filteredSize = sqrt(size * size + CloudFilterSize * CloudFilterSize);
+        vColor *= size * size / (filteredSize * filteredSize);
+        size = filteredSize;
     }
     gl_PointSize = size;
 }

@@ -22,7 +22,6 @@ in float vFieldParam2[];
 flat in int vColored[];
 
 out vec3 gColor;
-out vec2 gWorldPos;
 flat out int gShapeType;
 out float gDimension1;
 out float gDimension2;
@@ -32,19 +31,22 @@ flat out int gFieldType;
 out float gFieldParam1;
 out float gFieldParam2;
 flat out int gColored;
-out vec2 gQuadCoord;  // Coordinates within the quad, from -0.5 to 0.5
+out vec2 gOffset;  // From the center in world coordinates
 
 uniform vec2 viewportSize;
 uniform float zoom;
 uniform float renderScale;
+uniform vec2 worldSize;
+uniform bool borderlessRendering;
 
 // Outputs are undefined after EmitVertex, so each vertex sets all of them
-void emitVertex(vec4 position, vec2 quadCoord)
+void emitVertex(vec2 offset)
 {
-    gl_Position = position;
-    gQuadCoord = quadCoord;
+    // The y axis of the normalized device coordinates runs upwards
+    vec4 center = gl_in[0].gl_Position;
+    gl_Position = vec4(center.xy + vec2(offset.x, -offset.y) * zoom / viewportSize * 2.0, center.z, 1.0);
+    gOffset = offset;
     gColor = vColor[0];
-    gWorldPos = vWorldPos[0];
     gShapeType = vShapeType[0];
     gDimension1 = vDimension1[0];
     gDimension2 = vDimension2[0];
@@ -59,40 +61,37 @@ void emitVertex(vec4 position, vec2 quadCoord)
 
 void main()
 {
-    // Calculate the size of the quad in world coordinates
-    float maxDim;
+    // Extent of the quad relative to the center in world coordinates, with some padding for anti-aliasing (4 pixels worth in world space)
+    vec2 halfSize;
     if (vShapeType[0] == 0) {
-        // Circular: diameter + fadeout on both sides
-        maxDim = (vDimension1[0] + vFadeoutRadius[0]) * 2.0;
+        halfSize = vec2(vDimension1[0] + vFadeoutRadius[0]);
     } else {
-        // Rectangular: max of width and height + fadeout
-        maxDim = max(vDimension1[0] + vFadeoutRadius[0] * 2, vDimension2[0] + vFadeoutRadius[0] * 2);
+        halfSize = vec2(vDimension1[0], vDimension2[0]) * 0.5 + vFadeoutRadius[0];
     }
-    
-    // Add some padding for anti-aliasing (4 pixels worth in world space)
-    float padding = 4.0 * renderScale / zoom;
-    float halfSize = maxDim * 0.5 + padding;
-    
-    // Calculate size in NDC coordinates
-    float ndcHalfWidth = (halfSize * zoom) / viewportSize.x * 2.0;
-    float ndcHalfHeight = (halfSize * zoom) / viewportSize.y * 2.0;
-    
-    // Get center position
-    vec4 center = gl_in[0].gl_Position;
-    
+    halfSize += 4.0 * renderScale / zoom;
+
+    // A rectangle ends where its periodic copy is closer
+    if (vShapeType[0] != 0) {
+        halfSize = min(halfSize, worldSize * 0.5);
+    }
+    vec2 lower = -halfSize;
+    vec2 upper = halfSize;
+
+    // Clip the quad at the world boundaries
+    if (!borderlessRendering) {
+        lower = max(lower, -vWorldPos[0]);
+        upper = min(upper, worldSize - vWorldPos[0]);
+    }
+    if (lower.x >= upper.x || lower.y >= upper.y) {
+        return;
+    }
+
     // Generate quad (4 vertices as triangle strip)
-    // Bottom-left
-    emitVertex(vec4(center.xy + vec2(-ndcHalfWidth, -ndcHalfHeight), center.z, 1.0), vec2(-0.5, 0.5));
-    
-    // Bottom-right
-    emitVertex(vec4(center.xy + vec2(ndcHalfWidth, -ndcHalfHeight), center.z, 1.0), vec2(0.5, 0.5));
-    
-    // Top-left
-    emitVertex(vec4(center.xy + vec2(-ndcHalfWidth, ndcHalfHeight), center.z, 1.0), vec2(-0.5, -0.5));
-    
-    // Top-right
-    emitVertex(vec4(center.xy + vec2(ndcHalfWidth, ndcHalfHeight), center.z, 1.0), vec2(0.5, -0.5));
-    
+    emitVertex(vec2(lower.x, upper.y));
+    emitVertex(upper);
+    emitVertex(lower);
+    emitVertex(vec2(upper.x, lower.y));
+
     EndPrimitive();
 }
 )";

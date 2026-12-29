@@ -52,20 +52,27 @@ VulkanImage& _RenderGraph::execute(
 
     GeneralRenderInfo generalRenderInfo{.commandBuffer = commandBuffer};
 
+    for (auto const& block : _blocks) {
+        for (auto const& sequence : block) {
+            for (auto const& step : sequence._steps) {
+                step->prepareFrame(_geometryBuffers);
+            }
+        }
+    }
+
     auto simParameters = std::make_shared<SimulationParameters>(parameters);
-    int currentTextureTargetIndex = 0;
+    std::map<int, int> numUsedTextureTargets;
     forEachStep(
         parameters,
-        [this, &currentTextureTargetIndex] {
-            if (currentTextureTargetIndex < _textureTargets.size()) {
-                return _textureTargets.at(currentTextureTargetIndex++);
-            } else {
-                auto result = _TextureTarget::create();
-                resizeTarget(result);
-                _textureTargets.emplace_back(result);
-                ++currentTextureTargetIndex;
-                return result;
+        [this, &numUsedTextureTargets](int resolutionDivisor) {
+            auto& textureTargets = _textureTargets[resolutionDivisor];
+            auto index = numUsedTextureTargets[resolutionDivisor]++;
+            if (index == toInt(textureTargets.size())) {
+                auto target = _TextureTarget::create();
+                resizeTarget(target, resolutionDivisor);
+                textureTargets.emplace_back(target);
             }
+            return textureTargets.at(index);
         },
         [this, &generalRenderInfo, &simParameters](
             RenderStep& step, std::vector<TextureTarget> const& textures, std::optional<RenderTarget> const& target, int repetition) {
@@ -74,7 +81,7 @@ VulkanImage& _RenderGraph::execute(
                 textureTarget = std::holds_alternative<ScreenTarget>(*target) ? _screenTarget : std::get<TextureTarget>(*target);
             }
             step->execute(ExecutionParameters()
-                              .view(_view)
+                              .view(getScaledView(step->getResolutionDivisor()))
                               .geometryBuffers(_geometryBuffers)
                               .textures(textures)
                               .repetition(repetition)
@@ -89,8 +96,10 @@ VulkanImage& _RenderGraph::execute(
 
 void _RenderGraph::resetImageStates()
 {
-    for (auto const& textureTarget : _textureTargets) {
-        textureTarget->resetImageStates();
+    for (auto const& textureTargets : _textureTargets | std::views::values) {
+        for (auto const& textureTarget : textureTargets) {
+            textureTarget->resetImageStates();
+        }
     }
     _screenTarget->resetImageStates();
 }
@@ -100,8 +109,10 @@ void _RenderGraph::applyViewSize(bool withScreenTarget)
     if (_textureSize != _view.viewSize) {
         // A failed resize, e.g. due to a lack of memory, is repeated at the next execution
         _textureSize.reset();
-        for (auto const& textureTarget : _textureTargets) {
-            textureTarget->resize(_view.viewSize, IntermediateFormat);
+        for (auto const& [resolutionDivisor, textureTargets] : _textureTargets) {
+            for (auto const& textureTarget : textureTargets) {
+                resizeTarget(textureTarget, resolutionDivisor);
+            }
         }
         _textureSize = _view.viewSize;
     }
@@ -110,11 +121,19 @@ void _RenderGraph::applyViewSize(bool withScreenTarget)
     }
 }
 
-void _RenderGraph::resizeTarget(TextureTarget const& target)
+void _RenderGraph::resizeTarget(TextureTarget const& target, int resolutionDivisor)
 {
-    CHECK(_textureSize.has_value());
+    target->resize(getScaledView(resolutionDivisor).viewSize, IntermediateFormat);
+}
 
-    target->resize(*_textureSize, IntermediateFormat);
+RenderView _RenderGraph::getScaledView(int resolutionDivisor) const
+{
+    auto scale = [&](int value) { return (value + resolutionDivisor - 1) / resolutionDivisor; };
+    auto result = _view;
+    result.viewSize = {scale(_view.viewSize.x), scale(_view.viewSize.y)};
+    result.zoomFactor /= toFloat(resolutionDivisor);
+    result.renderScale /= toFloat(resolutionDivisor);
+    return result;
 }
 
 namespace
@@ -148,7 +167,7 @@ namespace
 
 void _RenderGraph::forEachStep(
     SimulationParameters const& parameters,
-    std::function<TextureTarget()> const& getTextureTarget,
+    TextureTargetFunc const& getTextureTarget,
     std::function<void(RenderStep&, std::vector<TextureTarget> const&, std::optional<RenderTarget> const&, int)> const& executeStep)
 {
     std::map<RenderTarget, TargetInfo> usedTargets;
@@ -161,6 +180,13 @@ void _RenderGraph::forEachStep(
         std::vector<RenderTarget> blockTargets;
         for (size_t j = 0; j < block.size(); ++j) {
             auto& sequence = block.at(j);
+            if (sequence._skipFunc && sequence._skipFunc(_view)) {
+                auto const& target = previousBlockTargets.at(0);
+                usedTargets.at(target).block = i;
+                usedTargets.at(target).lastStepInSequence = true;
+                blockTargets.emplace_back(target);
+                continue;
+            }
 
             std::vector<RenderTarget> previousTargets = previousBlockTargets;
             auto repetitions = sequence.getRepetitions(_view);
@@ -174,14 +200,15 @@ void _RenderGraph::forEachStep(
 
                     // The first input of a step that passes it through is its output. As the output of its sequence, it is kept for the next
                     // block, otherwise the input keeps the use it had.
-                    if (step->isPassThrough(parameters, _view)) {
+                    if (step->isPassThrough(parameters, getScaledView(step->getResolutionDivisor()))) {
                         auto target = previousTargets.at(0);
 
                         // A following step must not draw onto an output of the previous block, which other sequences read
                         CHECK(!isLastBlock);
                         CHECK(std::ranges::find(previousBlockTargets, target) == previousBlockTargets.end() || !isNextStepWithTargetSelecting(sequence, l));
                         if (isLastStepWithTarget(sequence, l) && k == repetitions - 1 && usedTargets.contains(target)) {
-                            usedTargets.at(target) = TargetInfo{.block = i, .lastStepInSequence = true};
+                            usedTargets.at(target).block = i;
+                            usedTargets.at(target).lastStepInSequence = true;
                         }
                         previousTargets = {target};
                         continue;
@@ -213,7 +240,7 @@ RenderTarget _RenderGraph::determineRenderTarget(
     size_t repetitionIndex,
     size_t stepIndex,
     bool isLastBlock,
-    std::function<TextureTarget()> const& getTextureTarget,
+    TextureTargetFunc const& getTextureTarget,
     std::vector<RenderTarget> const& previousTargets,
     std::map<RenderTarget, TargetInfo>& usedTargets)
 {
@@ -221,11 +248,9 @@ RenderTarget _RenderGraph::determineRenderTarget(
     if (auto previousTarget = step->getPreviousTargetSelection()) {
         target = previousTargets.at(previousTarget.value());
         if (std::holds_alternative<TextureTarget>(target) && usedTargets.contains(target)) {
-            TargetInfo targetInfo{
-                .block = blockIndex,
-                .lastStepInSequence = isLastStepWithTarget(sequence, stepIndex) && (repetitionIndex == sequence.getRepetitions(_view) - 1),
-            };
-            usedTargets.at(target) = targetInfo;
+            auto& targetInfo = usedTargets.at(target);
+            targetInfo.block = blockIndex;
+            targetInfo.lastStepInSequence = isLastStepWithTarget(sequence, stepIndex) && (repetitionIndex == sequence.getRepetitions(_view) - 1);
         }
     } else {
         if (!subsequentStepsHaveTarget(sequence, stepIndex) && isLastBlock) {
@@ -234,6 +259,9 @@ RenderTarget _RenderGraph::determineRenderTarget(
 
             auto reuseTarget = false;
             for (auto const& [usedTarget, targetInfo] : usedTargets) {
+                if (targetInfo.resolutionDivisor != step->getResolutionDivisor()) {
+                    continue;
+                }
 
                 // Do not reuse targets which are used as input
                 auto findResult = std::ranges::find(previousTargets, usedTarget);
@@ -258,10 +286,11 @@ RenderTarget _RenderGraph::determineRenderTarget(
             }
 
             if (!reuseTarget || std::ranges::find(previousTargets, target) != previousTargets.end()) {
-                target = getTextureTarget();
+                target = getTextureTarget(step->getResolutionDivisor());
             }
 
             TargetInfo targetInfo{
+                .resolutionDivisor = step->getResolutionDivisor(),
                 .block = blockIndex,
                 .lastStepInSequence = isLastStepWithTarget(sequence, stepIndex) && (repetitionIndex == sequence.getRepetitions(_view) - 1),
             };
