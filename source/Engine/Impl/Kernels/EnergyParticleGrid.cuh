@@ -28,23 +28,13 @@ public:
         _mapEntries.free();
     }
 
-    __device__ __inline__ void set_block(int baseIndex, int numEntities, Energy** entities)
+    __device__ __inline__ void set(int index, Energy* particle)
     {
-        if (0 == numEntities) {
-            return;
-        }
-
-        auto entries = _mapEntries.getArray();
-        auto partition = calcThreadBlockPartition(numEntities);
-        for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
-            auto const& entity = entities[index];
-            int2 posInt = {floorInt(entity->pos.x), floorInt(entity->pos.y)};
-            _world.correctPosition(posInt);
-            auto mapEntry = posInt.x + posInt.y * _size.x;
-            _map[mapEntry] = entity;
-            entries[baseIndex + index] = mapEntry;
-        }
-        __syncthreads();
+        int2 posInt = {floorInt(particle->pos.x), floorInt(particle->pos.y)};
+        _world.correctPosition(posInt);
+        auto mapEntry = posInt.x + posInt.y * _size.x;
+        _map[mapEntry] = particle;
+        _mapEntries.at(index) = mapEntry;
     }
 
     __device__ __inline__ Energy* get(float2 const& pos) const

@@ -38,30 +38,17 @@ public:
         _records.free();
     }
 
-    __device__ __inline__ void set_block(int baseIndex, int numEntities, Object** objects)
+    __device__ __inline__ void set(int index, Object* object)
     {
-        if (0 == numEntities) {
-            return;
-        }
+        auto& record = _records.at(index);
+        record.initFrom(object);
 
-        auto entries = _mapEntries.getArray();
-        auto records = _records.getArray();
-        auto partition = calcThreadBlockPartition(numEntities);
-        for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
-            auto object = objects[index];
-            auto globalIndex = baseIndex + index;
+        int2 posInt = {floorInt(object->pos.x), floorInt(object->pos.y)};
+        _world.correctPosition(posInt);
+        auto slot = posInt.x + posInt.y * _size.x;
+        record.nextObjectIndex = atomicExch(&_mapHead[slot], index);
 
-            auto& record = records[globalIndex];
-            record.initFrom(object);
-
-            int2 posInt = {floorInt(object->pos.x), floorInt(object->pos.y)};
-            _world.correctPosition(posInt);
-            auto slot = posInt.x + posInt.y * _size.x;
-            record.nextObjectIndex = atomicExch(&_mapHead[slot], globalIndex);
-
-            entries[globalIndex] = slot;
-        }
-        __syncthreads();
+        _mapEntries.at(index) = slot;
     }
 
     __device__ __inline__ int getFirstIndex(float2 const& pos) const
@@ -100,38 +87,39 @@ public:
     }
 
     // Calls execFunc for the records of the solids at the positions within the radius.
-    // The positions are distributed among numLanes threads, each calling this method with its own lane.
+    // The rows are distributed among numLanes threads, each calling this method with its own lane.
     template <typename ExecFunc>
     __device__ __inline__ void
     executeForEachSolidRecord(SolidGrid const& solidGrid, float2 const& pos, float radius, int lane, int numLanes, ExecFunc const& execFunc) const
     {
         int2 minPos{floorInt(pos.x - radius), floorInt(pos.y - radius)};
         int2 maxPos{floorInt(pos.x + radius), floorInt(pos.y + radius)};
+        auto rowsPerLane = (maxPos.y - minPos.y + numLanes) / numLanes;
+        minPos.y += lane * rowsPerLane;
+        maxPos.y = min(maxPos.y, minPos.y + rowsPerLane - 1);
+        if (minPos.y > maxPos.y) {
+            return;
+        }
         auto records = _records.getArray();
-        int2 scanSize{maxPos.x - minPos.x + 1, maxPos.y - minPos.y + 1};
-        for (int scanIndex = lane; scanIndex < scanSize.x * scanSize.y; scanIndex += numLanes) {
-            int2 scanPos{minPos.x + scanIndex % scanSize.x, minPos.y + scanIndex / scanSize.x};
+        solidGrid.executeForEachSolidPosition(minPos, maxPos, [&](int2 scanPos) {
             auto deltaX = fmaxf(fmaxf(toFloat(scanPos.x) - pos.x, pos.x - toFloat(scanPos.x + 1)), 0.0f);
             auto deltaY = fmaxf(fmaxf(toFloat(scanPos.y) - pos.y, pos.y - toFloat(scanPos.y + 1)), 0.0f);
             if (deltaX * deltaX + deltaY * deltaY > radius * radius) {
-                continue;
+                return;
             }
             _world.correctPosition(scanPos);
-            if (!solidGrid.hasSolid(scanPos)) {
-                continue;
-            }
             int index = _mapHead[scanPos.x + scanPos.y * _size.x];
             for (int level = 0; level < 10; ++level) {
                 if (index < 0) {
                     break;
                 }
                 auto const& record = records[index];
-                if (record.type == ObjectType_Solid) {
+                if (record.type == ObjectType_Solid && Math::lengthSquared(_world.getCorrectedDirection(record.pos - pos)) <= radius * radius) {
                     execFunc(record);
                 }
                 index = record.nextObjectIndex;
             }
-        }
+        });
     }
 
     template <typename ExecFunc>

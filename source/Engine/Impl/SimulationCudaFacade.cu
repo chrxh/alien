@@ -168,33 +168,49 @@ _SimulationCudaFacade::~_SimulationCudaFacade() noexcept
     log(Priority::Important, "simulation closed");
 }
 
-void _SimulationCudaFacade::copyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
+struct _SimulationCudaFacade::PendingGeometry
+{
+    NumRenderObjects numRenderObjects;
+    CudaEvent event;
+};
+
+auto _SimulationCudaFacade::startGeometryExtraction(GeometryBuffers const& geometryBuffers, GeometryRequest const& request) -> std::shared_ptr<PendingGeometry>
 {
     KernelProfiler::CategoryScope profilerScope(KernelCategory::Rendering);
-    auto simulationData = getSimulationDataPtrCopy();
 
-    GeometryKernelsService::get().correctPositionsForRendering(_settings, simulationData, request.visibleWorldRect);
-    try {
-        auto numRenderObjects = GeometryKernelsService::get().getNumRenderObjects(_settings, simulationData, request.visibleWorldRect);
-        geometryBuffers->updateNumObjects(numRenderObjects, request.shadowGrid);
-
-        if (geometryBuffers->isMemoryShareable()) {
-            CHECK_FOR_ALLOCATION_ERRORS(_cudaGeometryBuffers->importSharedMemory(geometryBuffers));
-            GeometryKernelsService::get().extractObjectData(_settings, simulationData, *_cudaGeometryBuffers, request);
-            syncAndCheck();
-        } else {
-            _cudaGeometryBuffers->allocateDeviceBuffers(geometryBuffers);
-            GeometryKernelsService::get().extractObjectData(_settings, simulationData, *_cudaGeometryBuffers, request);
-            syncAndCheck();
-            _cudaGeometryBuffers->copyDeviceBuffersTo(geometryBuffers, geometryBuffers->getNumObjects());
-        }
-    } catch (...) {
-        GeometryKernelsService::get().restorePositions(_settings, simulationData);
-        throw;
+    geometryBuffers->updateNumObjects(geometryBuffers->getNumObjects(), request.shadowGrid);
+    if (geometryBuffers->isMemoryShareable()) {
+        CHECK_FOR_ALLOCATION_ERRORS(_cudaGeometryBuffers->importSharedMemory(geometryBuffers));
+    } else {
+        _cudaGeometryBuffers->allocateDeviceBuffers(geometryBuffers);
     }
 
+    auto result = std::make_shared<PendingGeometry>();
+    auto simulationData = getSimulationDataPtrCopy();
+    GeometryKernelsService::get().correctPositionsForRendering(_settings, simulationData, request.visibleWorldRect);
+    GeometryKernelsService::get().extractObjectData(_settings, simulationData, *_cudaGeometryBuffers, request);
     GeometryKernelsService::get().restorePositions(_settings, simulationData);
-    syncAndCheck();
+    GeometryKernelsService::get().startDownloadOfNumRenderObjects(result->numRenderObjects, result->event);
+    CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
+    return result;
+}
+
+bool _SimulationCudaFacade::finishGeometryExtraction(
+    GeometryBuffers const& geometryBuffers,
+    GeometryRequest const& request,
+    PendingGeometry const& pendingGeometry)
+{
+    pendingGeometry.event.wait();
+    CHECK_FOR_DEVICE_ERRORS(cudaGetLastError());
+
+    if (!geometryBuffers->updateNumObjects(pendingGeometry.numRenderObjects, request.shadowGrid)) {
+        geometryBuffers->updateNumObjects({});
+        return false;
+    }
+    if (!geometryBuffers->isMemoryShareable()) {
+        _cudaGeometryBuffers->copyDeviceBuffersTo(geometryBuffers, geometryBuffers->getNumObjects());
+    }
+    return true;
 }
 
 void _SimulationCudaFacade::calcTimesteps(uint64_t timesteps, bool forceUpdateStatistics)

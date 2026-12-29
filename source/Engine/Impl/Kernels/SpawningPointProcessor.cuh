@@ -79,7 +79,7 @@ __inline__ __device__ void SpawningPointProcessor::selectGenomesForUptake(Simula
 {
     auto& spawningPoints = data.entities.spawningPoints;
     auto numSpawningPoints = toInt(spawningPoints.getNumEntries());
-    auto timestep = *data.timestep;
+    auto timestep = data.getTimestep();
 
     auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {

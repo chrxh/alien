@@ -65,6 +65,7 @@ GPU_IMPORT(fence) void gpu_fence();
 GPU_IMPORT(opaque) int gpu_opaque(int value);
 GPU_IMPORT(randomNumber) int gpu_randomNumber();
 GPU_IMPORT(listPointer) void* gpu_listPointer(void* pointer) GPU_PURE;
+GPU_IMPORT(forcePointer) void* gpu_forcePointer(void* pointer) GPU_PURE;
 GPU_IMPORT(waitForLock) void gpu_waitForLock(int attempt);
 GPU_IMPORT(atomicAdd) unsigned int gpu_atomicAdd(void* address, unsigned int value);
 GPU_IMPORT(loadCounter) unsigned int gpu_loadCounter(void const* address);
@@ -97,6 +98,7 @@ GPU_HOST_STUB(void, gpu_fence)
 GPU_HOST_STUB(int, gpu_opaque, int)
 GPU_HOST_STUB(int, gpu_randomNumber)
 GPU_HOST_STUB(void*, gpu_listPointer, void*)
+GPU_HOST_STUB(void*, gpu_forcePointer, void*)
 GPU_HOST_STUB(void, gpu_waitForLock, int)
 GPU_HOST_STUB(unsigned int, gpu_atomicAdd, void*, unsigned int)
 GPU_HOST_STUB(unsigned int, gpu_loadCounter, void const*)
@@ -348,8 +350,26 @@ namespace webgpu
         Pointer,
         Grid,
         List,
+        Force,
         Entity
     };
+    template <typename T>
+    constexpr MemoryUsage getArrayUsage()
+    {
+        return std::is_same_v<T, uint8_t> ? MemoryUsage::Entity : std::is_same_v<T, float2> ? MemoryUsage::Force : MemoryUsage::List;
+    }
+    // Tells the translator in which memory the content of an array is
+    template <typename T>
+    T* toArrayPointer(T* pointer)
+    {
+        if constexpr (getArrayUsage<T>() == MemoryUsage::Force) {
+            return static_cast<T*>(gpu_forcePointer(pointer));
+        } else if constexpr (getArrayUsage<T>() == MemoryUsage::List) {
+            return static_cast<T*>(gpu_listPointer(pointer));
+        } else {
+            return pointer;
+        }
+    }
     cudaError_t allocate(void** pointer, uint64_t size, MemoryUsage usage);
     cudaError_t copyToSymbol(char const* symbol, void const* source, size_t size);
 }
@@ -362,8 +382,7 @@ cudaError_t cudaMalloc(T** pointer, uint64_t size)
 template <typename T>
 cudaError_t cudaMallocForArray(T** pointer, uint64_t size)
 {
-    auto usage = std::is_same_v<T, uint8_t> ? webgpu::MemoryUsage::Entity : webgpu::MemoryUsage::List;
-    return webgpu::allocate(reinterpret_cast<void**>(pointer), size, usage);
+    return webgpu::allocate(reinterpret_cast<void**>(pointer), size, webgpu::getArrayUsage<T>());
 }
 template <typename T>
 cudaError_t cudaMallocNonAtomic(T** pointer, uint64_t size)

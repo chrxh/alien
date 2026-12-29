@@ -20,10 +20,38 @@
 
 namespace
 {
-    template <typename T>
-    __device__ __inline__ void allocateProcessMemory(SimulationData& data, UnmanagedArray<T>& array, int size)
+    template <typename ExecFunc>
+    __device__ __inline__ void executeForEachTemporaryArray(SimulationData& data, ExecFunc const& execFunc)
     {
-        array.setMemory(data.processMemory.getTypedSubArray<T>(size), size);
+        auto numObjects = toInt(data.entities.objects.getNumEntries());
+        auto numEnergyParticles = toInt(data.entities.energies.getNumEntries());
+        execFunc(data.structuralOperations, SimulationData::calcMaxStructuralOperations(numObjects));
+        execFunc(data.objectsWithConnectionsToDelete, toInt(data.entities.objects.getCapacity()));
+        execFunc(data.changingCells, toInt(data.entities.objects.getCapacity()));
+        for (auto& cellTypeOperations : data.cellTypeOperations) {
+            execFunc(cellTypeOperations, numObjects);
+        }
+        execFunc(data.energyParticlesNearSolids, numEnergyParticles);
+        execFunc(data.energyParticlesWithContact, numEnergyParticles);
+        execFunc(data.genomeMutations, numObjects);
+        execFunc(data.sensorScanResults, SimulationData::calcMaxSensorScanResults(numObjects));
+        execFunc(data.sensorDetections, SimulationData::calcMaxSensorDetections(numObjects));
+        execFunc(data.firstSensorDetections, SimulationData::calcMaxSensorDetections(numObjects));
+        execFunc(data.attackerTargets, SimulationData::calcMaxAttackerTargets(numObjects));
+        execFunc(data.firstAttackerTargets, SimulationData::calcMaxFirstAttackerTargets(numObjects));
+    }
+
+    // One allocation for all arrays is faster than separate ones, which would have to wait for each other
+    __device__ __inline__ void allocateTemporaryArrays_oneThread(SimulationData& data)
+    {
+        uint64_t numBytes = 0;
+        executeForEachTemporaryArray(data, [&]<typename T>(UnmanagedArray<T> const&, int size) { numBytes += Heap::calcNumBytes<T>(size); });
+
+        auto memory = data.processMemory.getRawSubArray(numBytes);
+        executeForEachTemporaryArray(data, [&]<typename T>(UnmanagedArray<T> const& array, int size) {
+            array.setMemory(reinterpret_cast<T*>(memory), size);
+            memory += Heap::calcNumBytes<T>(size);
+        });
     }
 }
 
@@ -33,19 +61,7 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
     data.energyParticleGrid.reset();
     PointerArrayCompactor::init_oneThread(data);
 
-    // Temporary memory
-    auto numObjects = data.entities.objects.getNumEntries();
-    auto numEnergyParticles = data.entities.energies.getNumEntries();
-    allocateProcessMemory(data, data.structuralOperations, SimulationData::calcMaxStructuralOperations(numObjects));
-    for (auto& cellTypeOperations : data.cellTypeOperations) {
-        allocateProcessMemory(data, cellTypeOperations, numObjects);
-    }
-    allocateProcessMemory(data, data.energyParticlesNearSolids, numEnergyParticles);
-    allocateProcessMemory(data, data.energyParticlesWithContact, numEnergyParticles);
-    allocateProcessMemory(data, data.genomeMutations, numObjects);
-    allocateProcessMemory(data, data.sensorScanResults, SimulationData::calcMaxSensorScanResults(numObjects));
-    allocateProcessMemory(data, data.attackerTargets, SimulationData::calcMaxAttackerTargets(numObjects));
-    allocateProcessMemory(data, data.firstAttackerTargets, numObjects);
+    allocateTemporaryArrays_oneThread(data);
 
     *data.externalEnergy = isPreview ? cudaSimulationParameters.externalEnergy.value : *data.externalEnergyParameter;
     for (int i = 0; i < MAX_COLORS; ++i) {
@@ -62,17 +78,14 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview)
 
 __global__ void cudaNextTimestep_physics_init(SimulationData data)
 {
-    ObjectProcessor::init(data);
     ObjectProcessor::clearDensityGrid(data);
     ObjectProcessor::radiation(data);
 }
 
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data)
 {
-    ObjectProcessor::updateGrids(data);
-    ObjectProcessor::fillDensityGrid(data);
-    EnergyProcessor::updateGrid(data);
-    EnergyProcessor::fillDensityGrid(data);
+    ObjectProcessor::fillGrids(data);
+    EnergyProcessor::fillGrids(data);
 }
 
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data)
@@ -80,15 +93,9 @@ __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data)
     ObjectProcessor::calcFluidForces_reconnectCells_correctOverlap(data);
 }
 
-__global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData data)
-{
-    ObjectProcessor::calcFluidBoundaryForces(data);
-}
-
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data)
 {
-    ObjectProcessor::checkForces(data);
-    ObjectProcessor::applyForces(data);
+    ObjectProcessor::checkAndApplyForces(data);
 
     EnergyProcessor::moveParticlesFarFromSolids(data);
 }
@@ -161,7 +168,7 @@ __global__ void cudaNextTimestep_cellType_prepare_substep1(SimulationData data)
 {
     CellProcessor::collectCellTypeOperations(data);
     CellProcessor::updateCellEvents(data);
-    SensorProcessor::resetSensorDetections(data);
+    SensorDetectionHelper::clear(data);
 }
 
 __global__ void cudaNextTimestep_cellType_generator(SimulationData data, SimulationStatistics statistics)
@@ -341,6 +348,11 @@ __global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData da
     AttackerProcessor::findTargets(data);
 }
 
+__global__ void cudaNextTimestep_cellType_attacker_excludeHiddenTargets(SimulationData data)
+{
+    AttackerProcessor::excludeHiddenTargets(data);
+}
+
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics)
 {
     AttackerProcessor::process(data, statistics);
@@ -420,7 +432,6 @@ __global__ void cudaNextTimestep_physics_applyFriction(SimulationData data, bool
 __global__ void cudaNextTimestep_structuralOperations_substep1(SimulationData data)
 {
     ObjectConnectionProcessor::processAddOperations(data);
-    ObjectConnectionProcessor::processDeleteConnectionObjectOperations_prepare(data);
 }
 
 __global__ void cudaNextTimestep_structuralOperations_substep2(SimulationData data)

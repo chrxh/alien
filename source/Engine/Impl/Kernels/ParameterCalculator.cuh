@@ -16,10 +16,8 @@ public:
     __device__ __inline__ static FloatColorRGB
     calcParameter(BaseLayerParameter<FloatColorRGB> const& parameter, WorldGeometry const& world, float2 const& worldPos);
 
-    // Blends a single layer value onto an accumulated result, so that callers computing their layer values on
-    // the fly do not need to keep them in an array
-    __device__ __inline__ static float2
-    blendLayerValue(float2 const& accumulated, float2 const& layerValue, SimulationData const& data, float2 const& worldPos, int index);
+    // Weight of the value below a layer, 1 if the layer has no influence at the position
+    __device__ __inline__ static float calcWeight(SimulationData const& data, float2 const& worldPos, int index);
 
     // Return -1 for base
     template <typename T>
@@ -85,13 +83,10 @@ __device__ __inline__ float ParameterCalculator::calcParameter(
     return result;
 }
 
-__device__ __inline__ float2
-ParameterCalculator::blendLayerValue(float2 const& accumulated, float2 const& layerValue, SimulationData const& data, float2 const& worldPos, int index)
+__device__ __inline__ float ParameterCalculator::calcWeight(SimulationData const& data, float2 const& worldPos, int index)
 {
     float2 layerPos = {cudaSimulationParameters.layerPosition.layerValues[index].x, cudaSimulationParameters.layerPosition.layerValues[index].y};
-    auto delta = data.world.getCorrectedDirection(layerPos - worldPos);
-    auto weight = calcWeight(delta, index);
-    return accumulated * weight + layerValue * (1.0f - weight);
+    return calcWeight(data.world.getCorrectedDirection(layerPos - worldPos), index);
 }
 
 __device__ __inline__ FloatColorRGB

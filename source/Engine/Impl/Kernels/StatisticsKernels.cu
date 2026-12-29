@@ -68,9 +68,9 @@ __global__ void cudaResetStatistics(SimulationData data, SimulationStatistics st
         statistics.resetLineageMapCounters();
     }
     {
-        auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
+        auto const partition = calcSystemThreadPartition(statistics.getNumLineageSlotsToReset());
         for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-            statistics.resetLineageMapSlot(index);
+            statistics.resetLineageSlot(index);
         }
     }
     {
@@ -193,11 +193,19 @@ __global__ void cudaCompactLineageStatistics(SimulationStatistics statistics)
 {
     if (threadIdx.x == 0 && blockIdx.x == 0) {
         statistics.finishObjectStatistics();
+        statistics.saveNumUsedLineageSlots();
     }
-    auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        statistics.compactLineageSlot(index);
-        statistics.compactAccumulatorSlotWithoutCreatures(index);
+    {
+        auto const partition = calcSystemThreadPartition(statistics.getNumUsedLineageSlots());
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            statistics.compactLineageSlot(index);
+        }
+    }
+    {
+        auto const partition = calcSystemThreadPartition(statistics.getNumUsedAccumulatorSlots());
+        for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+            statistics.compactAccumulatorSlotWithoutCreatures(index);
+        }
     }
 }
 
@@ -214,7 +222,7 @@ __global__ void cudaPrepareLineageAccumulatorGC(SimulationStatistics statistics)
 
 __global__ void cudaLineageAccumulatorGC(SimulationStatistics statistics)
 {
-    auto const partition = calcSystemThreadPartition(SimulationStatistics::LineageMapCapacity);
+    auto const partition = calcSystemThreadPartition(statistics.getNumUsedAccumulatorSlots());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         statistics.migrateActiveAccumulatorSlot(index);
     }

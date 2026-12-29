@@ -33,25 +33,43 @@ EM_JS(char*, gpu_get_model, (char const* vendor), {
     return stringToNewUTF8((renderer.match(pattern)?.[0] ?? "").replace(/ Direct3D.*/, "").trim());
 });
 
-// Firefox checks only every 100 ms and after each submission whether the GPU has finished its work. Therefore, empty submissions
-// follow as long as results are missing.
-EM_JS(void, queue_add_missing_results, (WGPUQueue queue, int number), {
+// Browsers check only every few milliseconds, Firefox every 100 ms, and after each submission whether the GPU has finished its work. Therefore, empty
+// submissions follow as long as results are missing. The program waits for some of them, they are checked without a break for a short time.
+EM_JS(void, queue_add_missing_results, (WGPUQueue queue, int number, int numWaits), {
     if (!globalThis.alienMissingResults) {
-        const missingResults = { number: 0, isPolling: false };
-        // Timers that start each other are delayed by at least 4 ms, those that are started by a message are not
+        const MaxMillisecondsWithoutBreak = 5;
+        const MillisecondsBetweenSubmissions = 0.25;
+        const missingResults = { number: 0, numWaits: 0, waitStart: 0, round: 0, isPolling: false, lastSubmission: 0 };
         const channel = new MessageChannel();
-        channel.port1.onmessage = () => setTimeout(() => {
-            missingResults.isPolling = missingResults.number > 0;
-            if (missingResults.isPolling) {
-                WebGPU.getJsObject(queue).submit([]);
-                channel.port2.postMessage(0);
+        const poll = round => {
+            if (round === missingResults.round) {
+                missingResults.isPolling = missingResults.number > 0;
+                if (missingResults.isPolling) {
+                    if (performance.now() - missingResults.lastSubmission >= MillisecondsBetweenSubmissions) {
+                        WebGPU.getJsObject(queue).submit([]);
+                        missingResults.lastSubmission = performance.now();
+                    }
+                    channel.port2.postMessage(round);
+                }
             }
-        }, 1);
-        missingResults.startPolling = () => channel.port2.postMessage(0);
+        };
+        // Timers that start each other are delayed by at least 4 ms, those that are started by a message are not
+        channel.port1.onmessage = event => {
+            if (missingResults.numWaits > 0 && performance.now() - missingResults.waitStart < MaxMillisecondsWithoutBreak) {
+                poll(event.data);
+            } else {
+                setTimeout(poll, 1, event.data);
+            }
+        };
+        missingResults.startPolling = () => channel.port2.postMessage(++missingResults.round);
         globalThis.alienMissingResults = missingResults;
     }
     alienMissingResults.number += number;
-    if (alienMissingResults.number > 0 && !alienMissingResults.isPolling) {
+    alienMissingResults.numWaits += numWaits;
+    if (numWaits > 0) {
+        alienMissingResults.waitStart = performance.now();
+    }
+    if (alienMissingResults.number > 0 && (!alienMissingResults.isPolling || numWaits > 0)) {
         alienMissingResults.isPolling = true;
         alienMissingResults.startPolling();
     }
@@ -425,7 +443,13 @@ wgpu::Limits const& WebGpuContext::getLimits()
 
 void WebGpuContext::wait(wgpu::Future future)
 {
+    if (_queue) {
+        queue_add_missing_results(_queue.Get(), 1, 1);
+    }
     webgpu::suspend([&] { _instance.WaitAny(future, UINT64_MAX); });
+    if (_queue) {
+        queue_add_missing_results(_queue.Get(), -1, -1);
+    }
 }
 
 wgpu::Buffer WebGpuContext::tryToCreateBuffer(uint64_t size, wgpu::BufferUsage usage, std::string const& label)
@@ -474,15 +498,11 @@ bool WebGpuContext::isMemorySufficient(uint64_t size, std::function<void()> cons
 wgpu::Future WebGpuContext::mapForReading(wgpu::Buffer const& buffer, size_t size, std::function<void(bool)> const& callback)
 {
     ++_numMissingResults;
-    if (_isFirefox) {
-        queue_add_missing_results(_queue.Get(), 1);
-    }
+    queue_add_missing_results(_queue.Get(), 1, 0);
     return buffer.MapAsync(wgpu::MapMode::Read, 0, size, wgpu::CallbackMode::AllowSpontaneous, [this, callback](wgpu::MapAsyncStatus status, wgpu::StringView) {
         --_numMissingResults;
         _lastResultTime = emscripten_get_now();
-        if (_isFirefox) {
-            queue_add_missing_results(_queue.Get(), -1);
-        }
+        queue_add_missing_results(_queue.Get(), -1, 0);
         callback(status == wgpu::MapAsyncStatus::Success);
     });
 }

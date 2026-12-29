@@ -56,7 +56,11 @@ public:
 
     Ids getMaxIds() const;
 
-    void copyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request);
+    struct PendingGeometry;
+    std::shared_ptr<PendingGeometry> startGeometryExtraction(GeometryBuffers const& geometryBuffers, GeometryRequest const& request);
+
+    // Returns false if the buffers were too small. They are then larger but empty, and the extraction has to be repeated.
+    bool finishGeometryExtraction(GeometryBuffers const& geometryBuffers, GeometryRequest const& request, PendingGeometry const& pendingGeometry);
     TOs getSimulationData(int2 const& rectUpperLeft, int2 const& rectLowerRight);  // DataTO is unmanaged (i.e. must be deleted by the caller)
     TOs getSelectedSimulationData(bool includeClusters);
     TOs getInspectedSimulationData(std::vector<uint64_t> entityIds);

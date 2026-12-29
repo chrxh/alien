@@ -24,7 +24,6 @@ __global__ void cudaRemoveSelectedEntities(SimulationData data, bool includeClus
 __global__ void cudaRemoveSelectedObjectConnections(SimulationData data, bool includeClusters);
 __global__ void cudaRelaxSelectedEntities(SimulationData data, bool includeClusters);
 __global__ void cudaScheduleConnectSelection(SimulationData data, bool includeClusters, bool onlyWithinSelection, int* result);
-__global__ void cudaPrepareMapForReconnection(SimulationData data);
 __global__ void cudaUpdateMapForReconnection(SimulationData data);
 __global__ void cudaAccumulateSelectionAngles(SimulationData data, float4* angleSums);
 __global__ void cudaInitSelectionAnchorKeys(SimulationData data, float2 refPos);

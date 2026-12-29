@@ -349,7 +349,6 @@ __inline__ __device__ Creature* EntityFactory::createCreatureFromTO(TOs const& t
     creature->id = creatureTO.id;
     changeCreatureFromTO(creatureTO, creature);
     creature->creatureState = CreatureState_HostConfirmed;
-    creature->initDetectedBy();
 
     auto const& genomeTO = to.genomes[creatureTO.genomeArrayIndex];
     creature->genome = &_data->entities.heap.atType<Genome>(genomeTO.genomeIndexOnGpu);
@@ -372,6 +371,7 @@ __inline__ __device__ Object* EntityFactory::createObjectFromTO(TOs const& to, i
     changeObjectFromTO(to, objectTO, object);
     object->id = objectTO.id;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->selected = 0;
     object->numConnections = objectTO.numConnections;
     if (object->type == ObjectType_Cell) {
@@ -755,6 +755,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     object->type = ObjectType_Cell;
     object->selected = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->density = 1.0f;
 
     auto& cell = object->typeData.cell;
@@ -863,6 +864,7 @@ __inline__ __device__ Object* EntityFactory::createFreeCell(float energy, float2
     object->stiffness = _data->primaryNumberGen.random();
     object->numConnections = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->selected = 0;
     object->flags = 0;
     object->color = 0;
@@ -886,7 +888,6 @@ __inline__ __device__ Creature* EntityFactory::cloneCreature(Creature* creature)
     newCreature->mutationState = MutationState_NotMutated;
     newCreature->creatureState = CreatureState_HostConfirmed;
     newCreature->externalEnergyInflowCellId = VALUE_NOT_SET_UINT64;
-    newCreature->initDetectedBy();
     return newCreature;
 }
 
@@ -954,6 +955,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
     object->type = ObjectType_Cell;
     object->selected = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->density = 1.0f;
 
     auto& cell = object->typeData.cell;
@@ -1221,7 +1223,6 @@ __inline__ __device__ Creature* EntityFactory::createEmptyCreature()
 {
     auto creature = _data->entities.heap.getTypedSubArray<Creature>(1);
     creature->id = _data->primaryNumberGen.createEntityId();
-    creature->initDetectedBy();
     return creature;
 }
 

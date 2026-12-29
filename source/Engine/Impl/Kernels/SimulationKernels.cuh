@@ -7,7 +7,6 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview);
 __global__ void cudaNextTimestep_physics_init(SimulationData data);
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data);
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data);
-__global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(SimulationData data);
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data);
@@ -41,6 +40,7 @@ __global__ void cudaNextTimestep_geneGraph_limitGenesWithSeparation(SimulationDa
 __global__ void cudaNextTimestep_geneGraph_updateTransitiveNumCells(SimulationData data);
 __global__ void cudaNextTimestep_cellType_injector(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_attacker_findTargets(SimulationData data);
+__global__ void cudaNextTimestep_cellType_attacker_excludeHiddenTargets(SimulationData data);
 __global__ void cudaNextTimestep_cellType_attacker(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_defender(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_cellType_depot(SimulationData data, SimulationStatistics statistics);

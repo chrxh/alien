@@ -142,10 +142,9 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
     launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
-    launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
 
     if (config.hasLayers) {
-        launchKernel(KERNEL(cudaApplyForceFields), LaunchConfig{numBlocks, 8}, _stream, data);
+        launchKernel(KERNEL(cudaApplyForceFields), LaunchConfig{numBlocks / 4, 32}, _stream, data);
     }
 
     launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
@@ -180,7 +179,8 @@ void SimulationKernelsService::launchTimestepKernels(
         launchKernel(KERNEL(cudaNextTimestep_cellType_injector), LaunchConfig{numBlocks, 8}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_scan), LaunchConfig{numBlocks, 64}, _stream, data);  // Sensor must run before attackers
         launchKernel(KERNEL(cudaNextTimestep_cellType_sensor_publish), LaunchConfig{numBlocks, 64}, _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_findTargets), LaunchConfig{numBlocks, 4}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_findTargets), LaunchConfig{numBlocks, 64}, _stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_cellType_attacker_excludeHiddenTargets), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_cellType_attacker), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchKernel(KERNEL(cudaNextTimestep_cellType_depot), LaunchConfig{numBlocks, 4}, _stream, data, statistics);
         launchMuscleKernels(_stream, numBlocks, data, statistics);
@@ -311,7 +311,6 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
         launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, false);
@@ -349,7 +348,6 @@ void SimulationKernelsService::launchPreviewKernels(
         launchKernel(KERNEL(cudaNextTimestep_physics_init), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_fillGrids), LaunchConfig{numBlocks, 64}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_physics_calcFluidBoundaryForces), calcFluidLaunchConfig(settings.kernelLaunchSettings), _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_applyForces), LaunchConfig{numBlocks, 16}, _stream, data);
         launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
         launchConnectionForcesKernel(_stream, numBlocks, data, considerForcesFromAngleDifferences, false);

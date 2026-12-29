@@ -25,6 +25,7 @@ public:
     {
         return static_cast<T*>(_activeBuffers.at(type));
     }
+    uint64_t getCapacity(GeometryBufferType type) const { return _capacities.at(type); }
 
 private:
     void releaseSharedMemory();
@@ -32,6 +33,7 @@ private:
     void releaseDeviceBuffers();
 
     std::array<void*, GeometryBufferType_Count> _activeBuffers = {};
+    std::array<uint64_t, GeometryBufferType_Count> _capacities = {};
 
     std::weak_ptr<_GeometryBuffers> _importedGeometryBuffers;
     std::array<uint64_t, GeometryBufferType_Count> _importedAllocationIds = {};

@@ -52,6 +52,15 @@ struct AttackerTarget
     float energyFraction;
 };
 
+// Entry of a hash table with linked lists, see SensorDetectionHelper
+struct SensorDetection
+{
+    Creature* creature;
+    uint16_t detectingCreatureIdPart;  // Lower 16 bits of the id of the creature whose sensor detected the other creature
+    uint16_t restrictToColors;
+    int nextDetectionIndex;
+};
+
 // Energy that flows from a cell to a connected cell in a timestep
 struct EnergyFlow
 {

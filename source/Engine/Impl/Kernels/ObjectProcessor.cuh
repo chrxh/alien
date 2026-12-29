@@ -17,15 +17,11 @@ namespace cg = cooperative_groups;
 class ObjectProcessor
 {
 public:
-    __inline__ __device__ static void init(SimulationData& data);
-    __inline__ __device__ static void updateGrids(SimulationData& data);
     __inline__ __device__ static void clearDensityGrid(SimulationData& data);
-    __inline__ __device__ static void fillDensityGrid(SimulationData& data);
+    __inline__ __device__ static void fillGrids(SimulationData& data);
 
     __inline__ __device__ static void calcFluidForces_reconnectCells_correctOverlap(SimulationData& data);
-    __inline__ __device__ static void calcFluidBoundaryForces(SimulationData& data);
-    __inline__ __device__ static void checkForces(SimulationData& data);
-    __inline__ __device__ static void applyForces(SimulationData& data);  // Prerequisite: data from calcCollisions_reconnectCells_correctOverlap
+    __inline__ __device__ static void checkAndApplyForces(SimulationData& data);  // Prerequisite: data from calcFluidForces_reconnectCells_correctOverlap
 
     template <bool CalcAngularForces>
     __inline__ __device__ static void calcConnectionForces(SimulationData& data, bool tearOverstretchedConnections);
@@ -40,46 +36,41 @@ public:
     __inline__ __device__ static void resetDensity(SimulationData& data);
 
 private:
-    static auto constexpr MaxFixedObjectsForCollision = 10;
+    static auto constexpr MaxObjectsPerGridPosition = 10;
 };
 
 /************************************************************************/
 /* Implementation                                                       */
 /************************************************************************/
 
-__inline__ __device__ void ObjectProcessor::init(SimulationData& data)
-{
-    auto& objects = data.entities.objects;
-    auto partition = calcSystemThreadPartition(objects.getNumEntries());
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        objects.at(index)->tempValue1.as_uint64 = 0;
-    }
-}
-
-__inline__ __device__ void ObjectProcessor::updateGrids(SimulationData& data)
-{
-    auto const partition = calcBlockPartition(data.entities.objects.getNumEntries());
-    Object** objectPointers = &data.entities.objects.at(partition.startIndex);
-    data.objectGrid.set_block(partition.startIndex, partition.numElements(), objectPointers);
-    data.solidGrid.set_block(partition.numElements(), objectPointers);
-    if (blockIdx.x == 0 && threadIdx.x == 0) {
-        data.objectGrid.setNumObjects(data.entities.objects.getNumEntries());
-    }
-}
-
 __inline__ __device__ void ObjectProcessor::clearDensityGrid(SimulationData& data)
 {
     data.preprocessedSimulationData.densityGrid.clear();
 }
 
-__inline__ __device__ void ObjectProcessor::fillDensityGrid(SimulationData& data)
+__inline__ __device__ void ObjectProcessor::fillGrids(SimulationData& data)
 {
-    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    auto numObjects = data.entities.objects.getNumEntries();
+    auto const partition = calcSystemThreadPartition(numObjects);
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto object = data.entities.objects.at(index);
+        data.objectGrid.set(index, object);
+        if (object->type == ObjectType_Solid) {
+            data.solidGrid.set(object);
+        }
         if (object->type == ObjectType_FreeCell) {
             data.preprocessedSimulationData.densityGrid.addFreeCell(object);
         }
+
+        data.forces.at(index) = {0, 0};
+
+        // Index for the forces, only cells lose it during a timestep
+        if (object->tempValue1.as_uint32_float.uint32Part != index) {
+            object->tempValue1.as_uint32_float.uint32Part = index;
+        }
+    }
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
+        data.objectGrid.setNumObjects(numObjects);
     }
 }
 
@@ -145,14 +136,16 @@ namespace
 __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_correctOverlap(SimulationData& data)
 {
     auto const warp = cg::tiled_partition<WARP_SIZE>(cg::this_thread_block());
-    auto const warpIndexInBlock = toInt(threadIdx.x) / WARP_SIZE;
+    __shared__ uint64_t closestFixedObjects[MAX_FLUID_WARPS_PER_BLOCK];  // Distance in the upper half and index in the lower one
+    auto& closestFixedObject_shared = closestFixedObjects[toInt(threadIdx.x) / WARP_SIZE];
 
     auto& objects = data.entities.objects;
     auto const partition = calcWarpPartition(objects.getNumEntries());
     auto const& smoothingLength_base = cudaSimulationParameters.smoothingLength.value;
+    auto forces = data.forces.getArray();
 
     for (int objectIndex = partition.startIndex; objectIndex <= partition.endIndex; ++objectIndex) {
-        auto& object = objects.at(objectIndex);
+        auto object = objects.at(objectIndex);
 
         // Own fields in registers: the writes inside the scan would force a reload from the full Object per neighbor
         auto objectPos = object->pos;
@@ -167,21 +160,18 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
         auto isObjectFluid = objectType == ObjectType_Fluid;
         auto smoothingLength = isObjectFluid ? smoothingLength_base * 2.0f : smoothingLength_base;  // Use larger smoothing length for fluids
 
-        __shared__ Object* fixedCells[MAX_FLUID_WARPS_PER_BLOCK][MaxFixedObjectsForCollision];
-        __shared__ int numFixedObjects_g[MAX_FLUID_WARPS_PER_BLOCK];
-
         auto cellFusionVelocity =
             warp.thread_rank() == 0 ? ParameterCalculator::calcParameter(cudaSimulationParameters.objectFusionVelocity, data, objectPos) : 0.0f;
         cellFusionVelocity = warp.shfl(cellFusionVelocity, 0);
 
         if (warp.thread_rank() == 0) {
-            numFixedObjects_g[warpIndexInBlock] = 0;
+            closestFixedObject_shared = VALUE_NOT_SET_UINT64;
         }
         warp.sync();
 
-        // Per-thread accumulators
+        // Per-thread accumulators, factors that are the same for all neighbors are applied after the scan
         float2 localF_pressure = {0, 0};
-        float2 localF_viscosity = {0, 0};
+        float2 localF_other = {0, 0};
         float2 localCellPosDelta = {0, 0};
         float localDensity = 0;
 
@@ -189,8 +179,19 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
         auto scanLength = radiusInt * 2 + 1;
         auto scanOrigin = int2{floorInt(objectPos.x) - radiusInt, floorInt(objectPos.y) - radiusInt};
         auto cutoffSquared = smoothingLength * smoothingLength * 4;
-        auto cutoff = smoothingLength * 2;
         auto invScanLength = 1.0f / toFloat(scanLength);
+
+        auto localClosestFixedObjectIndex = -1;
+        auto localClosestFixedObjectDistance = smoothingLength * 4;  // Larger than the distances of all found objects
+
+        auto invSmoothingLength = 1.0f / smoothingLength;
+        auto invSmoothingLengthCubed = invSmoothingLength * invSmoothingLength * invSmoothingLength;
+        auto pressureFactor = cudaSimulationParameters.pressureStrength.value * 2.0f * invSmoothingLengthCubed;
+        auto viscosityFactor = cudaSimulationParameters.viscosityStrength.value * 2.0f * invSmoothingLengthCubed;
+        auto boundaryFactor = pressureFactor * 0.3f / max(NEAR_ZERO, objectDensity);
+
+        // For simplicity pressure = density, optimization: using the density from last time step
+        auto pressurePerSquaredDensity = objectDensity / max(NEAR_ZERO, objectDensity * objectDensity);
 
         auto records = data.objectGrid.getRecords();
         for (int scanIndex = toInt(warp.thread_rank()); scanIndex < scanLength * scanLength; scanIndex += warp.size()) {
@@ -200,81 +201,97 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
             }
             data.world.correctPosition(scanPos);
             int otherIndex = data.objectGrid.getFirstIndex(scanPos);
-            for (int level = 0; level < MaxFixedObjectsForCollision; ++level) {
+            for (int level = 0; level < MaxObjectsPerGridPosition; ++level) {
                 if (otherIndex < 0) {
                     break;
                 }
-                auto other = records[otherIndex];  // One vectorized load instead of a global access per field
+                auto otherObjectIndex = otherIndex;
+                auto other = records[otherObjectIndex];  // One vectorized load instead of a global access per field
                 otherIndex = other.nextObjectIndex;
-                if ((isObjectFluid && other.type == ObjectType_Fluid) || (!isObjectFluid && other.type != ObjectType_Fluid)) {
-                    auto posDelta = objectPos - other.pos;
+                auto isOtherFluid = other.type == ObjectType_Fluid;
+                if (!isObjectFluid && isOtherFluid) {
+                    continue;  // The fluid calculates the forces for both
+                }
+                auto posDelta = objectPos - other.pos;
 
-                    data.world.correctDirection(posDelta);
-                    auto adaptedDistance = Math::length(posDelta);
-                    auto origDistance = adaptedDistance;
-                    if ((objectNumConnections < 3 || other.numConnections < 3) && objectType == ObjectType_Cell && other.type == ObjectType_Cell
-                        && object->typeData.cell.isSameCreature(&other.self->typeData.cell)
-                        && object->typeData.cell.constructionId != other.self->typeData.cell.constructionId) {
-                        adaptedDistance *= 2.0f;  // Reduce range of cell repulsion within creature by scaling distance
-                    }
-                    if (adaptedDistance > cutoff || objectDetached + other.detached() == 1) {
-                        continue;
-                    }
+                data.world.correctDirection(posDelta);
+                auto adaptedDistance = Math::length(posDelta);
+                if (adaptedDistance * invSmoothingLength > 2.0f) {
+                    continue;
+                }
+                auto origDistance = adaptedDistance;
+                if ((objectNumConnections < 3 || other.numConnections < 3) && objectType == ObjectType_Cell && other.type == ObjectType_Cell
+                    && object->typeData.cell.isSameCreature(&other.self->typeData.cell)
+                    && object->typeData.cell.constructionId != other.self->typeData.cell.constructionId) {
+                    adaptedDistance *= 2.0f;  // Reduce range of cell repulsion within creature by scaling distance
+                }
+                auto normalizedDistance = adaptedDistance * invSmoothingLength;
+                if (normalizedDistance > 2.0f || objectDetached + other.detached() == 1) {
+                    continue;
+                }
 
-                    if (other.isStatic()) {
-                        auto index = atomicAdd(&numFixedObjects_g[warpIndexInBlock], 1);
-                        if (index < MaxFixedObjectsForCollision) {
-                            fixedCells[warpIndexInBlock][index] = other.self;
+                // Forces between a fluid and another object: a heavier object repels more strongly
+                if (isObjectFluid && !isOtherFluid) {
+                    if (adaptedDistance > NEAR_ZERO) {
+                        auto F_boundary = posDelta / (-adaptedDistance) * calcKernel_d(normalizedDistance) * getMassForSPH(&other) * boundaryFactor;
+                        localF_other += F_boundary;
+                        if (!other.isStatic()) {
+                            atomicAdd(&forces[otherObjectIndex].x, -F_boundary.x);
+                            atomicAdd(&forces[otherObjectIndex].y, -F_boundary.y);
                         }
-                    } else {
+                    }
+                    continue;
+                }
 
-                        // Calc density
-                        auto otherMass = getMassForSPH(&other);
-                        localDensity += otherMass * calcKernel(adaptedDistance / smoothingLength) / (smoothingLength * smoothingLength);
+                if (other.isStatic()) {
+                    if (origDistance < localClosestFixedObjectDistance) {
+                        localClosestFixedObjectIndex = otherObjectIndex;
+                        localClosestFixedObjectDistance = origDistance;
+                    }
+                } else {
 
-                        if (object != other.self) {
+                    // Calc density
+                    auto otherMass = getMassForSPH(&other);
+                    localDensity += otherMass * calcKernel(normalizedDistance);
 
-                            // Overlap correction
-                            if (!objectIsStatic && origDistance < cudaSimulationParameters.minObjectDistance.value) {
-                                localCellPosDelta.x += posDelta.x * cudaSimulationParameters.minObjectDistance.value / 5;
-                                localCellPosDelta.y += posDelta.y * cudaSimulationParameters.minObjectDistance.value / 5;
+                    if (object != other.self) {
+
+                        // Overlap correction
+                        if (!objectIsStatic && origDistance < cudaSimulationParameters.minObjectDistance.value) {
+                            localCellPosDelta.x += posDelta.x * cudaSimulationParameters.minObjectDistance.value / 5;
+                            localCellPosDelta.y += posDelta.y * cudaSimulationParameters.minObjectDistance.value / 5;
+                        }
+
+                        auto velDelta = objectVel - other.vel;
+                        bool isConnected = false;
+                        for (int i = 0; i < objectNumConnections; ++i) {
+                            auto const& connectedObject = object->connections[i].object;
+                            if (connectedObject == other.self) {
+                                isConnected = true;
                             }
+                        }
+                        if (!isConnected) {
 
-                            auto velDelta = objectVel - other.vel;
-                            bool isConnected = false;
-                            for (int i = 0; i < objectNumConnections; ++i) {
-                                auto const& connectedObject = object->connections[i].object;
-                                if (connectedObject == other.self) {
-                                    isConnected = true;
-                                }
+                            // Calc forces
+                            if (adaptedDistance > NEAR_ZERO) {
+                                auto kernel_d = calcKernel_d(normalizedDistance);
+
+                                auto F_pressureDelta =
+                                    posDelta / (-adaptedDistance) * (pressurePerSquaredDensity + 1.0f / other.density) * kernel_d * otherMass;
+                                localF_pressure.x += F_pressureDelta.x;
+                                localF_pressure.y += F_pressureDelta.y;
+
+                                auto F_viscosityDelta =
+                                    velDelta / other.density * adaptedDistance * kernel_d / (adaptedDistance * adaptedDistance + 0.25f) * otherMass;
+                                localF_other.x += F_viscosityDelta.x * viscosityFactor;
+                                localF_other.y += F_viscosityDelta.y * viscosityFactor;
                             }
-                            if (!isConnected) {
+                        }
 
-                                // Calc forces: for simplicity pressure = density
-                                auto const& cellPressure = objectDensity;         // Optimization: using the density from last time step
-                                auto const& otherObjectPressure = other.density;  // Optimization: using the density from last time step
-                                auto factor =
-                                    cellPressure / max(NEAR_ZERO, objectDensity * objectDensity) + otherObjectPressure / (other.density * other.density);
-
-                                if (adaptedDistance > NEAR_ZERO) {
-                                    float kernel_d = calcKernel_d(adaptedDistance / smoothingLength) / (smoothingLength * smoothingLength * smoothingLength);
-
-                                    auto F_pressureDelta = posDelta / (-adaptedDistance) * factor * kernel_d * otherMass;
-                                    localF_pressure.x += F_pressureDelta.x;
-                                    localF_pressure.y += F_pressureDelta.y;
-
-                                    auto F_viscosityDelta =
-                                        velDelta / other.density * adaptedDistance * kernel_d / (adaptedDistance * adaptedDistance + 0.25f) * otherMass;
-                                    localF_viscosity.x += F_viscosityDelta.x;
-                                    localF_viscosity.y += F_viscosityDelta.y;
-                                }
-                            }
-
-                            // Fusion
-                            if (Math::length(velDelta) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
-                                && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic) {
-                                ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
-                            }
+                        // Fusion
+                        if (Math::length(velDelta) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
+                            && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic) {
+                            ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
                         }
                     }
                 }
@@ -283,27 +300,24 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
 
         // Warp-level reduction: the leader ends up with this object's totals in registers
         float2 F_pressure = {cg::reduce(warp, localF_pressure.x, cg::plus<float>()), cg::reduce(warp, localF_pressure.y, cg::plus<float>())};
-        float2 F_viscosity = {cg::reduce(warp, localF_viscosity.x, cg::plus<float>()), cg::reduce(warp, localF_viscosity.y, cg::plus<float>())};
+        float2 F_other = {cg::reduce(warp, localF_other.x, cg::plus<float>()), cg::reduce(warp, localF_other.y, cg::plus<float>())};
         float2 cellPosDelta = {cg::reduce(warp, localCellPosDelta.x, cg::plus<float>()), cg::reduce(warp, localCellPosDelta.y, cg::plus<float>())};
-        float density = cg::reduce(warp, localDensity, cg::plus<float>());
+        float density = cg::reduce(warp, localDensity, cg::plus<float>()) * invSmoothingLength * invSmoothingLength;
+
+        if (localClosestFixedObjectIndex >= 0) {
+            alienAtomicMin64(
+                &closestFixedObject_shared,
+                static_cast<uint64_t>(__float_as_uint(localClosestFixedObjectDistance)) << 32 | static_cast<uint32_t>(localClosestFixedObjectIndex));
+        }
         warp.sync();
 
-        // Calculate forces with fixed objects
         if (warp.thread_rank() == 0) {
-            auto numFixedObjects = min(MaxFixedObjectsForCollision, numFixedObjects_g[warpIndexInBlock]);
-            if (numFixedObjects > 0) {
+            float2 force = F_pressure * pressureFactor * density + F_other;
 
-                // Calc forces only to the closest fixed object
-                Object* closestFixedObject = nullptr;
-                float closestFixedObjectDistance;
-                for (int i = 0; i < numFixedObjects; ++i) {
-                    auto const& fixedCell = fixedCells[warpIndexInBlock][i];
-                    auto distance = data.world.getDistance(objectPos, fixedCell->pos);
-                    if (!closestFixedObject || distance < closestFixedObjectDistance) {
-                        closestFixedObject = fixedCell;
-                        closestFixedObjectDistance = distance;
-                    }
-                }
+            // Calc forces only to the closest fixed object
+            if (closestFixedObject_shared != VALUE_NOT_SET_UINT64) {
+                auto closestFixedObject = objects.at(static_cast<uint32_t>(closestFixedObject_shared));
+                auto closestFixedObjectDistance = __uint_as_float(static_cast<uint32_t>(closestFixedObject_shared >> 32));
                 auto connectedToObject = false;
                 auto numConnections = closestFixedObject->numConnections;
                 for (int i = 0; i < numConnections; ++i) {
@@ -337,137 +351,40 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                     if (dot_vr_r < 0) {
                         auto truncated_r_squared = max(0.05f, Math::lengthSquared(r));
                         auto truncated_distance = max(0.05f, closestFixedObjectDistance);
-                        object->tempValue1.as_float2 +=
-                            (vr - r * 2 * dot_vr_r / truncated_r_squared + closestFixedObject->vel - objectVel) / truncated_distance;
+                        force += (vr - r * 2 * dot_vr_r / truncated_r_squared + closestFixedObject->vel - objectVel) / truncated_distance;
                     }
                 }
             }
 
             object->pos = objectPos + cellPosDelta;
-            object->tempValue1.as_float2 +=
-                (F_pressure * cudaSimulationParameters.pressureStrength.value * density + F_viscosity * cudaSimulationParameters.viscosityStrength.value)
-                * 2.0f;
-            object->tempValue2.as_float2.x = density;
+            object->density = density;
+            atomicAdd(&forces[objectIndex].x, force.x);  // Fluids may change the forces on other objects at the same time
+            atomicAdd(&forces[objectIndex].y, force.y);
         }
         warp.sync();
     }
 }
 
-__inline__ __device__ void ObjectProcessor::calcFluidBoundaryForces(SimulationData& data)
-{
-    auto const warp = cg::tiled_partition<WARP_SIZE>(cg::this_thread_block());
-
-    auto& objects = data.entities.objects;
-    auto const partition = calcWarpPartition(objects.getNumEntries());
-    auto const smoothingLength = cudaSimulationParameters.smoothingLength.value * 2.0f;  // Fluid uses 2x base smoothing length
-
-    // The scan geometry only depends on the smoothing length, so it is the same for every fluid object
-    auto radiusInt = toInt(ceilf(smoothingLength * 2));
-    auto scanLength = radiusInt * 2 + 1;
-    auto invScanLength = 1.0f / toFloat(scanLength);
-    auto cutoff = smoothingLength * 2;
-    auto cutoffSquared = cutoff * cutoff;
-    auto pressureStrength = cudaSimulationParameters.pressureStrength.value;
-    auto records = data.objectGrid.getRecords();
-
-    for (int objectIndex = partition.startIndex; objectIndex <= partition.endIndex; ++objectIndex) {
-        auto& object = objects.at(objectIndex);
-
-        if (object->type != ObjectType_Fluid) {
-            continue;
-        }
-
-        // Own fields in registers: the atomics on neighbors would force a reload from the full Object otherwise
-        auto objectPos = object->pos;
-        auto objectDetached = object->detached();
-        auto symmetricPressureFactor = 2.0f / max(NEAR_ZERO, object->density);
-        auto scanOrigin = int2{floorInt(objectPos.x) - radiusInt, floorInt(objectPos.y) - radiusInt};
-
-        float2 localF_boundary = {0, 0};
-
-        for (int scanIndex = toInt(warp.thread_rank()); scanIndex < scanLength * scanLength; scanIndex += warp.size()) {
-            int2 scanPos = calcScanPos(scanOrigin, scanIndex, scanLength, invScanLength);
-
-            if (!isCellInRange(objectPos, scanPos.x, scanPos.y, cutoffSquared)) {
-                continue;
-            }
-            data.world.correctPosition(scanPos);
-            int otherIndex = data.objectGrid.getFirstIndex(scanPos);
-            for (int level = 0; level < MaxFixedObjectsForCollision; ++level) {
-                if (otherIndex < 0) {
-                    break;
-                }
-                auto other = records[otherIndex];  // One vectorized load instead of a global access per field
-                otherIndex = other.nextObjectIndex;
-                auto otherObject = other.self;  // Read fields live: this runs after calcFluidForces nudged positions
-                if (other.type != ObjectType_Fluid && otherObject != object && objectDetached + otherObject->detached() != 1) {
-
-                    auto posDelta = objectPos - otherObject->pos;
-                    data.world.correctDirection(posDelta);
-                    auto adaptedDistance = Math::length(posDelta);
-
-                    if (adaptedDistance <= cutoff && adaptedDistance > NEAR_ZERO) {
-                        auto solidMass = getMassForSPH(&other);
-
-                        float kernel_d_val = calcKernel_d(adaptedDistance / smoothingLength) / (smoothingLength * smoothingLength * smoothingLength);
-
-                        // Repulsion force on fluid from solid boundary.
-                        // Factor 2/rho_f mirrors the symmetric SPH pressure factor (1/rho_f + 1/rho_f)
-                        // and is proportional to solid mass so that a heavier boundary repels more strongly.
-                        auto F_on_fluid = posDelta / (-adaptedDistance) * symmetricPressureFactor * kernel_d_val * solidMass * 0.3f;
-                        localF_boundary += F_on_fluid;
-
-                        // Counter-force on solid: equal and opposite (Newton's 3rd law).
-                        // pressureStrength is applied here directly since this force bypasses the
-                        // accumulation path of localF_boundary (which gets pressureStrength at the end).
-                        atomicAdd(&otherObject->tempValue1.as_float2.x, -F_on_fluid.x * pressureStrength);
-                        atomicAdd(&otherObject->tempValue1.as_float2.y, -F_on_fluid.y * pressureStrength);
-                    }
-                }
-            }
-        }
-
-        // Warp-level reduction: the leader ends up with this object's total in registers
-        float2 F_boundary = {cg::reduce(warp, localF_boundary.x, cg::plus<float>()), cg::reduce(warp, localF_boundary.y, cg::plus<float>())};
-
-        if (warp.thread_rank() == 0) {
-            object->tempValue1.as_float2 += F_boundary * pressureStrength;
-        }
-    }
-}
-
-__inline__ __device__ void ObjectProcessor::checkForces(SimulationData& data)
+__inline__ __device__ void ObjectProcessor::checkAndApplyForces(SimulationData& data)
 {
     auto& objects = data.entities.objects;
+    auto forces = data.forces.getArray();
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto& object = objects.at(index);
-        object->density = object->tempValue2.as_float2.x;
         if (object->isStatic()) {
             continue;
         }
 
-        if (Math::length(object->tempValue1.as_float2)
-            > ParameterCalculator::calcParameter(cudaSimulationParameters.maxForce, data, object->pos, object->color)) {
+        auto force = forces[index];
+        if (Math::length(force) > ParameterCalculator::calcParameter(cudaSimulationParameters.maxForce, data, object->pos, object->color)) {
             if (data.primaryNumberGen.random() < cudaSimulationParameters.maxForceDecayProbability) {
                 ObjectConnectionProcessor::scheduleDeleteAllConnections(data, object);
             }
         }
-    }
-}
 
-__inline__ __device__ void ObjectProcessor::applyForces(SimulationData& data)
-{
-    auto& objects = data.entities.objects;
-    auto const partition = calcSystemThreadPartition(objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->isStatic()) {
-            continue;
-        }
-        auto acceleration = object->tempValue1.as_float2 / max(0.05f, object->density) * 0.5f;
+        auto acceleration = force / max(0.05f, object->density) * 0.5f;
         if (Math::length(acceleration) > cudaSimulationParameters.maxAcceleration) {
             acceleration = Math::getNormalized(acceleration) * cudaSimulationParameters.maxAcceleration;
         }
@@ -475,7 +392,7 @@ __inline__ __device__ void ObjectProcessor::applyForces(SimulationData& data)
         if (Math::length(object->vel) > cudaSimulationParameters.maxVelocity.value) {
             object->vel = Math::getNormalized(object->vel) * cudaSimulationParameters.maxVelocity.value;
         }
-        object->tempValue1.as_float2 = {0, 0};
+        forces[index] = {0, 0};
     }
 }
 
@@ -483,6 +400,7 @@ template <bool CalcAngularForces>
 __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData& data, bool tearOverstretchedConnections)
 {
     auto& objects = data.entities.objects;
+    auto forces = data.forces.getArray();
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -491,12 +409,14 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             continue;
         }
         float2 force{0, 0};
-        float2 prevDisplacement = object->connections[object->numConnections - 1].object->pos - object->pos;
+        auto prevConnectedObject = object->connections[object->numConnections - 1].object;
+        float2 prevDisplacement = prevConnectedObject->pos - object->pos;
         data.world.correctDirection(prevDisplacement);
         auto cellStiffnessSquared = object->stiffness * object->stiffness;
 
         auto numConnections = object->numConnections;
         auto prevAngle = CalcAngularForces ? Math::angleOfVector(prevDisplacement) : 0.0f;
+        auto prevForceIndex = CalcAngularForces ? prevConnectedObject->tempValue1.as_uint32_float.uint32Part : 0u;
         for (int i = 0; i < numConnections; ++i) {
             auto connectedObject = object->connections[i].object;
             auto connectedObjectStiffnessSquared = connectedObject->stiffness * connectedObject->stiffness;
@@ -518,9 +438,6 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             auto direction = actualDistance > NEAR_ZERO ? displacement / actualDistance : float2{1.0f, 0.0f};
             force = force + direction * deviation * (cellStiffnessSquared + connectedObjectStiffnessSquared) / 6;
             if constexpr (CalcAngularForces) {
-                auto lastIndex = (i + numConnections - 1) % numConnections;
-                auto lastConnectedObject = object->connections[lastIndex].object;
-
                 auto referenceAngleFromPrevious = object->connections[i].angleFromPrevious;
 
                 auto r1 = prevDisplacement;
@@ -542,20 +459,22 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
                 auto force2 = r1 * strength1;
                 auto force1 = r2 * strength2;
 
-                atomicAdd(&connectedObject->tempValue1.as_float2.x, force1.x);
-                atomicAdd(&connectedObject->tempValue1.as_float2.y, force1.y);
-                atomicAdd(&lastConnectedObject->tempValue1.as_float2.x, force2.x);
-                atomicAdd(&lastConnectedObject->tempValue1.as_float2.y, force2.y);
+                auto forceIndex = connectedObject->tempValue1.as_uint32_float.uint32Part;
+                atomicAdd(&forces[forceIndex].x, force1.x);
+                atomicAdd(&forces[forceIndex].y, force1.y);
+                atomicAdd(&forces[prevForceIndex].x, force2.x);
+                atomicAdd(&forces[prevForceIndex].y, force2.y);
+                prevForceIndex = forceIndex;
                 force -= force1 + force2;
             }
 
             prevDisplacement = displacement;
         }
         if constexpr (CalcAngularForces) {
-            atomicAdd(&object->tempValue1.as_float2.x, force.x);
-            atomicAdd(&object->tempValue1.as_float2.y, force.y);
+            atomicAdd(&forces[index].x, force.x);
+            atomicAdd(&forces[index].y, force.y);
         } else {
-            object->tempValue1.as_float2 += force;  // No other thread changes the value
+            forces[index] += force;  // No other thread changes the value
         }
     }
 }
@@ -563,6 +482,8 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
 __inline__ __device__ void ObjectProcessor::verletPositionUpdate(SimulationData& data)
 {
     auto& objects = data.entities.objects;
+    auto forces = data.forces.getArray();
+    auto previousForces = data.previousForces.getArray();
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -571,11 +492,12 @@ __inline__ __device__ void ObjectProcessor::verletPositionUpdate(SimulationData&
             object->pos += object->vel * cudaSimulationParameters.timestepSize.value;
             data.world.correctPosition(object->pos);
         } else {
+            auto force = forces[index];
             object->pos += object->vel * cudaSimulationParameters.timestepSize.value
-                + object->tempValue1.as_float2 * cudaSimulationParameters.timestepSize.value * cudaSimulationParameters.timestepSize.value / 2;
+                + force * cudaSimulationParameters.timestepSize.value * cudaSimulationParameters.timestepSize.value / 2;
             data.world.correctPosition(object->pos);
-            object->tempValue2.as_float2 = object->tempValue1.as_float2;  // Save forces from first step for averaging
-            object->tempValue1.as_float2 = {0, 0};
+            previousForces[index] = force;  // Save forces from first step for averaging
+            forces[index] = {0, 0};
         }
     }
 }
@@ -583,15 +505,19 @@ __inline__ __device__ void ObjectProcessor::verletPositionUpdate(SimulationData&
 __inline__ __device__ void ObjectProcessor::verletVelocityUpdate(SimulationData& data)
 {
     auto& objects = data.entities.objects;
+    auto forces = data.forces.getArray();
+    auto previousForces = data.previousForces.getArray();
     auto const partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = objects.at(index);
-        if (object->isStatic()) {
-            continue;
+        auto acceleration = (forces[index] + previousForces[index]) / 2;
+        if (acceleration.x == 0 && acceleration.y == 0) {
+            continue;  // Objects without connections
         }
-        auto acceleration = (object->tempValue1.as_float2 + object->tempValue2.as_float2) / 2;
-        object->vel += acceleration * cudaSimulationParameters.timestepSize.value;
+        auto& object = objects.at(index);
+        if (!object->isStatic()) {
+            object->vel += acceleration * cudaSimulationParameters.timestepSize.value;
+        }
     }
 }
 

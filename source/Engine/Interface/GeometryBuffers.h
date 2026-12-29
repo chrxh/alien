@@ -178,8 +178,9 @@ class _GeometryBuffers
 public:
     virtual ~_GeometryBuffers() = default;
 
-    // Enlarges the buffers if necessary. The layout of the shadow grid determines the number of its nodes.
-    void updateNumObjects(NumRenderObjects numRenderObjects, ShadowGridLayout const& shadowGridLayout = ShadowGridLayout());
+    // Enlarges the buffers if necessary, their previous content is lost and the function returns false in this case. The layout of the shadow grid
+    // determines the number of its nodes.
+    bool updateNumObjects(NumRenderObjects numRenderObjects, ShadowGridLayout const& shadowGridLayout = ShadowGridLayout());
 
     NumRenderObjects getNumObjects() const;
     ShadowGridLayout const& getShadowGridLayout() const;

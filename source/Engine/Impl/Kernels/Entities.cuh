@@ -441,12 +441,6 @@ union TempValue
     float2 as_float2;
 };
 
-struct SensorDetection
-{
-    uint16_t creatureIdPart;  // Lower 16 bits of the id of the creature whose sensor detected the target creature
-    uint16_t restrictToColors;
-};
-
 struct Creature
 {
     uint64_t id;
@@ -470,10 +464,6 @@ struct Creature
 
     // Temporary data
     uint64_t creatureIndex;  // May be invalid
-    SensorDetection* detectedBy;
-    uint32_t numDetectedBy;
-    uint32_t detectedByCapacity;
-    int locked;
     uint32_t genomeColorBitset;  // Must be updated whenever the genome is replaced or changed
 
     __device__ __inline__ bool isSameLineage(Creature* other)
@@ -491,45 +481,6 @@ struct Creature
             }
         }
         genomeColorBitset = colorBitset;
-    }
-
-    __device__ __inline__ void initDetectedBy()
-    {
-        detectedBy = nullptr;
-        numDetectedBy = 0;
-        detectedByCapacity = 0;
-        locked = 0;
-    }
-
-    __device__ __inline__ bool isDetectedBy(uint16_t creatureIdPart, int color) const
-    {
-        for (uint32_t i = 0; i < numDetectedBy; ++i) {
-            if (detectedBy[i].creatureIdPart == creatureIdPart) {
-                return (detectedBy[i].restrictToColors >> color) & 1;
-            }
-        }
-        return false;
-    }
-
-    __device__ __inline__ void getLock()
-    {
-        while (!tryLock()) {
-        }
-    }
-
-    __device__ __inline__ bool tryLock()
-    {
-        auto result = 0 == atomicExch(&locked, 1);
-        if (result) {
-            __threadfence();
-        }
-        return result;
-    }
-
-    __device__ __inline__ void releaseLock()
-    {
-        __threadfence();
-        atomicExch(&locked, 0);
     }
 };
 
@@ -694,7 +645,8 @@ struct alignas(32) Object
     TempValue tempValue1;
     TempValue tempValue2;
 
-    int locked;  // 0 = unlocked, 1 = locked
+    int locked;                    // 0 = unlocked, 1 = locked
+    uint32_t connectionsToDelete;  // Bitset, always 0 outside of the structural operations
 
     // General
     uint64_t id;

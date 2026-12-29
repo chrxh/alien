@@ -45,8 +45,9 @@ public:
     __inline__ __device__ void addInternalEnergy(float value);
     __inline__ __device__ void finishObjectStatistics();
 
-    // Lineage statistics (recalculated in every statistics timestep)
-    __inline__ __device__ void resetLineageMapSlot(int index);
+    // Lineage statistics (recalculated in every statistics timestep), only the slots used in the last timestep have to be reset
+    __inline__ __device__ int getNumLineageSlotsToReset() const;
+    __inline__ __device__ void resetLineageSlot(int index);
     __inline__ __device__ void resetLineageMapCounters();
     __inline__ __device__ int insertOrFindLineageSlot(uint32_t lineageId, uint32_t genomeColorBitset);
     __inline__ __device__ void addLineageCreatureData(int slotIndex, uint32_t numCells, uint32_t generation);
@@ -58,8 +59,11 @@ public:
     // values of genome colors that no creature of a living lineage has any more are added as well, so that they remain
     // visible until the lineage dies out. Then the host keeps them, and they are reset here so that a lineage id revived
     // later, e.g. by a spawning point, is not counted twice.
+    __inline__ __device__ int getNumUsedLineageSlots() const;
     __inline__ __device__ void compactLineageSlot(int index);
+    __inline__ __device__ int getNumUsedAccumulatorSlots() const;
     __inline__ __device__ void compactAccumulatorSlotWithoutCreatures(int index);
+    __inline__ __device__ void saveNumUsedLineageSlots();
     __inline__ __device__ int getNumLineageStatisticsEntries() const;
     __inline__ __device__ LineageStatisticsEntry const& getLineageStatisticsEntry(int index) const;
 
@@ -198,9 +202,14 @@ __inline__ __device__ void SimulationStatistics::finishObjectStatistics()
     _objectStatisticsEntry->totalInternalEnergy = _control->totalInternalEnergy;
 }
 
-__inline__ __device__ void SimulationStatistics::resetLineageMapSlot(int index)
+__inline__ __device__ int SimulationStatistics::getNumLineageSlotsToReset() const
 {
-    _lineageMap.resetSlot(index);
+    return _lineageMap.getNumOrigUsedSlots();
+}
+
+__inline__ __device__ void SimulationStatistics::resetLineageSlot(int index)
+{
+    _lineageMap.resetSlot(_lineageMap.getUsedSlot(index));
 }
 
 __inline__ __device__ void SimulationStatistics::resetLineageMapCounters()
@@ -244,10 +253,15 @@ __inline__ __device__ void SimulationStatistics::updateLineageRepresentativeCell
     }
 }
 
+__inline__ __device__ int SimulationStatistics::getNumUsedLineageSlots() const
+{
+    return _lineageMap.getNumUsedSlots();
+}
+
 __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
 {
-    auto const& slot = _lineageMap.at(index);
-    if (slot.key == LineageMap::EmptyKey || slot.numCreatures == 0) {
+    auto const& slot = _lineageMap.at(_lineageMap.getUsedSlot(index));
+    if (slot.numCreatures == 0) {
         return;
     }
 
@@ -260,10 +274,16 @@ __inline__ __device__ void SimulationStatistics::compactLineageSlot(int index)
     addCompactedEntry(entry);
 }
 
+__inline__ __device__ int SimulationStatistics::getNumUsedAccumulatorSlots() const
+{
+    return getActiveAccumulatorMap().getNumUsedSlots();
+}
+
 __inline__ __device__ void SimulationStatistics::compactAccumulatorSlotWithoutCreatures(int index)
 {
-    auto& accumulatorSlot = getActiveAccumulatorMap().at(index);
-    if (accumulatorSlot.key == AccumulatorMap::EmptyKey || _lineageMap.find(accumulatorSlot.key) != NoLineageSlot) {
+    auto& accumulatorMap = getActiveAccumulatorMap();
+    auto& accumulatorSlot = accumulatorMap.at(accumulatorMap.getUsedSlot(index));
+    if (_lineageMap.find(accumulatorSlot.key) != NoLineageSlot) {
         return;
     }
     if (!isLineageAlive(accumulatorSlot.key)) {
@@ -278,6 +298,11 @@ __inline__ __device__ void SimulationStatistics::compactAccumulatorSlotWithoutCr
     entry.colorBitset = AccumulatorMap::toColorBitset(accumulatorSlot.key);
     copyAccumulatedValues(accumulatorSlot, entry);
     addCompactedEntry(entry);
+}
+
+__inline__ __device__ void SimulationStatistics::saveNumUsedLineageSlots()
+{
+    _lineageMap.saveNumUsedSlots();
 }
 
 __inline__ __device__ int SimulationStatistics::getNumLineageStatisticsEntries() const
@@ -338,8 +363,9 @@ __inline__ __device__ void SimulationStatistics::resetInactiveAccumulatorSlot(in
 
 __inline__ __device__ void SimulationStatistics::migrateActiveAccumulatorSlot(int index)
 {
-    auto const& slot = getActiveAccumulatorMap().at(index);
-    if (slot.key == AccumulatorMap::EmptyKey || !isLineageAlive(slot.key)) {
+    auto const& accumulatorMap = getActiveAccumulatorMap();
+    auto const& slot = accumulatorMap.at(accumulatorMap.getUsedSlot(index));
+    if (!isLineageAlive(slot.key)) {
         return;
     }
     auto& targetMap = getInactiveAccumulatorMap();

@@ -209,6 +209,27 @@ TEST_F(GeometryTests, copyBuffers_cullsFluidParticlesOutsideVisibleRect)
     EXPECT_FLOAT_EQ(5.0f, particleData.at(0).pos[1]);
 }
 
+TEST_F(GeometryTests, copyBuffers_enlargesBuffers)
+{
+    auto constexpr NumParticlesPerRow = 1000;
+    auto numParticles = toInt(GeometryBufferLayout::MinCapacities.at(GeometryBufferType_FluidParticles)) + 1;
+    std::vector<EnergyDesc> particles;
+    for (int i = 0; i < numParticles; ++i) {
+        particles.emplace_back(EnergyDesc().id(i + 1).pos({toFloat(i % NumParticlesPerRow) + 0.5f, toFloat(i / NumParticlesPerRow) + 0.5f}).energy(10.0f));
+    }
+    _simulationFacade->setSimulationData(ContentDesc().energies(particles));
+    auto geometryBuffers = _HostGeometryBuffers::create();
+    RealRect visibleWorldRect{{0, 0}, {1000, 1000}};
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect});
+
+    std::vector<int> numParticlesAtPosition(numParticles, 0);
+    for (auto const& particle : geometryBuffers->getFluidParticleData()) {
+        ++numParticlesAtPosition.at(toInt(particle.pos[1]) * NumParticlesPerRow + toInt(particle.pos[0]));
+    }
+    EXPECT_EQ(numParticles, std::ranges::count(numParticlesAtPosition, 1));
+}
+
 TEST_F(GeometryTests, copyBuffers_energyParticleVelocity)
 {
     auto data = ContentDesc().energies({

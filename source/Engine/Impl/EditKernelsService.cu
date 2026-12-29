@@ -170,7 +170,6 @@ void EditKernelsService::connectSelection(KernelLaunchSettings const& launchSett
         launchKernelOnDefaultStream(KERNEL(cudaNextTimestep_prepare), LaunchConfig{1, 1}, data, false);
 
         setValueToDevice(_cudaUpdateResult, 0);
-        launchKernelOnDefaultStream(KERNEL(cudaPrepareMapForReconnection), LaunchConfig{launchSettings.numBlocks, 8}, data);
         launchKernelOnDefaultStream(KERNEL(cudaUpdateMapForReconnection), LaunchConfig{launchSettings.numBlocks, 8}, data);
         launchKernelOnDefaultStream(
             KERNEL(cudaScheduleConnectSelection), LaunchConfig{launchSettings.numBlocks, 8}, data, includeClusters, onlyWithinSelection, _cudaUpdateResult);

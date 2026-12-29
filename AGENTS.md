@@ -102,9 +102,11 @@ For debugging, the pages can also be opened in a browser with the arguments in t
 
 Each invocation of a WebGPU kernel is a CUDA block with one thread. Atomic operations slow down
 all accesses of a kernel to the same kind of memory, see `MEMORIES` in `wasm_to_wgsl.py`. For this
-reason, and because browsers need long to compile large kernels, some kernels are split. The CUDA version
-uses the same kernels and the same host code. Unavoidable differences (`USE_WEBGPU`) belong into helper
-classes such as `CounterHelper` and `LockHelper`.
+reason, and because browsers need long to compile large kernels, some kernels are split. Single values that
+all threads read, for example the timestep, have to be loaded with `CounterHelper::load`, otherwise this
+access alone takes about 0.1 ms per kernel. The CUDA version uses the same kernels and the same host
+code. Unavoidable differences (`USE_WEBGPU`) belong into helper classes such as `CounterHelper` and
+`LockHelper`.
 ALIEN starts there when the kernels for loading and showing simulations are compiled, see `getGroup` in
 `WebGpuRuntime.cpp`. The other ones follow in the background, in Firefox one after another.
 

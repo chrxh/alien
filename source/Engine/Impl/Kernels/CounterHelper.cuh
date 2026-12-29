@@ -13,7 +13,7 @@ public:
         if constexpr (std::is_same_v<T, float>) {
             return __uint_as_float(gpu_loadCounter(counter));
         } else {
-            return static_cast<T>(gpu_loadCounter(counter));
+            return static_cast<T>(gpu_loadCounter(counter));  // Only the lower half of counters with 64 bits, which is sufficient here
         }
 #else
         return *counter;
@@ -28,6 +28,19 @@ public:
         return gpu_atomicAdd(counter, static_cast<uint32_t>(value));
 #else
         return alienAtomicAdd64(counter, value);
+#endif
+    }
+
+    // The value must not be negative
+    __device__ __inline__ static void increaseToMaximum(float* counter, float value)
+    {
+#ifdef USE_WEBGPU
+        // Loading the counter first takes as long as changing it in browsers
+        gpu_atomicMaxU(counter, __float_as_uint(value));
+#else
+        if (value > *counter) {
+            alienAtomicMax(counter, value);
+        }
 #endif
     }
 };

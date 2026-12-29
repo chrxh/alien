@@ -24,19 +24,12 @@ public:
         CudaMemoryManager::getInstance().freeMemory(_maxReach);
     }
 
-    __device__ __inline__ void set_block(int numEntities, Object** objects)
+    __device__ __inline__ void set(Object* solid)
     {
-        auto partition = calcThreadBlockPartition(numEntities);
-        for (int index = partition.startIndex; index <= partition.endIndex; ++index) {
-            auto object = objects[index];
-            if (object->type != ObjectType_Solid) {
-                continue;
-            }
-            int2 posInt = {floorInt(object->pos.x), floorInt(object->pos.y)};
-            _world.correctPosition(posInt);
-            _solids.set(posInt);
-            updateMaxReach(object);
-        }
+        int2 posInt = {floorInt(solid->pos.x), floorInt(solid->pos.y)};
+        _world.correctPosition(posInt);
+        _solids.set(posInt);
+        CounterHelper::increaseToMaximum(_maxReach, calcReach(solid));
     }
 
     __device__ __inline__ void cleanup_system()
@@ -46,9 +39,6 @@ public:
             *_maxReach = 0;
         }
     }
-
-    // The position must be corrected
-    __device__ __inline__ bool hasSolid(int2 const& pos) const { return _solids.isSet(pos); }
 
     template <typename ExecFunc>
     __device__ __inline__ void executeForEachSolidPosition(int2 const& minPos, int2 const& maxPos, ExecFunc const& execFunc) const
@@ -75,14 +65,6 @@ public:
 
 private:
     static auto constexpr SolidSearchMargin = 0.5f;
-
-    __device__ __inline__ void updateMaxReach(Object* solid)
-    {
-        auto reach = calcReach(solid);
-        if (reach > *_maxReach) {
-            alienAtomicMax(_maxReach, reach);
-        }
-    }
 
     // Half of the longest connection plus the distance the solid moves in a timestep
     __device__ __inline__ float calcReach(Object* solid) const

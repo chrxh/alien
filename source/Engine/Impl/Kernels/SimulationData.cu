@@ -29,7 +29,11 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     primaryNumberGen.init(1 << 25);    // Array size for random numbers (~ 134 MB)
     secondaryNumberGen.init(1 << 20);  // Array size for random numbers (~ 4 MB)
 
+    forces.init();
+    previousForces.init();
     structuralOperations.init();
+    objectsWithConnectionsToDelete.init();
+    changingCells.init();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].init();
     }
@@ -38,6 +42,8 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     energyParticlesWithContact.init();
     genomeMutations.init();
     sensorScanResults.init();
+    sensorDetections.init();
+    firstSensorDetections.init();
     attackerTargets.init();
     firstAttackerTargets.init();
     remainingObjects.init();
@@ -138,7 +144,11 @@ void SimulationData::free()
     CudaMemoryManager::getInstance().freeMemory(externalEnergyInflowPerSpawnedSeedByColor);
     CudaMemoryManager::getInstance().freeMemory(timestep);
 
+    forces.free();
+    previousForces.free();
     structuralOperations.free();
+    objectsWithConnectionsToDelete.free();
+    changingCells.free();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].free();
     }
@@ -147,6 +157,8 @@ void SimulationData::free()
     energyParticlesWithContact.free();
     genomeMutations.free();
     sensorScanResults.free();
+    sensorDetections.free();
+    firstSensorDetections.free();
     attackerTargets.free();
     firstAttackerTargets.free();
     remainingObjects.free();
@@ -158,16 +170,20 @@ void SimulationData::resizeAuxiliaryData()
 {
     auto maxObjects = entities.objects.getCapacity_host();
     objectGrid.resize(maxObjects);
+    forces.resize(maxObjects);
+    previousForces.resize(maxObjects);
     energyFlows.resize(maxObjects);
     auto maxEnergyParticles = entities.energies.getCapacity_host();
     energyParticleGrid.resize(maxEnergyParticles);
 
-    auto constexpr NumSubArrays = CellType_Count + 7;
+    auto constexpr NumSubArrays = CellType_Count + 11;
     uint64_t requiredSizeForOperations = sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects)
+        + sizeof(Object*) * 2 * maxObjects  // For objectsWithConnectionsToDelete and changingCells
         + sizeof(CellTypeOperation) * CellType_Count * maxObjects
         + sizeof(int) * 2 * maxEnergyParticles  // For energyParticlesNearSolids and energyParticlesWithContact
         + sizeof(GenomeMutation) * maxObjects + sizeof(uint64_t) * calcMaxSensorScanResults(maxObjects)
-        + sizeof(AttackerTarget) * calcMaxAttackerTargets(maxObjects) + sizeof(int) * maxObjects  // For attackerTargets and firstAttackerTargets
+        + (sizeof(SensorDetection) + sizeof(int)) * calcMaxSensorDetections(maxObjects)  // For sensorDetections and firstSensorDetections
+        + sizeof(AttackerTarget) * calcMaxAttackerTargets(maxObjects) + sizeof(int) * calcMaxFirstAttackerTargets(maxObjects)
         + GpuMemoryAlignmentBytes * NumSubArrays + 1;
 
     auto constexpr NumPointerArrays = 3;
