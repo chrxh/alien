@@ -1,5 +1,24 @@
 # Release notes
 
+## [5.0.0-beta.13] - 2026-12-29
+### Added
+- engine: experimental browser version that runs without installation, also on AMD GPUs (https://app.alien-project.org)
+- rendering: ray tracing on GPUs without ray tracing hardware
+
+### Changed
+- engine: about 30 % less GPU memory needed for the same world
+- engine: faster simulation of large worlds with many creatures and of dense areas with many attackers or reconnectors
+- rendering: faster display of simulations, especially on slow GPUs
+- engine: faster simulation while long structures are selected
+- engine: a message is shown instead of ending the program if the GPU memory is exhausted
+
+### Deleted
+- engine: experimental support for AMD GPUs in the Windows and Linux versions
+
+### Fixed
+- engine: objects in crowded fluids no longer get invalid positions, which also broke selections
+- gui/genome editor: genomes with digestors are no longer marked as changed without an edit
+
 ## [5.0.0-beta.12] - 2026-12-23
 ### Added
 - engine: digestion rules that set which colors of food digestors convert, how efficiently and into which byproduct
