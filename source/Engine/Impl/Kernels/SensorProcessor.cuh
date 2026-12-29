@@ -105,6 +105,7 @@ private:
     __inline__ __device__ static float calcCreatureDensityFromNumCells(uint32_t numCells);
 
     static uint64_t constexpr NoMatch = 0xffffffffffffffff;
+    static uint64_t constexpr RayMatchFlag = 0x8000000000000000;  // Matches of the near range win over those of the rays, also from other scan parts
     static int constexpr NumScanRays = 64;
     static int constexpr RelocationSearchRadius = 32;  // Search grid is (2*radius) x (2*radius) = 64x64
     static float constexpr ScanStep = 8.0f;
@@ -302,7 +303,7 @@ SensorProcessor::scanCreature(SimulationData& data, Object* object, ScanState& s
     scanCreatureNearRange(data, object, state, lane, startRadius, endRadius);
     __syncthreads();
 
-    if (state.lookupResult == NoMatch) {
+    if (state.lookupResult >= RayMatchFlag) {
         scanRays(data, object, state, lane, startRadius, endRadius, [&](float2 const& scanPos, float2 const& delta, float distance) {
             return matchCreature(data, object, scanPos, delta, distance);
         });
@@ -367,7 +368,7 @@ __inline__ __device__ void SensorProcessor::scanRays(
                 auto matchInfo = getMatchInfo(scanPos, delta, distance);
                 if (matchInfo != NoMatch) {
                     if (!isRayBlockedBySolid(data, object->pos, angle, distance)) {
-                        alienAtomicMin64(&state.lookupResult, matchInfo);
+                        alienAtomicMin64(&state.lookupResult, RayMatchFlag | matchInfo);
                     }
                     break;
                 }
@@ -821,22 +822,22 @@ SensorProcessor::findSolidAlongRay(SimulationData& data, float2 const& origin, f
 // The best match is the minimum of all rays, so a ray that is already further away than the best match cannot improve it
 __inline__ __device__ bool SensorProcessor::isBeyondBestMatch(uint64_t const* bestMatch, float distance)
 {
-    auto bestDistanceEncoded = *reinterpret_cast<volatile uint64_t const*>(bestMatch) >> 48;
+    auto bestDistanceEncoded = (*reinterpret_cast<volatile uint64_t const*>(bestMatch) >> 47) & 0xffff;
     return distance * DistanceScale >= toFloat(bestDistanceEncoded + 1);
 }
 
 __inline__ __device__ uint64_t SensorProcessor::pack(float distance, float angle, float density, uint16_t misc)
 {
     uint32_t angleEncoded = convertAngleToUint16(angle);
-    uint32_t densityEncoded = static_cast<uint32_t>(min(65535.0f, density * 100));
+    uint32_t densityEncoded = static_cast<uint32_t>(min(32767.0f, density * 100));
     uint64_t distanceEncoded = static_cast<uint64_t>(min(65535.0f, distance * DistanceScale));
-    return distanceEncoded << 48 | static_cast<uint64_t>(densityEncoded) << 32 | static_cast<uint64_t>(angleEncoded) << 16 | static_cast<uint64_t>(misc);
+    return distanceEncoded << 47 | static_cast<uint64_t>(densityEncoded) << 32 | static_cast<uint64_t>(angleEncoded) << 16 | static_cast<uint64_t>(misc);
 }
 
 __inline__ __device__ void SensorProcessor::unpack(float& distance, float& angle, float& density, uint16_t& misc, uint64_t bytes)
 {
-    distance = toFloat(bytes >> 48) / DistanceScale;
-    density = toFloat((bytes >> 32) & 0xFFFF) / 100;
+    distance = toFloat((bytes >> 47) & 0xFFFF) / DistanceScale;
+    density = toFloat((bytes >> 32) & 0x7FFF) / 100;
     angle = convertUint16ToAngle(static_cast<int16_t>((bytes >> 16) & 0xFFFF));
     misc = static_cast<int16_t>(bytes & 0xFFFF);
 }
