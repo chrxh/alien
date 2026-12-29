@@ -1405,6 +1405,7 @@ cudaError_t cudaEventDestroy(cudaEvent_t event)
 
 cudaError_t cudaEventRecord(cudaEvent_t event, cudaStream_t)
 {
+    Runtime::get().copyMappedBuffers();
     event->download = Runtime::get().startDownloadOfRequestedRegions();
     return event->download->error;
 }
