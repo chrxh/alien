@@ -662,7 +662,7 @@ def to_signed(value):
 
 
 class Expr:
-    __slots__ = ("code", "type", "kind", "deps", "const", "atom")
+    __slots__ = ("code", "type", "kind", "deps", "const", "atom", "bits")
 
     def __init__(self, code, type_, kind=INT, deps=frozenset(), const=None, atom=False):
         self.code = code
@@ -671,6 +671,7 @@ class Expr:
         self.deps = deps
         self.const = const
         self.atom = atom
+        self.bits = None  # Code for the bits of a selection between floating point constants, which Intel drivers cannot convert in large kernels
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -954,6 +955,7 @@ class Translator:
         expr.code = name
         expr.deps = frozenset()
         expr.atom = True
+        expr.bits = None
 
     def push_value(self, code, type_, kind=INT):
         """Pushes a value that must be evaluated right here, e.g. a load"""
@@ -1179,6 +1181,8 @@ class Translator:
                 if a.type == B or b.type == B:
                     a.kind = b.kind = INT
                 self.push(f"select({self.value(b)}, {self.value(a)}, {self.condition(condition)})", I32 if type_ == B else type_, join(a.kind, b.kind), deps)
+                if a.bits and b.bits and not self.stack[-1].atom:
+                    self.stack[-1].bits = f"select({b.bits}, {a.bits}, {self.condition(condition)})"
         elif op == "global.get":
             assert node.arg == 0, "only the stack pointer is a global"
             if self.final and self.version not in self.stack_frames:
@@ -1209,18 +1213,22 @@ class Translator:
         elif type_ == I64:
             self.push(f"vec2<u32>({value & 0xffffffff}u, {value >> 32}u)", I64, const=value, atom=True)
         else:
+            bits = None
             if math.isinf(value) or math.isnan(value) or abs(value) > 3.4028234e38:
                 code = "nan()" if math.isnan(value) else ("inf()" if value > 0 else "(-inf())")
             elif value != 0 and abs(value) < 1.17549435e-38:
                 code = "0.0f"
             else:
-                code = repr(struct.unpack("<f", struct.pack("<f", value))[0])
+                data = struct.pack("<f", value)
+                bits = f"{struct.unpack('<I', data)[0]}u"
+                code = repr(struct.unpack("<f", data)[0])
                 if "e" not in code and "." not in code:
                     code += ".0"
                 code += "f"
                 if code.startswith("-"):
                     code = f"({code})"
             self.push(code, F32, const=value, atom=True)
+            self.stack[-1].bits = bits
 
     def numeric(self, op):
         operand_types, result, template = OPS[op]
@@ -1368,7 +1376,7 @@ class Translator:
                 self.store_to_stack(pointer.kind, offset + 4, halves(value.kind)[1])
         text = self.value(value)
         if type_ == F32:
-            text = f"bitcast<u32>({text})"
+            text = value.bits or f"bitcast<u32>({text})"
         elif type_ == F64:
             text = f"f32ToF64Bits({text})"
         elif type_ == I64 and size < 8:
