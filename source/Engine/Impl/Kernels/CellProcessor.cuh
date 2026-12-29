@@ -160,7 +160,7 @@ __inline__ __device__ void CellProcessor::cellStateTransition_calcFutureState(Si
         if (object->typeData.cell.lastUpdate >= 2 * CELL_UPDATE_INTERVAL) {
             cellState = CellState_Dying;
         }
-        if (origCellState == CellState_UnderConstruction && object->typeData.cell.headCell && *data.timestep % CELL_UPDATE_INTERVAL == 1
+        if (origCellState == CellState_UnderConstruction && object->typeData.cell.headCell && data.getTimestep() % CELL_UPDATE_INTERVAL == 1
             && object->typeData.cell.creature->creatureState == CreatureState_HostUnconfirmed) {
             cellState = CellState_Dying;
         }
@@ -186,7 +186,7 @@ __inline__ __device__ void CellProcessor::headUpdate_calcFutureValue(SimulationD
     if (object->type != ObjectType_Cell) {
         return;
     }
-    if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
+    if (data.getTimestep() % CELL_UPDATE_INTERVAL == 0) {
         object->typeData.cell.creature->creatureIndex = VALUE_NOT_SET_UINT64;
         if (object->typeData.cell.constructorAvailable) {
             ConstructorHelper::confirmOffspring(object);
@@ -231,7 +231,7 @@ __inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(Simulation
 
     // Regularly update creature's for headUpdateId to trigger head update
     auto const& creature = object->typeData.cell.creature;
-    if (*data.timestep % CELL_UPDATE_INTERVAL == 0) {
+    if (data.getTimestep() % CELL_UPDATE_INTERVAL == 0) {
         if (alienAtomicExch64(&creature->creatureIndex, static_cast<uint64_t>(0)) == VALUE_NOT_SET_UINT64) {
             ++creature->headUpdateId;
         }
@@ -242,7 +242,7 @@ __inline__ __device__ void CellProcessor::headUpdate_applyFutureValue(Simulation
     }
 
     if (object->typeData.cell.headCell) {
-        if (*data.timestep % CELL_UPDATE_INTERVAL == 1) {
+        if (data.getTimestep() % CELL_UPDATE_INTERVAL == 1) {
             object->typeData.cell.headUpdateId = creature->headUpdateId;
             object->typeData.cell.frontAngle = creature->genome->frontAngle;
             if (object->typeData.cell.cellState == CellState_UnderConstruction) {
@@ -352,7 +352,7 @@ __inline__ __device__ void CellProcessor::performEnergyFlow(SimulationData& data
 __inline__ __device__ int CellProcessor::calcTimestepForEnergyFlow(SimulationData& data)
 {
     static_assert(MAX_OBJECT_CONNECTIONS <= 6, "60 must stay a multiple of every possible connection count");
-    return toInt(*data.timestep % 60);
+    return toInt(data.getTimestep() % 60);
 }
 
 __inline__ __device__ Object* CellProcessor::getConnectedObjectForEnergyFlow(Object* object, int timestep)

@@ -15,8 +15,7 @@ namespace cg = cooperative_groups;
 class EnergyProcessor
 {
 public:
-    __inline__ __device__ static void updateGrid(SimulationData& data);
-    __inline__ __device__ static void fillDensityGrid(SimulationData& data);
+    __inline__ __device__ static void fillGrids(SimulationData& data);
     __inline__ __device__ static void calcActiveSources_oneThread(SimulationData& data);
     __inline__ __device__ static void moveParticlesFarFromSolids(SimulationData& data);
     __inline__ __device__ static void moveParticlesNearSolids(SimulationData& data);
@@ -76,22 +75,19 @@ private:
 /* Implementation                                                       */
 /************************************************************************/
 
-__inline__ __device__ void EnergyProcessor::updateGrid(SimulationData& data)
+__inline__ __device__ void EnergyProcessor::fillGrids(SimulationData& data)
 {
-    auto partition = calcBlockPartition(data.entities.energies.getNumOrigEntries());
-
-    Energy** particlePointers = &data.entities.energies.at(partition.startIndex);
-    data.energyParticleGrid.set_block(partition.startIndex, partition.numElements(), particlePointers);
-    if (blockIdx.x == 0 && threadIdx.x == 0) {
-        data.energyParticleGrid.setNumParticles(data.entities.energies.getNumOrigEntries());
-    }
-}
-
-__inline__ __device__ void EnergyProcessor::fillDensityGrid(SimulationData& data)
-{
-    auto const partition = calcSystemThreadPartition(data.entities.energies.getNumEntries());
+    auto numOrigParticles = data.entities.energies.getNumOrigEntries();
+    auto partition = calcSystemThreadPartition(data.entities.energies.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        data.preprocessedSimulationData.densityGrid.addParticle(data.entities.energies.at(index));
+        auto particle = data.entities.energies.at(index);
+        if (index < numOrigParticles) {
+            data.energyParticleGrid.set(index, particle);
+        }
+        data.preprocessedSimulationData.densityGrid.addParticle(particle);
+    }
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
+        data.energyParticleGrid.setNumParticles(numOrigParticles);
     }
 }
 
@@ -133,12 +129,11 @@ __inline__ __device__ void EnergyProcessor::moveParticlesFarFromSolids(Simulatio
 __inline__ __device__ void EnergyProcessor::moveParticlesNearSolids(SimulationData& data)
 {
     auto group = cg::tiled_partition<SolidScanGroupSize>(cg::this_thread_block());
-    auto groupIndex = toInt(blockIdx.x * blockDim.x + threadIdx.x) / SolidScanGroupSize;
-    auto numGroups = toInt(gridDim.x * blockDim.x) / SolidScanGroupSize;
     auto solidSearchRadius = data.solidGrid.calcSolidSearchRadius();
 
     auto const& particlesNearSolids = data.energyParticlesNearSolids;
-    for (int index = groupIndex; index < particlesNearSolids.getNumEntries(); index += numGroups) {
+    auto partition = calcSystemThreadPartition(particlesNearSolids.getNumEntries(), SolidScanGroupSize);
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto particleIndex = particlesNearSolids.at(index);
         auto& particle = data.entities.energies.at(particleIndex);
         moveParticleAndBounceOffSolids(data, group, particle, solidSearchRadius);

@@ -37,8 +37,9 @@ uint64_t GeometryBufferLayout::getNumElements(NumRenderObjects const& numObjects
     }
 }
 
-void _GeometryBuffers::updateNumObjects(NumRenderObjects numRenderObjects, ShadowGridLayout const& shadowGridLayout)
+bool _GeometryBuffers::updateNumObjects(NumRenderObjects numRenderObjects, ShadowGridLayout const& shadowGridLayout)
 {
+    auto result = true;
     numRenderObjects.shadowGridNodes = shadowGridLayout.getNumNodes();
     for (GeometryBufferType type = 0; type < GeometryBufferType_Count; ++type) {
         auto numElements = GeometryBufferLayout::getNumElements(numRenderObjects, type);
@@ -48,10 +49,12 @@ void _GeometryBuffers::updateNumObjects(NumRenderObjects numRenderObjects, Shado
             reallocate(type, newCapacity * GeometryBufferLayout::ElementSizes.at(type));
             capacity = newCapacity;
             ++_allocationIds.at(type);
+            result = false;
         }
     }
     _numObjects = numRenderObjects;
     _shadowGridLayout = shadowGridLayout;
+    return result;
 }
 
 NumRenderObjects _GeometryBuffers::getNumObjects() const

@@ -51,6 +51,7 @@ cudaError_t CudaGeometryBuffers::importSharedMemory(GeometryBuffers const& geome
 
     // Only buffers with new memory are imported again
     for (GeometryBufferType type = 0; type < GeometryBufferType_Count; ++type) {
+        _capacities.at(type) = geometryBuffers->getCapacity(type);
         auto allocationId = geometryBuffers->getAllocationId(type);
         if (_sharedBuffers.at(type) != nullptr && _importedAllocationIds.at(type) == allocationId) {
             continue;
@@ -86,6 +87,7 @@ void CudaGeometryBuffers::allocateDeviceBuffers(GeometryBuffers const& geometryB
             deviceBufferSize = sizeInBytes;
         }
         _activeBuffers.at(type) = deviceBuffer;
+        _capacities.at(type) = geometryBuffers->getCapacity(type);
     }
 }
 

@@ -16,6 +16,9 @@ kernel only declares those memories as atomic that it modifies with atomic opera
 
 The address space of most accesses is derived statically, the remaining ones are dispatched at run time.
 
+Each invocation clears its private memory when it starts, which takes longer than most kernels if there are many invocations. Therefore the
+variables that clang places on the stack become variables of WGSL. The layout of the stack frames is known from the linker.
+
 Output is a JSON file with the WGSL functions, the function lists of the kernels and the constants. The runtime
 assembles the shader modules from it.
 """
@@ -30,6 +33,7 @@ import subprocess
 import sys
 
 CONST_BASE = 0x10000
+FRAME_BASE = 16  # No variable has the address 0, which would be a null pointer
 ARGS_BASE = 0x700000
 HEAP_BASE = 0x800000
 
@@ -38,10 +42,11 @@ MEMORIES = {
     "counters": (HEAP_BASE, 0),  # Small amounts of memory like the number of entries of an array, always atomic
     "pointers": (0x900000, 3),  # Single pointers and values, never modified by atomic operations
     "grids": (0x1000000, 4),  # Large memory that the arguments of the kernels refer to
-    "lists": (0x60000000, 6),  # Contents of the arrays except the heaps, most of them are pointers to the entities
+    "lists": (0x58000000, 6),  # Contents of the arrays except the heaps, most of them are pointers to the entities
+    "forces": (0x78000000, 7),  # Forces on the objects, separate since atomic operations would slow down the other memories
     "entities": (0x80000000, 5),  # Contents of the heaps, only accessible by pointers that are stored in the GPU heap
 }
-POINTERS_BASE, GRIDS_BASE, LISTS_BASE, ENTITIES_BASE = (MEMORIES[name][0] for name in ("pointers", "grids", "lists", "entities"))
+POINTERS_BASE, GRIDS_BASE, LISTS_BASE, FORCES_BASE, ENTITIES_BASE = (MEMORIES[name][0] for name in ("pointers", "grids", "lists", "forces", "entities"))
 ARGS_BLOB_OFFSET = 128
 ARGS_BLOB_WORDS = 31  # Index of the argument word with the size of the structures
 MAX_BLOB_BYTES = 4096
@@ -523,10 +528,11 @@ class Structurizer:
 INT, STACK, HEAP, CONST, ARGS, ANY = "I", "S", "H", "C", "A", "U"
 GLOBAL = "G"  # Any space except the stack
 DIRECT = "D"  # Heap: pointer that is an argument of the kernel
-SHARED = "P"  # Heap: derived from such a pointer, neither in the memory of the lists nor of the entities
+SHARED = "P"  # Heap: derived from such a pointer, in the memory of the counters, pointers or grids
 LIST = "L"  # Heap: pointer to the content of an array, in the memory of the lists
+FORCE = "F"  # Heap: pointer to the content of an array, in the memory of the forces
 ENTITY = "E"  # Heap: any other pointer loaded from the heap, in the memory of the entities
-HEAPS = (HEAP, DIRECT, SHARED, LIST, ENTITY)
+HEAPS = (HEAP, DIRECT, SHARED, LIST, FORCE, ENTITY)
 BUFFERS = HEAPS + (CONST, ARGS, GLOBAL)
 
 
@@ -542,10 +548,36 @@ def argument_offset(kind):
     return int(parameter), int(offset)
 
 
-# Pointers that may point to the stack are sets of (id of the function that owns the frame, offset in the frame or None if
-# it is unknown). The region GLOBAL stands for pointers to the buffers.
-def stack_pointer(region, offset):
-    return frozenset([(region, offset)])
+# Pointers that may point to the stack are sets of (id of the function that owns the frame, position in the frame). The position is the offset to
+# the stack pointer of the caller, a variable of the frame if the offset in this variable is unknown, or None. The region GLOBAL stands for
+# pointers to the buffers.
+def stack_pointer(region, position):
+    return frozenset([(region, position)])
+
+
+class FrameVariable:
+    def __init__(self, index, offset, size, alignment):
+        self.index = index
+        self.offset = offset
+        self.size = size
+        self.alignment = alignment
+        self.indexed = False  # Accesses with an unknown offset need an array
+        self.users = set()  # Functions with an access
+
+    def __contains__(self, offset):
+        return self.offset <= offset < self.offset + self.size
+
+
+def move(position, distance):
+    return None if position is None or distance is None else position if isinstance(position, FrameVariable) else position + distance
+
+
+def overlap(a, b):
+    if a is None or b is None or a == b:
+        return True
+    if isinstance(a, FrameVariable):
+        return isinstance(b, int) and b in a
+    return isinstance(b, FrameVariable) and a in b
 
 
 def space(kind):
@@ -576,11 +608,15 @@ def join(a, b):
     if b is None or b == INT or a == b:
         return a
     if isinstance(a, frozenset) and isinstance(b, frozenset):
-        # One offset per frame, otherwise the analysis would not terminate for pointers that are incremented in a loop
-        offsets = dict(a)
-        for region, offset in b:
-            offsets[region] = offset if offsets.get(region, offset) == offset else None
-        return frozenset(offsets.items())
+        # One position per frame, otherwise the analysis would not terminate for pointers that are incremented in a loop
+        positions = dict(a)
+        for region, position in b:
+            other = positions.get(region, position)
+            if other != position:
+                variables = [x if x is None or isinstance(x, FrameVariable) else find_variable(region, x) for x in (position, other)]
+                position = variables[0] if variables[0] is variables[1] else None
+            positions[region] = position
+        return frozenset(positions.items())
     if isinstance(a, frozenset) or isinstance(b, frozenset):
         pointer = a if isinstance(a, frozenset) else b
         return pointer | {(GLOBAL, None)}
@@ -597,7 +633,10 @@ def add_kinds(a, b, a_value=None, b_value=None):
     if isinstance(b, frozenset):
         a, b, a_value, b_value = b, a, b_value, a_value
     if isinstance(a, frozenset):
-        return frozenset((region, None if offset is None or not isinstance(b_value, int) else to_signed(offset + b_value)) for region, offset in a)
+        return frozenset(
+            (region, move(position, to_signed(b_value)) if isinstance(b_value, int) or not isinstance(position, int) else find_variable(region, position))
+            for region, position in a
+        )
     if INT in (a, b):
         pointer, offset = (b, a_value) if a == INT else (a, b_value)
         position = argument_offset(pointer)
@@ -608,6 +647,13 @@ def add_kinds(a, b, a_value=None, b_value=None):
     if ARGS in (a, b):
         return ARGS
     return join(a, b)
+
+
+def find_variable(region, offset):
+    return next((variable for variable in frame_layouts.get(region, ()) if offset in variable), None)
+
+
+frame_layouts = {}  # Variables of the stack frames by the id of the function
 
 
 def to_signed(value):
@@ -660,8 +706,13 @@ class Construct:
 
 
 class Translator:
-    def __init__(self, module):
+    def __init__(self, module, layouts):
         self.module = module
+        self.layouts = layouts
+        self.final = False
+        self.accesses = {}  # Function id to its accesses to the stack
+        self.stack_frames = set()  # Frames that have to stay on the stack
+        frame_layouts.clear()
         self.versions = {}  # (function index, kinds of the parameters) to the id of the specialized function
         self.keys = []
         self.callers = []
@@ -679,6 +730,8 @@ class Translator:
         self.writes_args = {}
         self.writes_constants = {}
         self.frame_sizes = {}
+        self.scalars = {}  # Function id to the variables of WGSL that replace its stack frame
+        self.trapping = {}  # Function index: whether the function may abort the kernel
 
     # Specializes all reachable functions for the address spaces of their parameters. The analysis is repeated until the
     # kinds are stable, only then the output is final.
@@ -689,10 +742,10 @@ class Translator:
         return result
 
     def get_version(self, index, kinds):
-        kinds = [DIRECT if space(kind) == DIRECT else kind for kind in kinds]
         key = (index, tuple(kinds))
         if key not in self.versions:
             self.versions[key] = len(self.keys)
+            frame_layouts[len(self.keys)] = [FrameVariable(i, *variable) for i, variable in enumerate(self.layouts.get(self.module.functions[index].name, ()))]
             self.keys.append(key)
             self.callers.append(set())
             self.dirty.add(self.versions[key])
@@ -701,11 +754,30 @@ class Translator:
                 self.module.decode(self.module.functions[index])
         return self.versions[key]
 
-    def store_to_frame(self, region, offset, kind):
+    # Decides which variables of the stack frames become variables of WGSL and translates all functions again
+    def finish(self):
+        for version, accesses in self.accesses.items():
+            for pointer, offset, size, movable in accesses:
+                for region, position in pointer:
+                    if region == GLOBAL:
+                        continue
+                    position = move(position, offset)
+                    variable = position if isinstance(position, FrameVariable) else find_variable(region, position) if position is not None else None
+                    if not movable or len(pointer) > 1 or variable is None or (variable is not position and position + size > variable.offset + variable.size):
+                        self.stack_frames.add(region)
+                        continue
+                    variable.indexed |= variable is position
+                    variable.users.add(version)
+        self.final = True
+        for version in range(len(self.keys)):
+            self.translate(version)
+        assert not self.dirty
+
+    def store_to_frame(self, region, position, kind):
         contents = self.frames.setdefault(region, {})
-        merged = join(contents.get(offset, INT), kind)
-        if merged != contents.get(offset, INT):
-            contents[offset] = merged
+        merged = join(contents.get(position, INT), kind)
+        if merged != contents.get(position, INT):
+            contents[position] = merged
             self.dirty |= self.frame_readers.get(region, set())
 
     # Integers used as addresses are values that the analysis has not reached yet, they do not contribute
@@ -715,7 +787,7 @@ class Translator:
         for region, base in pointer if isinstance(pointer, frozenset) else ():
             if region == GLOBAL:
                 continue
-            self.store_to_frame(region, None if base is None or offset is None else base + offset, kind)
+            self.store_to_frame(region, move(base, offset), kind)
 
     def load_from_stack(self, pointer, offset):
         result = INT
@@ -724,12 +796,10 @@ class Translator:
                 result = join(result, HEAP)
                 continue
             self.frame_readers.setdefault(region, set()).add(self.version)
-            contents = self.frames.get(region, {})
-            if base is None or offset is None:
-                for kind in contents.values():
+            position = move(base, offset)
+            for other, kind in self.frames.get(region, {}).items():
+                if overlap(position, other):
                     result = join(result, kind)
-            else:
-                result = join(result, join(contents.get(base + offset, INT), contents.get(None, INT)))
         return result
 
     def copy_to_stack(self, target, source, size):
@@ -755,6 +825,7 @@ class Translator:
             self.restart = False
             self.kinds_changed = False
             self.called = set()
+            self.accesses[version] = []
             self.atomics = set()
             self.used_counters = set()
             self.args_written = False
@@ -771,7 +842,9 @@ class Translator:
         self.counters[index] = self.used_counters
         self.writes_args[index] = self.args_written
         self.writes_constants[index] = self.constants_written
-        self.frame_sizes[index] = self.frame_size
+        if not self.final:
+            self.frame_sizes[index] = self.frame_size
+        self.declare_frame()
 
         header = []
         params = ", ".join(f"{'p' if i in self.assigned else 'l'}{i}: {WGSL_TYPES[t]}" for i, t in enumerate(function.params))
@@ -788,6 +861,76 @@ class Translator:
         if self.used_break:
             header.append("var brk = 0u;")
         self.output[index] = "\n".join(header) + "\n" + body + "\n}\n"
+
+    # --- stack frames ---
+
+    def record_access(self, pointer, offset, size, movable=True):
+        """Returns whether the access goes to variables of WGSL"""
+        if not isinstance(pointer.kind, frozenset):
+            return False
+        self.accesses[self.version].append((pointer.kind, offset, size, movable))
+        return self.final and all(region != GLOBAL and region not in self.stack_frames for region, _ in pointer.kind)
+
+    def frame_word(self, pointer, offset):
+        """The variable of WGSL with the given address and the position of the addressed byte in it"""
+        (region, position), = pointer.kind
+        position = move(position, offset)
+        if isinstance(position, FrameVariable):
+            start = FRAME_BASE + self.frame_sizes[region] + position.offset - offset
+            index = f"({self.value(pointer)} - {start & 0xffffffff}u)"
+            return f"frame{region}_{position.index}[{index} >> 2u]", f"(({index} & 3u) * 8u)"
+        variable = find_variable(region, position)
+        index = position - variable.offset
+        shift = f"{index % 4 * 8}u"
+        if variable.indexed:
+            return f"frame{region}_{variable.index}[{index // 4}u]", shift
+        self.scalars.setdefault(region, set()).add(f"frame{region}_{variable.index}_{index // 4}")
+        return f"frame{region}_{variable.index}_{index // 4}", shift
+
+    def load_bits(self, pointer, offset, size, movable):
+        if movable:
+            word, shift = self.frame_word(pointer, offset)
+            return word if size == 4 else f"(({word} >> {shift}) & {(1 << size * 8) - 1}u)"
+        code, kind = self.address(pointer, offset)
+        return f"ld{size * 8}{kind}({code})"
+
+    def store_bits(self, pointer, offset, size, movable, text):
+        if not movable:
+            code, kind = self.address(pointer, offset)
+            self.emit(f"st{size * 8}{HEAP if kind == GLOBAL else kind}({code}, {text});")
+            return
+        word, shift = self.frame_word(pointer, offset)
+        if size != 4:
+            mask = f"{(1 << size * 8) - 1}u"
+            text = f"({word} & ~({mask} << {shift})) | (({text} & {mask}) << {shift})"
+        self.emit(f"{word} = {text};")
+
+    # An array is declared as late as possible because its content is cleared there. Loops must not clear it again.
+    def declare_frame(self):
+        if not self.final or self.version in self.stack_frames:
+            return
+        for variable in frame_layouts[self.version]:
+            if not variable.indexed or variable.users != {self.version}:
+                continue
+            name = f"frame{self.version}_{variable.index}"
+            path, common = [], None
+            for i, line in enumerate(self.lines):
+                if line.startswith("}"):
+                    path.pop()
+                if not path:
+                    path = [(-1, i)]
+                if not (line.startswith("}") and line.endswith("{")):  # An else belongs to the statement of its if
+                    path[-1] = (path[-1][0], i)
+                if name in line:
+                    if common is None:
+                        common = list(path)
+                    else:
+                        length = next((k for k, (a, b) in enumerate(zip(common, path)) if a[0] != b[0]), min(len(common), len(path)))
+                        common = common[:length]
+                if line.endswith("{"):
+                    path.append((i, i + 1))
+            depth = next((k for k, (start, _) in enumerate(common) if start >= 0 and self.lines[start].startswith("for ")), len(common))
+            self.lines.insert(common[depth - 1][1], f"var {name}: array<u32, {(variable.size + 3) // 4}>;")
 
     # --- output helpers ---
 
@@ -899,7 +1042,18 @@ class Translator:
         return self.can_continue(label) if label.op == "loop" else self.can_break(label)
 
     def may_trap(self, nodes):
-        return any(node.op in ("call", "unreachable") or any(self.may_trap(child) for child in (node.body, node.other) if child) for node in nodes)
+        def check(node):
+            if node.op == "call":
+                callee = self.module.functions[node.arg]
+                if callee.import_:
+                    return callee.import_ == ("gpu", "trap")
+                if callee.index not in self.trapping:
+                    self.module.decode(callee)
+                    self.trapping[callee.index] = self.may_trap(callee.body.body)
+                return self.trapping[callee.index]
+            return node.op == "unreachable" or any(self.may_trap(child) for child in (node.body, node.other) if child)
+
+        return any(check(node) for node in nodes)
 
     def construct(self, node, tails):
         construct = Construct(node, tails)
@@ -1027,10 +1181,16 @@ class Translator:
                 self.push(f"select({self.value(b)}, {self.value(a)}, {self.condition(condition)})", I32 if type_ == B else type_, join(a.kind, b.kind), deps)
         elif op == "global.get":
             assert node.arg == 0, "only the stack pointer is a global"
-            self.push_value("sp", I32, stack_pointer(self.version, 0))
-            self.stack[-1].const = "sp"
+            if self.final and self.version not in self.stack_frames:
+                size = FRAME_BASE + self.frame_sizes[self.version]
+                self.push(f"{size}u", I32, stack_pointer(self.version, 0), const=size, atom=True)
+            else:
+                self.push_value("sp", I32, stack_pointer(self.version, 0))
+                self.stack[-1].const = "sp"
         elif op == "global.set":
-            self.emit(f"sp = {self.value(self.pop())};")
+            value = self.value(self.pop())
+            if not self.final or self.version in self.stack_frames:
+                self.emit(f"sp = {value};")
         elif op == "memory.copy" or op == "memory.fill":
             size, source, target = self.pop(), self.pop(), self.pop()
             self.mark_write(target.kind)
@@ -1099,7 +1259,9 @@ class Translator:
         elif op in (0x71, 0x72):
             kind = a.kind if b.const is not None else INT
             if isinstance(kind, frozenset):
-                kind = frozenset((region, None) for region, _ in kind)
+                # The stack pointer is a multiple of 16
+                aligned = op == 0x72 and isinstance(b.const, int) and b.const < 16
+                kind = frozenset((region, position | b.const if aligned and isinstance(position, int) else move(position, None)) for region, position in kind)
         elif op in (0xAC, 0xAD):
             kind = (a.kind or INT, INT)
         elif op == 0xA7:
@@ -1114,6 +1276,8 @@ class Translator:
             # WGSL rejects overflowing constant expressions
             value = {0x6A: lambda x, y: x + y, 0x6B: lambda x, y: x - y, 0x6C: lambda x, y: x * y}[op](a.const, b.const) & 0xFFFFFFFF
             self.constant(I32, value)
+            if isinstance(kind, frozenset):
+                self.stack[-1].kind = kind
             return
         self.push(template.format(*(self.value(o) if o.type == B else o.code for o in operands)), result, kind, deps, const)
 
@@ -1142,6 +1306,9 @@ class Translator:
         else:
             suffix = "8"
         value = f"ld{suffix}{kind}({code})"
+        if self.record_access(pointer, offset, size, not suffix.endswith("u")):
+            words = [self.load_bits(pointer, offset + i, min(size, 4), True) for i in range(0, size, 4)]
+            value = f"vec2<u32>({', '.join(words)})" if size == 8 else words[0]
         if signed and size < 4:
             value = f"bitcast<u32>(extractBits(bitcast<i32>({value}), 0u, {size * 8}u))"
         if type_ == F32:
@@ -1166,6 +1333,15 @@ class Translator:
         def get_suffix(kind):
             return ANY if kind == INT else SHARED if space(kind) == DIRECT else space(kind)
 
+        copy = name != "memset"
+        count = size.const if isinstance(size.const, int) else None
+        target_movable = self.record_access(target, 0 if count else None, count or 0, bool(count))
+        source_movable = copy and self.record_access(source, 0 if count else None, count or 0, bool(count))
+        if target_movable or source_movable:
+            for offset, width in [(i, 4) for i in range(0, count - 3, 4)] + [(i, 1) for i in range(count // 4 * 4, count)]:
+                value = self.load_bits(source, offset, width, source_movable) if copy else f"(({self.value(source)} & 0xffu) * 0x01010101u)"
+                self.store_bits(target, offset, width, target_movable, value)
+            return
         suffix = {ARGS: ANY, CONST: ANY, GLOBAL: HEAP}.get(get_suffix(target.kind), get_suffix(target.kind))
         if suffix != STACK and not (isinstance(size.const, int) and size.const % 4 == 0):
             self.atomics.add(suffix)
@@ -1208,6 +1384,15 @@ class Translator:
         if kind != STACK and (size < 4 or suffix.endswith("u")):
             # Other threads could change the remaining bytes of the word
             self.atomics.add(kind)
+        if self.record_access(pointer, offset, size, not suffix.endswith("u")):
+            if size == 8:
+                value = Expr(text, I64)
+                self.materialize(value)
+                self.store_bits(pointer, offset, 4, True, f"{value.code}.x")
+                self.store_bits(pointer, offset + 4, 4, True, f"{value.code}.y")
+            else:
+                self.store_bits(pointer, offset, size, True, text)
+            return
         self.emit(f"st{suffix}{kind}({code}, {text});")
 
     def call(self, callee):
@@ -1248,8 +1433,8 @@ class Translator:
                     self.push_value(f"loadCounter(counter{position[0]}_{position[1]}, {values[0]})", I32)
             elif name == "opaque":
                 self.push_value(f"opaque_({values[0]})", I32)
-            elif name == "listPointer":
-                self.push(values[0], I32, LIST, deps, atom=args[0].atom)
+            elif name in ("listPointer", "forcePointer"):
+                self.push(values[0], I32, LIST if name == "listPointer" else FORCE, deps, atom=args[0].atom)
             elif name == "randomNumber":
                 self.push_value("randomNumber()", I32)
             elif name == "unpackHalf":
@@ -1266,7 +1451,11 @@ class Translator:
                     result_kind = self.load_from_stack(args[0].kind, 0)
                 else:
                     result_kind = loaded_kind(args[0].kind, None)
-                self.push_value(f"atomic{ATOMICS[name]}_{suffix}({', '.join(values)})", callee.results[0], result_kind)
+                size = 8 if I64 in callee.params or I64 in callee.results or F64 in callee.params else 4
+                if self.record_access(args[0], 0, size):
+                    self.frame_atomic(ATOMICS[name], args, callee.results[0], result_kind)
+                else:
+                    self.push_value(f"atomic{ATOMICS[name]}_{suffix}({', '.join(values)})", callee.results[0], result_kind)
             return
         if name in NO_OPS:
             if callee.results:
@@ -1275,8 +1464,7 @@ class Translator:
             angle = Expr(values[0], F32, INT, deps)
             self.materialize(angle)
             for function, address in (("sin", args[1]), ("cos", args[2])):
-                code, kind = self.address(address, 0)
-                self.emit(f"st32{kind}({code}, bitcast<u32>({function}({angle.code})));")
+                self.store_bits(address, 0, 4, self.record_access(address, 0, 4), f"bitcast<u32>({function}({angle.code}))")
         elif name in ("memcpy", "memmove", "memset"):
             self.mark_write(args[0].kind)
             if name != "memset":
@@ -1290,6 +1478,29 @@ class Translator:
             self.push(MATH[name].format(*(self.value(a) for a in args)), callee.results[0], INT, frozenset().union(*(a.deps for a in args)))
         else:
             raise NotImplementedError(f"{self.function.name} calls {name}")
+
+    # Only one thread accesses the stack
+    def frame_atomic(self, name, args, type_, kind):
+        _, params, value, returned = STACK_ATOMICS[name]
+        words = [self.frame_word(args[0], 0)[0]]
+        if WGSL_TYPES[type_] == "vec2<u32>" or name == "AddD":
+            words.append(self.frame_word(args[0], 4)[0])
+        self.push_value(words[0] if len(words) == 1 else f"vec2<u32>({', '.join(words)})", I32 if len(words) == 1 else I64, kind)
+        old = self.pop()
+        names = {"x": old.code, **dict(zip(re.findall(r"(\w): ", params), (self.value(arg) for arg in args[1:])))}
+
+        def insert(code):
+            return re.sub(r"(?<![\w.])[xvc]\b", lambda match: names[match.group()], code)
+
+        if value:
+            if len(words) == 1:
+                self.emit(f"{words[0]} = {insert(value)};")
+            else:
+                new = Expr(insert(value), I64)
+                self.materialize(new)
+                for word, half in zip(words, "xy"):
+                    self.emit(f"{word} = {new.code}.{half};")
+        self.push(insert(returned), F32 if returned.startswith(("bitcast<f32>", "f64")) else old.type, kind, atom=returned == "x")
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -1323,14 +1534,18 @@ def memory_functions(atomic_memories):
     }
 
     def by_memory(code):
-        """Runs the code for the memory with the address a, which is neither in the memory of the lists nor of the entities"""
+        """Runs the code for the memory with the address a, which is in the memory of the counters, pointers or grids"""
         return f"if a >= {GRIDS_BASE}u {{ {code['grids']} }} else if a >= {POINTERS_BASE}u {{ {code['pointers']} }} else {{ {code['counters']} }}"
 
     result.append("var<private> pendingStores = 0u;")
     result.append(f"fn ld32P(a: u32) -> u32 {{ {by_memory({name: f'return {code};' for name, code in load.items()})} }}")
     result.append(f"fn ld32L(a: u32) -> u32 {{ return {load['lists']}; }}")
+    result.append(f"fn ld32F(a: u32) -> u32 {{ return {load['forces']}; }}")
     result.append(f"fn ld32E(a: u32) -> u32 {{ return {load['entities']}; }}")
-    result.append(f"fn ld32H(a: u32) -> u32 {{ if a >= {ENTITIES_BASE}u {{ return ld32E(a); }} if a >= {LISTS_BASE}u {{ return ld32L(a); }} return ld32P(a); }}")
+    result.append(
+        f"fn ld32H(a: u32) -> u32 {{ if a >= {ENTITIES_BASE}u {{ return ld32E(a); }} if a >= {FORCES_BASE}u {{ return ld32F(a); }} "
+        f"if a >= {LISTS_BASE}u {{ return ld32L(a); }} return ld32P(a); }}"
+    )
     result.append("fn ld32S(a: u32) -> u32 { return stack[a >> 2u]; }")
     result.append(f"fn ld32C(a: u32) -> u32 {{ let i = (a - {CONST_BASE}u) >> 2u; return consts[i >> 2u][i & 3u]; }}")
     result.append(f"fn ld32A(a: u32) -> u32 {{ let i = (a - {ARGS_BASE}u) >> 2u; return args[i >> 2u][i & 3u]; }}")
@@ -1343,11 +1558,13 @@ def memory_functions(atomic_memories):
     result.append(f"fn loadCounter(value: u32, a: u32) -> u32 {{ if {argument_word(0)} == 1u {{ return ld32P(a); }} return value; }}")
     result.append(f"fn st32P(a: u32, v: u32) {{ {by_memory(store)} }}")
     result.append(f"fn st32L(a: u32, v: u32) {{ {store['lists']} }}")
+    result.append(f"fn st32F(a: u32, v: u32) {{ {store['forces']} }}")
     result.append(f"fn st32E(a: u32, v: u32) {{ {store['entities']} }}")
     result.append("fn st32S(a: u32, v: u32) { stack[a >> 2u] = v; }")
     shift = "let shift = (a & 3u) * 8u;"
     result.append(f"fn stBitsP(a: u32, v: u32, mask: u32) {{ {shift} {by_memory(store_bits)} }}")
     result.append(f"fn stBitsL(a: u32, v: u32, mask: u32) {{ {shift} {store_bits['lists']} }}")
+    result.append(f"fn stBitsF(a: u32, v: u32, mask: u32) {{ {shift} {store_bits['forces']} }}")
     result.append(f"fn stBitsE(a: u32, v: u32, mask: u32) {{ {shift} {store_bits['entities']} }}")
     result.append(
         f"fn stBitsS(a: u32, v: u32, mask: u32) {{ {shift} let old = stack[a >> 2u]; "
@@ -1355,28 +1572,28 @@ def memory_functions(atomic_memories):
     )
     for name, params, arguments in (("st32", "v: u32", "v"), ("stBits", "v: u32, mask: u32", "v, mask")):
         result.append(
-            f"fn {name}H(a: u32, {params}) {{ if a >= {ENTITIES_BASE}u {{ {name}E(a, {arguments}); }} else if a >= {LISTS_BASE}u {{ {name}L(a, {arguments}); }} "
-            f"else {{ {name}P(a, {arguments}); }} }}"
+            f"fn {name}H(a: u32, {params}) {{ if a >= {ENTITIES_BASE}u {{ {name}E(a, {arguments}); }} else if a >= {FORCES_BASE}u {{ {name}F(a, {arguments}); }} "
+            f"else if a >= {LISTS_BASE}u {{ {name}L(a, {arguments}); }} else {{ {name}P(a, {arguments}); }} }}"
         )
         result.append(
             f"fn {name}U(a: u32, {params}) {{ if a >= {HEAP_BASE}u {{ {name}H(a, {arguments}); }} else if a < {CONST_BASE}u {{ {name}S(a, {arguments}); }} "
-            "else { trap(); } }"
+            "else { fail(); } }"
         )
-    for space in "HPLESCAGU":
+    for space in "HPLFESCAGU":
         result.append(f"fn ld8{space}(a: u32) -> u32 {{ return (ld32{space}(a) >> ((a & 3u) * 8u)) & 0xffu; }}")
         result.append(f"fn ld16{space}(a: u32) -> u32 {{ return (ld32{space}(a) >> ((a & 2u) * 8u)) & 0xffffu; }}")
         result.append(f"fn ld64{space}(a: u32) -> vec2<u32> {{ let x = ld32{space}(a); return vec2<u32>(x, ld32{space}(a + 4u)); }}")
         result.append(f"fn ld16u{space}(a: u32) -> u32 {{ let x = ld8{space}(a); return x | (ld8{space}(a + 1u) << 8u); }}")
         result.append(f"fn ld32u{space}(a: u32) -> u32 {{ let x = ld16u{space}(a); return x | (ld16u{space}(a + 2u) << 16u); }}")
         result.append(f"fn ld64u{space}(a: u32) -> vec2<u32> {{ let x = ld32u{space}(a); return vec2<u32>(x, ld32u{space}(a + 4u)); }}")
-    for space in "HPLESU":
+    for space in "HPLFESU":
         result.append(f"fn st8{space}(a: u32, v: u32) {{ stBits{space}(a, v & 0xffu, 0xffu); }}")
         result.append(f"fn st16{space}(a: u32, v: u32) {{ stBits{space}(a, v & 0xffffu, 0xffffu); }}")
         result.append(f"fn st64{space}(a: u32, v: vec2<u32>) {{ st32{space}(a, v.x); st32{space}(a + 4u, v.y); }}")
         result.append(f"fn st16u{space}(a: u32, v: u32) {{ st8{space}(a, v); st8{space}(a + 1u, v >> 8u); }}")
         result.append(f"fn st32u{space}(a: u32, v: u32) {{ st16u{space}(a, v); st16u{space}(a + 2u, v >> 16u); }}")
         result.append(f"fn st64u{space}(a: u32, v: vec2<u32>) {{ st32u{space}(a, v.x); st32u{space}(a + 4u, v.y); }}")
-    for t in "HPLESU":
+    for t in "HPLFESU":
         result.append(f"""fn memset{t}(target_: u32, value: u32, size: u32) {{
     let word = (value & 0xffu) * 0x01010101u;
     if ((target_ | size) & 3u) == 0u {{
@@ -1385,7 +1602,7 @@ def memory_functions(atomic_memories):
         for (var i = 0u; i < size; i += 1u) {{ st8{t}(target_ + i, value); }}
     }}
 }}""")
-        for s in "HPLESCAGU":
+        for s in "HPLFESCAGU":
             result.append(f"""fn memcpy{t}{s}(target_: u32, source: u32, size: u32) {{
     if ((target_ | source | size) & 3u) == 0u {{
         for (var i = 0u; i < size; i += 4u) {{ st32{t}(target_ + i, ld32{s}(source + i)); }}
@@ -1401,7 +1618,9 @@ def memory_functions(atomic_memories):
         for (var i = size; i > 0u; i -= 1u) {{ st8{t}(target_ + i - 1u, ld8{s}(source + i - 1u)); }}
     }}
 }}""")
-    result.append("fn trap() { trapped = true; atomicStore(&counters[0], 1u); }")
+    # Kernels continue after an invalid memory access. The loops only have to end early for errors that the kernels detect on their own.
+    result.append("fn fail() { atomicStore(&counters[0], 1u); }")
+    result.append("fn trap() { trapped = true; fail(); }")
     # Atomics on different addresses are not ordered, so other threads may see an unlocked lock before the values stored under it. A thread knows
     # that its stores have taken effect when it gets their old values back. Fences and locks therefore depend on these values in a way that a
     # compiler cannot remove: the branch of the fence is practically never taken, and any value except 1 means unlocked.
@@ -1422,15 +1641,17 @@ def memory_functions(atomic_memories):
         params = f"a: u32{', ' if params else ''}{params}"
         arguments = f"a{', ' if arguments else ''}{arguments}"
         # A memory that is not atomic must not be modified by the kernel, which NOT_ATOMIC guarantees if the analysis is not able to prove it
-        other = f"return ld64{{}}(a);" if name == "Load64" else f"trap(); return {zero[type_]};"
+        other = f"return ld64{{}}(a);" if name == "Load64" else f"fail(); return {zero[type_]};"
         calls = {memory: f"return atomic{name}_{memory}({arguments});" if memory in atomic_memories else other for memory in MEMORIES}
         result.append(f"fn atomic{name}_D({params}) -> {type_} {{ if a < {POINTERS_BASE}u {{ {calls['counters']} }} {other.format('P')} }}")
         result.append(f"fn atomic{name}_P({params}) -> {type_} {{ {by_memory(calls)} }}".replace("ld64{}", "ld64P"))
         result.append(f"fn atomic{name}_L({params}) -> {type_} {{ {calls['lists'].format('L')} }}")
+        result.append(f"fn atomic{name}_F({params}) -> {type_} {{ {calls['forces'].format('F')} }}")
         result.append(f"fn atomic{name}_E({params}) -> {type_} {{ {calls['entities'].format('E')} }}")
         result.append(
             f"fn atomic{name}_H({params}) -> {type_} {{ if a >= {ENTITIES_BASE}u {{ return atomic{name}_E({arguments}); }} "
-            f"if a >= {LISTS_BASE}u {{ return atomic{name}_L({arguments}); }} return atomic{name}_P({arguments}); }}"
+            f"if a >= {FORCES_BASE}u {{ return atomic{name}_F({arguments}); }} if a >= {LISTS_BASE}u {{ return atomic{name}_L({arguments}); }} "
+            f"return atomic{name}_P({arguments}); }}"
         )
         result.append(f"fn atomic{name}_U({params}) -> {type_} {{ if a < {CONST_BASE}u {{ return atomic{name}_S({arguments}); }} return atomic{name}_H({arguments}); }}")
     for name, (type_, params, value, returned) in STACK_ATOMICS.items():
@@ -1692,6 +1913,7 @@ NOT_ATOMIC = {
     "cudaNextTimestep_physics_applyForces": ("entities",),
     "cudaNextTimestep_physics_moveEnergyParticlesNearSolids": ("entities",),
     "cudaNextTimestep_physics_calcDistanceForces": ("entities",),
+    "cudaNextTimestep_physics_calcDistanceAndAngularForces": ("entities",),
     "cudaNextTimestep_physics_verletVelocityUpdate": ("entities",),
     "cudaNextTimestep_cellState_substep1": ("entities",),
     "cudaNextTimestep_cellType_prepare_substep1": ("entities",),
@@ -1702,21 +1924,22 @@ NOT_ATOMIC = {
     "cudaNextTimestep_signal_setSignal": ("entities",),
     "cudaNextTimestep_cellType_sensor_scan": ("grids", "entities"),
     "cudaNextTimestep_cellType_sensor_publish": ("grids",),
-    "cudaExtractAttackEventData": ("grids", "lists", "entities"),
-    "cudaExtractDetonationEventData": ("grids", "lists", "entities"),
-    "cudaExtractFluidParticleData": ("grids", "lists", "entities"),
-    "cudaExtractLineIndices": ("grids", "lists", "entities"),
-    "cudaExtractObjectData": ("grids", "lists", "entities"),
-    "cudaExtractSelectedConnectionData": ("grids", "lists", "entities"),
-    "cudaExtractSelectedObjectData": ("grids", "lists", "entities"),
-    "cudaExtractShadowGrid": ("lists", "entities"),
-    "cudaExtractTriangleIndices": ("grids", "lists", "entities"),
+    "cudaExtractAttackEventData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractDetonationEventData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractFluidParticleData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractLineIndices": ("grids", "lists", "forces", "entities"),
+    "cudaExtractObjectData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractSelectedConnectionData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractSelectedObjectData": ("grids", "lists", "forces", "entities"),
+    "cudaExtractShadowGrid": ("lists", "forces", "entities"),
+    "cudaExtractTriangleIndices": ("grids", "lists", "forces", "entities"),
 }
 
 
 def get_atomic_memories(name, kinds):
     result = ["counters"]
-    result += [memory for memory, kind in (("grids", SHARED), ("lists", LIST), ("entities", ENTITY)) if kinds - ({DIRECT, SHARED, LIST, ENTITY} - {kind})]
+    memory_kinds = (("grids", SHARED), ("lists", LIST), ("forces", FORCE), ("entities", ENTITY))
+    result += [memory for memory, kind in memory_kinds if kinds - ({DIRECT, SHARED, LIST, FORCE, ENTITY} - {kind})]
     return tuple(memory for memory in result if memory not in NOT_ATOMIC.get(name, ()))
 
 
@@ -1761,6 +1984,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("module")
     parser.add_argument("output")
+    parser.add_argument("--layout", required=True, help="Output of the linker with the layouts of the stack frames")
     parser.add_argument("--cxxfilt", required=True)
     parser.add_argument("--dump", help="Directory for the complete shader of each kernel")
     arguments = parser.parse_args()
@@ -1788,11 +2012,19 @@ def main():
         assert kernel_name not in kernels, kernel_name
         kernels[kernel_name] = (index, kinds)
 
+    layouts = {}
+    with open(arguments.layout) as file:
+        for line in file:
+            if line.startswith("Function: "):
+                layout = layouts[line.removeprefix("Function: ").strip()] = []
+            elif match := re.match(r"Offset: \[SP([-+]\d+)\], Type: \w+, Align: (\d+), Size: (\d+)", line):
+                layout.append((int(match[1]), int(match[3]), int(match[2])))
+
     # Kernels that modify their arguments get a copy of them on the stack
     names = sorted(kernels)
     copied = set()
     while True:
-        translator = Translator(module)
+        translator = Translator(module, layouts)
         translator.const_end = const_end
         entries = [(kernels[name][0], [stack_pointer(name, None) if name in copied and space(kind) == ARGS else kind for kind in kernels[name][1]]) for name in names]
         for name in copied:
@@ -1802,9 +2034,11 @@ def main():
         if not modifying:
             break
         copied |= modifying
+    translator.finish()
 
     def stack_size(index):
-        return translator.frame_sizes[index] + max((stack_size(c) for c in translator.calls[index]), default=0)
+        frame_size = translator.frame_sizes[index] if index in translator.stack_frames else 0
+        return frame_size + max((stack_size(c) for c in translator.calls[index]), default=0)
 
     library = split_library(COMMON)
     output = {"functions": {}, "kernels": {}, "library": library, "memory": {}}
@@ -1821,10 +2055,17 @@ def main():
             memory_libraries[mode] = split_library(memory_functions(atomic_memories))
             output["memory"][mode] = {"bindings": bindings(atomic_memories, len(constants)), "library": memory_libraries[mode]}
         counters = sorted(set().union(*(translator.counters[i] for i in functions)))
-        size = (stack_size(root) + 15) // 16 * 16
+        size = FRAME_BASE + (stack_size(root) + 15) // 16 * 16
         if name in copied:
             size += MAX_BLOB_BYTES
-        entry = [f"var<private> stack: array<u32, {max(size // 4, 4)}>;"]
+        entry = [f"var<private> stack: array<u32, {size // 4}>;"]
+        for i in functions:
+            entry += [f"var<private> {variable}: u32;" for variable in sorted(translator.scalars.get(i, ()))]
+            entry += [
+                f"var<private> frame{i}_{variable.index}: array<u32, {(variable.size + 3) // 4}>;"
+                for variable in frame_layouts[i]
+                if variable.indexed and variable.users != {i} and i not in translator.stack_frames
+            ]
         entry += [f"var<workgroup> counter{parameter}_{offset}: u32;" for parameter, offset in counters]
         entry.append("@compute @workgroup_size(64)")
         entry.append("fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) local: u32) {")
@@ -1845,7 +2086,7 @@ def main():
         if name in copied:
             size -= MAX_BLOB_BYTES
             entry.append(f"for (var i = 0u; i < {argument_word(ARGS_BLOB_WORDS)}; i += 1u) {{ stack[{size // 4}u + i] = ld32A({ARGS_BASE + ARGS_BLOB_OFFSET}u + i * 4u); }}")
-        entry.append(f"sp = {max(size, 16)}u;")
+        entry.append(f"sp = {size}u;")
         call = []
         for i, type_ in enumerate(module.functions[index].params):
             if type_ == I64:

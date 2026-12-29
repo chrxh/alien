@@ -7,7 +7,6 @@ __global__ void cudaNextTimestep_prepare(SimulationData data, bool isPreview);
 __global__ void cudaNextTimestep_physics_init(SimulationData data);
 __global__ void cudaNextTimestep_physics_fillGrids(SimulationData data);
 __global__ void cudaNextTimestep_physics_calcFluidForces(SimulationData data);
-__global__ void cudaNextTimestep_physics_calcFluidBoundaryForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_applyForces(SimulationData data);
 __global__ void cudaNextTimestep_physics_moveEnergyParticlesNearSolids(SimulationData data);
 __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData data);

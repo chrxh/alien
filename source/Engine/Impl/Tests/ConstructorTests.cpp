@@ -1088,7 +1088,7 @@ TEST_F(ConstructorTests, creature_2__node_0_1__concatenation_0_1__branch_0_0)
     auto newCreature = actualData.getOtherCreatureRef(0);
     ASSERT_EQ(1, actualData.getObjectsForCreature(newCreature._id).size());
 
-    auto hostObject = actualData.getObjectsForCreature(hostCreature._id).front();
+    auto hostObject = actualData.getObjectRef(0);
     auto newObject = actualData.getObjectsForCreature(newCreature._id).front();
     EXPECT_EQ(CellState_BeingActivated, newObject.getCellRef()._cellState);
     EXPECT_TRUE(newObject.getCellRef()._headCell);

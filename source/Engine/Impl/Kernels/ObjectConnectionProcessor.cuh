@@ -11,7 +11,6 @@ public:
     __inline__ __device__ static void scheduleDeleteObject(SimulationData& data, uint64_t const& objectIndex);
 
     __inline__ __device__ static void processAddOperations(SimulationData& data);
-    __inline__ __device__ static void processDeleteConnectionObjectOperations_prepare(SimulationData& data);
     __inline__ __device__ static void processDeleteConnectionObjectOperations_step1(SimulationData& data);
     __inline__ __device__ static void processDeleteConnectionObjectOperations_step2(SimulationData& data);
 
@@ -53,7 +52,8 @@ public:
 
 private:
     __inline__ __device__ static void lockAndTryAddConnections(SimulationData& data, Object* object1, Object* object2);
-    __inline__ __device__ static void markConnectionsForDeletion(Object* object, Object* connectedObject);
+    __inline__ __device__ static void markConnectionForDeletion(SimulationData& data, Object* object, int connectionIndex);
+    __inline__ __device__ static void markConnectionsForDeletion(SimulationData& data, Object* object, Object* connectedObject);
 
     // Angle of object1 is given by desiredRelAngle with respect to the inserted connection and between [0, +360)
     __inline__ __device__ static bool tryAddConnectionWithRelAngle_oneWay(
@@ -133,16 +133,6 @@ __inline__ __device__ void ObjectConnectionProcessor::processAddOperations(Simul
     }
 }
 
-__inline__ __device__ void ObjectConnectionProcessor::processDeleteConnectionObjectOperations_prepare(SimulationData& data)
-{
-    auto partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
-
-    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = data.entities.objects.at(index);
-        object->tempValue1.as_uint32_float.uint32Part = 0;
-    }
-}
-
 __inline__ __device__ void ObjectConnectionProcessor::processDeleteConnectionObjectOperations_step1(SimulationData& data)
 {
     auto partition = calcSystemThreadPartition(data.structuralOperations.getNumEntries());
@@ -153,16 +143,15 @@ __inline__ __device__ void ObjectConnectionProcessor::processDeleteConnectionObj
             auto const& delConnectionOperation = operation.data.delConnection;
             auto const& object1 = delConnectionOperation.object1;
             auto const& object2 = delConnectionOperation.object2;
-            markConnectionsForDeletion(object1, object2);
-            markConnectionsForDeletion(object2, object1);
+            markConnectionsForDeletion(data, object1, object2);
+            markConnectionsForDeletion(data, object2, object1);
         }
         if (StructuralOperation::Type::DelObject == operation.type) {
             auto const& objectIndex = operation.data.delObject.objectIndex;
             auto const& object = data.entities.objects.at(objectIndex);
             for (int i = 0; i < object->numConnections; ++i) {
-                auto const& connectedObject = object->connections[i].object;
-                alienAtomicOr32(&object->tempValue1.as_uint32_float.uint32Part, 1u << i);
-                markConnectionsForDeletion(connectedObject, object);
+                markConnectionForDeletion(data, object, i);
+                markConnectionsForDeletion(data, object->connections[i].object, object);
             }
         }
     }
@@ -170,20 +159,18 @@ __inline__ __device__ void ObjectConnectionProcessor::processDeleteConnectionObj
 
 __inline__ __device__ void ObjectConnectionProcessor::processDeleteConnectionObjectOperations_step2(SimulationData& data)
 {
-    auto partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    auto& objects = data.objectsWithConnectionsToDelete;
+    auto partition = calcSystemThreadPartition(objects.getNumEntries());
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
-        auto& object = data.entities.objects.at(index);
-        auto const& connectionsToDeleteBitset = object->tempValue1.as_uint32_float.uint32Part;
-        if (connectionsToDeleteBitset == 0) {
-            continue;
-        }
+        auto object = objects.at(index);
         for (int i = object->numConnections - 1; i >= 0; --i) {
-            auto deleteConnection = (connectionsToDeleteBitset >> i) & 1;
+            auto deleteConnection = (object->connectionsToDelete >> i) & 1;
             if (deleteConnection == 1) {
                 deleteConnectionOneWay(object, object->connections[i].object);
             }
         }
+        object->connectionsToDelete = 0;
     }
 }
 
@@ -292,11 +279,18 @@ __inline__ __device__ void ObjectConnectionProcessor::lockAndTryAddConnections(S
     }
 }
 
-__inline__ __device__ void ObjectConnectionProcessor::markConnectionsForDeletion(Object* object, Object* connectedObject)
+__inline__ __device__ void ObjectConnectionProcessor::markConnectionForDeletion(SimulationData& data, Object* object, int connectionIndex)
+{
+    if (alienAtomicOr32(&object->connectionsToDelete, 1u << connectionIndex) == 0) {
+        data.objectsWithConnectionsToDelete.tryAddEntry(object);
+    }
+}
+
+__inline__ __device__ void ObjectConnectionProcessor::markConnectionsForDeletion(SimulationData& data, Object* object, Object* connectedObject)
 {
     for (int i = 0; i < object->numConnections; ++i) {
         if (object->connections[i].object == connectedObject) {
-            alienAtomicOr32(&object->tempValue1.as_uint32_float.uint32Part, 1u << i);
+            markConnectionForDeletion(data, object, i);
         }
     }
 }

@@ -694,7 +694,8 @@ struct alignas(32) Object
     TempValue tempValue1;
     TempValue tempValue2;
 
-    int locked;  // 0 = unlocked, 1 = locked
+    int locked;                    // 0 = unlocked, 1 = locked
+    uint32_t connectionsToDelete;  // Bitset, always 0 outside of the structural operations
 
     // General
     uint64_t id;

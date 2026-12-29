@@ -63,9 +63,16 @@ private:
     __inline__ __device__ static void publishMatch(SimulationData& data, Object* object, uint64_t lookupResult);
     __inline__ __device__ static void publishNoMatch(Object* object);
 
+    struct NearCreature
+    {
+        uint32_t key;  // Distance in the upper half and part of the creature id in the lower one
+        Creature* creature;
+    };
+
     __inline__ __device__ static void registerDetections(SimulationData& data, Object* object);
-    template <typename Filter>
-    __inline__ __device__ static Creature* findNearestCreature(SimulationData& data, Object* object, float2 const& pos, Filter const& filter);
+    template <int NumCreatures>
+    __inline__ __device__ static void insertNearCreature(NearCreature (&creatures)[NumCreatures], NearCreature creature);  // Sorted, each creature only once
+    __inline__ __device__ static Creature* findNearestCreature(NearCreature const& nearCreature);  // Among the values of all threads of the block
     __inline__ __device__ static void registerDetection(SimulationData& data, Creature* creature, uint16_t creatureIdPart, uint16_t restrictToColors);
 
     __inline__ __device__ static uint64_t matchEnergy(SimulationData& data, float minDensity, float2 const& scanPos, float2 const& delta, float distance);
@@ -229,7 +236,7 @@ __inline__ __device__ bool SensorProcessor::shouldRegisterDetections(Object* obj
 // Pseudorandom angle that is the same for all lanes of a scan
 __inline__ __device__ float SensorProcessor::calcSeedAngle(SimulationData& data, Object* object)
 {
-    auto hash = static_cast<uint32_t>(object->id) * 2654435761u ^ static_cast<uint32_t>(*data.timestep) * 2246822519u;
+    auto hash = static_cast<uint32_t>(object->id) * 2654435761u ^ static_cast<uint32_t>(data.getTimestep()) * 2246822519u;
     hash = (hash ^ (hash >> 15)) * 3266489917u;
     hash ^= hash >> 16;
     return 360.0f * toFloat(hash >> 8) / toFloat(1 << 24);
@@ -499,10 +506,31 @@ __inline__ __device__ void SensorProcessor::registerDetections(SimulationData& d
     }
     __syncthreads();
 
-    auto matchedCreature = findNearestCreature(data, object, sensor.lastMatchPos, [&](Object* otherObject) {
-        return otherObject->type == ObjectType_Cell && !cell.isSameCreature(&otherObject->typeData.cell)
-            && (otherObject->typeData.cell.creature->id & 0xffff) == sensor.lastMatchCreatureIdPart;
+    auto constexpr NoNearCreature = NearCreature{NoNearbyCreature, nullptr};
+    NearCreature matchedCreatures[1] = {NoNearCreature};
+    NearCreature nearbyCreatures[1 + MaxNearbyCreatures];  // One more because the matched creature may be among them
+    for (auto& nearbyCreature : nearbyCreatures) {
+        nearbyCreature = NoNearCreature;
+    }
+    auto matchPos = sensor.lastMatchPos;
+    auto matchCreatureIdPart = sensor.lastMatchCreatureIdPart;
+    data.objectGrid.executeForEach_block(matchPos, NearbyCreatureRadius, object->detached(), [&](Object* const& otherObject) {
+        if (otherObject->type != ObjectType_Cell || cell.isSameCreature(&otherObject->typeData.cell)) {
+            return;
+        }
+        auto otherCreature = otherObject->typeData.cell.creature;
+        auto otherCreatureIdPart = static_cast<uint16_t>(otherCreature->id & 0xffff);
+        auto distance = Math::length(data.world.getCorrectedDirection(otherObject->pos - matchPos));
+        NearCreature nearCreature{static_cast<uint32_t>(distance * DistanceScale) << 16 | otherCreatureIdPart, otherCreature};
+        if (otherCreatureIdPart == matchCreatureIdPart) {
+            insertNearCreature(matchedCreatures, nearCreature);
+        }
+        if (isMatchingCreature(object, otherObject)) {
+            insertNearCreature(nearbyCreatures, nearCreature);
+        }
     });
+
+    auto matchedCreature = findNearestCreature(matchedCreatures[0]);
     if (threadIdx.x == 0 && matchedCreature != nullptr) {
         detectedCreatures[0] = matchedCreature;
         registerDetection(data, matchedCreature, creatureIdPart, restrictToColors);
@@ -510,17 +538,18 @@ __inline__ __device__ void SensorProcessor::registerDetections(SimulationData& d
     __syncthreads();
 
     for (int i = 1; i <= MaxNearbyCreatures; ++i) {
-        auto nearbyCreature = findNearestCreature(data, object, sensor.lastMatchPos, [&](Object* otherObject) {
-            if (!isMatchingCreature(object, otherObject)) {
-                return false;
-            }
+        auto nextCreature = NoNearCreature;
+        for (auto const& candidate : nearbyCreatures) {
+            auto isDetected = false;
             for (auto const& detectedCreature : detectedCreatures) {
-                if (detectedCreature == otherObject->typeData.cell.creature) {
-                    return false;
-                }
+                isDetected |= detectedCreature == candidate.creature;
             }
-            return true;
-        });
+            if (!isDetected) {
+                nextCreature = candidate;
+                break;
+            }
+        }
+        auto nearbyCreature = findNearestCreature(nextCreature);
         if (nearbyCreature == nullptr) {
             return;
         }
@@ -532,8 +561,26 @@ __inline__ __device__ void SensorProcessor::registerDetections(SimulationData& d
     }
 }
 
-template <typename Filter>
-__inline__ __device__ Creature* SensorProcessor::findNearestCreature(SimulationData& data, Object* object, float2 const& pos, Filter const& filter)
+template <int NumCreatures>
+__inline__ __device__ void SensorProcessor::insertNearCreature(NearCreature (&creatures)[NumCreatures], NearCreature creature)
+{
+    auto newCreature = creature.creature;
+    auto inserted = false;
+    for (auto& otherCreature : creatures) {
+        if (creature.key < otherCreature.key) {
+            auto temp = otherCreature;
+            otherCreature = creature;
+            creature = temp;
+            inserted = true;
+        }
+        auto fartherCreature = inserted ? creature.creature : otherCreature.creature;
+        if (fartherCreature == newCreature) {
+            return;
+        }
+    }
+}
+
+__inline__ __device__ Creature* SensorProcessor::findNearestCreature(NearCreature const& nearCreature)
 {
     __shared__ uint32_t nearestCreatureKey;
     __shared__ Creature* nearestCreature;
@@ -544,25 +591,11 @@ __inline__ __device__ Creature* SensorProcessor::findNearestCreature(SimulationD
     }
     __syncthreads();
 
-    auto creatureKey = NoNearbyCreature;
-    Creature* creature = nullptr;
-    data.objectGrid.executeForEach_block(pos, NearbyCreatureRadius, object->detached(), [&](Object* const& otherObject) {
-        if (!filter(otherObject)) {
-            return;
-        }
-        auto otherCreature = otherObject->typeData.cell.creature;
-        auto distance = Math::length(data.world.getCorrectedDirection(otherObject->pos - pos));
-        auto key = static_cast<uint32_t>(distance * DistanceScale) << 16 | static_cast<uint16_t>(otherCreature->id & 0xffff);
-        if (key < creatureKey) {
-            creatureKey = key;
-            creature = otherCreature;
-        }
-    });
-    atomicMin(&nearestCreatureKey, creatureKey);
+    atomicMin(&nearestCreatureKey, nearCreature.key);
     __syncthreads();
 
-    if (creature != nullptr && creatureKey == nearestCreatureKey) {
-        nearestCreature = creature;
+    if (nearCreature.creature != nullptr && nearCreature.key == nearestCreatureKey) {
+        nearestCreature = nearCreature.creature;
     }
     __syncthreads();
 

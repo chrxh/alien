@@ -48,17 +48,16 @@ namespace
 
     __device__ __inline__ void correctPositionForRendering(float2& pos, float2 const& renderedWorldTopLeft, int2 const& worldSize)
     {
-        if (cudaSimulationParameters.borderlessRendering.value) {
-            pos.x -= renderedWorldTopLeft.x;
-            pos.y -= renderedWorldTopLeft.y;
-            pos.x = Math::modulo(pos.x, toFloat(worldSize.x));
-            pos.y = Math::modulo(pos.y, toFloat(worldSize.y));
-            pos.x += renderedWorldTopLeft.x;
-            pos.y += renderedWorldTopLeft.y;
-        } else {
-            pos.x = Math::modulo(pos.x, toFloat(worldSize.x));
-            pos.y = Math::modulo(pos.y, toFloat(worldSize.y));
-        }
+        auto topLeft = cudaSimulationParameters.borderlessRendering.value ? renderedWorldTopLeft : float2{0, 0};
+
+        // Most positions stay the same and are not written
+        auto correct = [](float& value, float start, float period) {
+            if (value < start || value >= start + period) {
+                value = Math::modulo(value - start, period) + start;
+            }
+        };
+        correct(pos.x, topLeft.x, toFloat(worldSize.x));
+        correct(pos.y, topLeft.y, toFloat(worldSize.y));
     }
 }
 
@@ -297,6 +296,12 @@ namespace
         return amountBits > 0 ? (amountBits << 24) | getFoodColor(cell.renderedFoodColor) : 0;
     }
 
+    // The number of elements also covers those that do not fit into the buffer, which is then enlarged and filled once again
+    __device__ __inline__ uint64_t reserveElements(uint64_t* numElements, uint64_t maxElements, int count)
+    {
+        return min(alienAtomicAdd64(numElements, toUInt64(count)), maxElements - count);
+    }
+
     // Random number in [0, 1] that stays with an object
     __device__ __inline__ float getRandomValue(uint64_t id)
     {
@@ -308,7 +313,8 @@ namespace
     }
 }
 
-__global__ void cudaExtractObjectData(SimulationData data, ObjectVertexData* objectData, uint64_t* numObjects, GeometryExtractionContext context)
+__global__ void
+cudaExtractObjectData(SimulationData data, ObjectVertexData* objectData, uint64_t maxObjects, uint64_t* numObjects, GeometryExtractionContext context)
 {
     auto const& objectPartition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
     for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
@@ -317,55 +323,53 @@ __global__ void cudaExtractObjectData(SimulationData data, ObjectVertexData* obj
             continue;
         }
 
-        auto idx = alienAtomicAdd64(numObjects, uint64_t(1));
-        if (objectData != nullptr) {
-            int isIsolatedOrTail = (object->numConnections <= 1) ? 1 : 0;
+        auto idx = reserveElements(numObjects, maxObjects, 1);
+        int isIsolatedOrTail = (object->numConnections <= 1) ? 1 : 0;
 
-            auto const& pos = object->pos;
+        auto const& pos = object->pos;
 
-            float zOffset = 0.0f;
-            int cellType = 0;
-            if (object->type == ObjectType_Cell) {
-                zOffset = toFloat(object->typeData.cell.creature->id % 1000) / 2000;
-                cellType = object->typeData.cell.cellType;
-            }
-
-            // Calculate deterministic z-position based on cell id for lighting
-            float zPos = getRandomValue(object->id) * 0.05f;
-
-            objectData[idx].pos[0] = pos.x;
-            objectData[idx].pos[1] = pos.y;
-            objectData[idx].pos[2] = zPos + zOffset;
-            auto color = getVertexColor(object);
-            objectData[idx].color[0] = color.x;
-            objectData[idx].color[1] = color.y;
-            objectData[idx].color[2] = color.z;
-
-            // Compute highlight intensity, activity, digestion and food from cell
-            float highlightIntensity = 0.0f;
-            float activity = 0.0f;
-            float digestion = 0.0f;
-            uint32_t food = 0;
-            if (object->type == ObjectType_Cell) {
-                auto& cell = object->typeData.cell;
-                highlightIntensity = toFloat(cell.highlightIntensity) / 255.0f;
-                updateRenderedValues(object, *data.timestep);
-                activity = toFloat(cell.renderedActivity) / 255.0f;
-                digestion = toFloat(cell.renderedDigestion) / 255.0f;
-                food = getFood(cell);
-            } else if (object->type == ObjectType_FreeCell && object->typeData.freeCell.event == CellEvent_Attacked) {
-                digestion = toFloat(object->typeData.freeCell.eventCounter) / toFloat(AttackedEventDuration);
-            }
-
-            // Pack cellType (bits 0-7), objectType (bits 8-15), and isIsolatedOrTail (bit 16) into state field
-            objectData[idx].state = cellType | (object->type << 8) | (isIsolatedOrTail << 16);
-            objectData[idx].highlightIntensity = highlightIntensity;
-            objectData[idx].activity = activity;
-            objectData[idx].digestion = digestion;
-            objectData[idx].food = food;
-
-            object->tempValue1.as_uint64 = idx;
+        float zOffset = 0.0f;
+        int cellType = 0;
+        if (object->type == ObjectType_Cell) {
+            zOffset = toFloat(object->typeData.cell.creature->id % 1000) / 2000;
+            cellType = object->typeData.cell.cellType;
         }
+
+        // Calculate deterministic z-position based on cell id for lighting
+        float zPos = getRandomValue(object->id) * 0.05f;
+
+        objectData[idx].pos[0] = pos.x;
+        objectData[idx].pos[1] = pos.y;
+        objectData[idx].pos[2] = zPos + zOffset;
+        auto color = getVertexColor(object);
+        objectData[idx].color[0] = color.x;
+        objectData[idx].color[1] = color.y;
+        objectData[idx].color[2] = color.z;
+
+        // Compute highlight intensity, activity, digestion and food from cell
+        float highlightIntensity = 0.0f;
+        float activity = 0.0f;
+        float digestion = 0.0f;
+        uint32_t food = 0;
+        if (object->type == ObjectType_Cell) {
+            auto& cell = object->typeData.cell;
+            highlightIntensity = toFloat(cell.highlightIntensity) / 255.0f;
+            updateRenderedValues(object, data.getTimestep());
+            activity = toFloat(cell.renderedActivity) / 255.0f;
+            digestion = toFloat(cell.renderedDigestion) / 255.0f;
+            food = getFood(cell);
+        } else if (object->type == ObjectType_FreeCell && object->typeData.freeCell.event == CellEvent_Attacked) {
+            digestion = toFloat(object->typeData.freeCell.eventCounter) / toFloat(AttackedEventDuration);
+        }
+
+        // Pack cellType (bits 0-7), objectType (bits 8-15), and isIsolatedOrTail (bit 16) into state field
+        objectData[idx].state = cellType | (object->type << 8) | (isIsolatedOrTail << 16);
+        objectData[idx].highlightIntensity = highlightIntensity;
+        objectData[idx].activity = activity;
+        objectData[idx].digestion = digestion;
+        objectData[idx].food = food;
+
+        object->tempValue1.as_uint64 = idx;
     }
 }
 
@@ -524,7 +528,8 @@ __global__ void cudaSmoothSolidOutlines(SimulationData data, ObjectVertexData* o
     }
 }
 
-__global__ void cudaExtractLineIndices(SimulationData data, unsigned int* lineIndices, uint64_t* numLineIndices, GeometryExtractionContext context)
+__global__ void
+cudaExtractLineIndices(SimulationData data, unsigned int* lineIndices, uint64_t maxLineIndices, uint64_t* numLineIndices, GeometryExtractionContext context)
 {
     auto const& partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
 
@@ -547,19 +552,22 @@ __global__ void cudaExtractLineIndices(SimulationData data, unsigned int* lineIn
             // Only add each connection once (from lower index to higher index to avoid duplicates)
             if (object->id < connectedObject->id) {
                 if (Math::length(object->pos - connectedObject->pos) <= cudaSimulationParameters.maxBindingDistance.value[object->color]) {
-                    uint64_t lineIndex = alienAtomicAdd64(numLineIndices, uint64_t(2));
-                    if (lineIndices != nullptr) {
-                        uint64_t connectedIndex = connectedObject->tempValue1.as_uint64;
-                        lineIndices[lineIndex] = static_cast<unsigned int>(objectIndex);
-                        lineIndices[lineIndex + 1] = static_cast<unsigned int>(connectedIndex);
-                    }
+                    uint64_t lineIndex = reserveElements(numLineIndices, maxLineIndices, 2);
+                    uint64_t connectedIndex = connectedObject->tempValue1.as_uint64;
+                    lineIndices[lineIndex] = static_cast<unsigned int>(objectIndex);
+                    lineIndices[lineIndex + 1] = static_cast<unsigned int>(connectedIndex);
                 }
             }
         }
     }
 }
 
-__global__ void cudaExtractTriangleIndices(SimulationData data, unsigned int* triangleIndices, uint64_t* numTriangleIndices, GeometryExtractionContext context)
+__global__ void cudaExtractTriangleIndices(
+    SimulationData data,
+    unsigned int* triangleIndices,
+    uint64_t maxTriangleIndices,
+    uint64_t* numTriangleIndices,
+    GeometryExtractionContext context)
 {
     auto const& partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
 
@@ -573,12 +581,10 @@ __global__ void cudaExtractTriangleIndices(SimulationData data, unsigned int* tr
             && Math::length(connectedObject->pos - prevConnectedObject->pos) <= cudaSimulationParameters.maxBindingDistance.value[connectedObject->color]) {
             uint64_t connectedIndex1 = connectedObject->tempValue1.as_uint64;
             uint64_t connectedIndex2 = prevConnectedObject->tempValue1.as_uint64;
-            uint64_t triangleIndex = alienAtomicAdd64(numTriangleIndices, uint64_t(3));
-            if (triangleIndices != nullptr) {
-                triangleIndices[triangleIndex] = static_cast<unsigned int>(objectIndex);
-                triangleIndices[triangleIndex + 1] = static_cast<unsigned int>(connectedIndex1);
-                triangleIndices[triangleIndex + 2] = static_cast<unsigned int>(connectedIndex2);
-            }
+            uint64_t triangleIndex = reserveElements(numTriangleIndices, maxTriangleIndices, 3);
+            triangleIndices[triangleIndex] = static_cast<unsigned int>(objectIndex);
+            triangleIndices[triangleIndex + 1] = static_cast<unsigned int>(connectedIndex1);
+            triangleIndices[triangleIndex + 2] = static_cast<unsigned int>(connectedIndex2);
         }
     };
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -608,8 +614,12 @@ __global__ void cudaExtractTriangleIndices(SimulationData data, unsigned int* tr
     }
 }
 
-__global__ void
-cudaExtractFluidParticleData(SimulationData data, FluidParticleVertexData* fluidParticleData, uint64_t* numFluidParticles, GeometryExtractionContext context)
+__global__ void cudaExtractFluidParticleData(
+    SimulationData data,
+    FluidParticleVertexData* fluidParticleData,
+    uint64_t maxFluidParticles,
+    uint64_t* numFluidParticles,
+    GeometryExtractionContext context)
 {
     // Process energy particles - each particle goes to its index position
     {
@@ -630,18 +640,16 @@ cudaExtractFluidParticleData(SimulationData data, FluidParticleVertexData* fluid
                 intensity *= 5.0f;
             }
 
-            auto idx = alienAtomicAdd64(numFluidParticles, uint64_t(1));
-            if (fluidParticleData != nullptr) {
-                fluidParticleData[idx].pos[0] = pos.x;
-                fluidParticleData[idx].pos[1] = pos.y;
-                fluidParticleData[idx].pos[2] = 0.0f;
-                fluidParticleData[idx].color[0] = intensity * 0.25f;
-                fluidParticleData[idx].color[1] = intensity * 0.25f;
-                fluidParticleData[idx].color[2] = intensity * 1.0f;
-                fluidParticleData[idx].glow = 0.0f;
-                fluidParticleData[idx].vel[0] = energy->vel.x;
-                fluidParticleData[idx].vel[1] = energy->vel.y;
-            }
+            auto idx = reserveElements(numFluidParticles, maxFluidParticles, 1);
+            fluidParticleData[idx].pos[0] = pos.x;
+            fluidParticleData[idx].pos[1] = pos.y;
+            fluidParticleData[idx].pos[2] = 0.0f;
+            fluidParticleData[idx].color[0] = intensity * 0.25f;
+            fluidParticleData[idx].color[1] = intensity * 0.25f;
+            fluidParticleData[idx].color[2] = intensity * 1.0f;
+            fluidParticleData[idx].glow = 0.0f;
+            fluidParticleData[idx].vel[0] = energy->vel.x;
+            fluidParticleData[idx].vel[1] = energy->vel.y;
         }
     }
 
@@ -662,24 +670,23 @@ cudaExtractFluidParticleData(SimulationData data, FluidParticleVertexData* fluid
                 intensity *= 2.5f;
             }
 
-            auto idx = alienAtomicAdd64(numFluidParticles, uint64_t(1));
-            if (fluidParticleData != nullptr) {
-                fluidParticleData[idx].pos[0] = object->pos.x;
-                fluidParticleData[idx].pos[1] = object->pos.y;
-                fluidParticleData[idx].pos[2] = 1.0f;
-                auto color = getObjectColor(object);
-                fluidParticleData[idx].color[0] = intensity * toFloat((color >> 16) & 0xff) / 255;
-                fluidParticleData[idx].color[1] = intensity * toFloat((color >> 8) & 0xff) / 255;
-                fluidParticleData[idx].color[2] = intensity * toFloat(color & 0xff) / 255;
-                fluidParticleData[idx].glow = object->typeData.fluid.glow;
-                fluidParticleData[idx].vel[0] = object->vel.x;
-                fluidParticleData[idx].vel[1] = object->vel.y;
-            }
+            auto idx = reserveElements(numFluidParticles, maxFluidParticles, 1);
+            fluidParticleData[idx].pos[0] = object->pos.x;
+            fluidParticleData[idx].pos[1] = object->pos.y;
+            fluidParticleData[idx].pos[2] = 1.0f;
+            auto color = getObjectColor(object);
+            fluidParticleData[idx].color[0] = intensity * toFloat((color >> 16) & 0xff) / 255;
+            fluidParticleData[idx].color[1] = intensity * toFloat((color >> 8) & 0xff) / 255;
+            fluidParticleData[idx].color[2] = intensity * toFloat(color & 0xff) / 255;
+            fluidParticleData[idx].glow = object->typeData.fluid.glow;
+            fluidParticleData[idx].vel[0] = object->vel.x;
+            fluidParticleData[idx].vel[1] = object->vel.y;
         }
     }
 }
 
-__global__ void cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, uint64_t* numLocations, float2 renderedWorldTopLeft)
+__global__ void
+cudaExtractLocationData(SimulationData data, LocationVertexData* locationData, uint64_t maxLocations, uint64_t* numLocations, float2 renderedWorldTopLeft)
 {
     // Extract location data for layers and sources
     // Each location is rendered 5 times (normal + 4 world offsets for periodic boundaries)
@@ -714,7 +721,7 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
             case ForceField_PerlinNoise: {
                 fieldParam1 = cudaSimulationParameters.layerPerlinNoiseForceFieldSpatialSize.layerValues[i];
                 auto temporalSize = cudaSimulationParameters.layerPerlinNoiseForceFieldTemporalSize.layerValues[i];
-                fieldParam2 = toFloat(*data.timestep) / max(temporalSize, 1.0f);
+                fieldParam2 = toFloat(data.getTimestep()) / max(temporalSize, 1.0f);
             } break;
             }
         }
@@ -739,28 +746,26 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
         };
 
         for (int j = 0; j < 9; ++j) {
-            if (locationData != nullptr) {
-                locationData[*numLocations].pos[0] = pos.x + offsets[j][0];
-                locationData[*numLocations].pos[1] = pos.y + offsets[j][1];
-                locationData[*numLocations].color[0] = color.r;
-                locationData[*numLocations].color[1] = color.g;
-                locationData[*numLocations].color[2] = color.b;
-                locationData[*numLocations].shapeType = shapeType;  // 0 = circular, 1 = rectangular
-                if (shapeType == 0) {                               // Circular
-                    locationData[*numLocations].dimension1 = radius;
-                    locationData[*numLocations].dimension2 = 0.0f;
-                } else {  // Rectangular
-                    locationData[*numLocations].dimension1 = rect.x;
-                    locationData[*numLocations].dimension2 = rect.y;
-                }
-                locationData[*numLocations].fadeoutRadius = fadeoutRadius;
-                locationData[*numLocations].opacity = opacity;
-                locationData[*numLocations].fieldType = fieldType;
-                locationData[*numLocations].fieldParam1 = fieldParam1;
-                locationData[*numLocations].fieldParam2 = fieldParam2;
-                locationData[*numLocations].colored = colored ? 1 : 0;
+            auto& location = locationData[reserveElements(numLocations, maxLocations, 1)];
+            location.pos[0] = pos.x + offsets[j][0];
+            location.pos[1] = pos.y + offsets[j][1];
+            location.color[0] = color.r;
+            location.color[1] = color.g;
+            location.color[2] = color.b;
+            location.shapeType = shapeType;  // 0 = circular, 1 = rectangular
+            if (shapeType == 0) {            // Circular
+                location.dimension1 = radius;
+                location.dimension2 = 0.0f;
+            } else {  // Rectangular
+                location.dimension1 = rect.x;
+                location.dimension2 = rect.y;
             }
-            ++(*numLocations);
+            location.fadeoutRadius = fadeoutRadius;
+            location.opacity = opacity;
+            location.fieldType = fieldType;
+            location.fieldParam1 = fieldParam1;
+            location.fieldParam2 = fieldParam2;
+            location.colored = colored ? 1 : 0;
         }
     }
 
@@ -788,30 +793,28 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
             {0.0f, -static_cast<float>(worldSize.y)}};
 
         for (int j = 0; j < 5; ++j) {
-            if (locationData != nullptr) {
-                locationData[*numLocations].pos[0] = pos.x + offsets[j][0];
-                locationData[*numLocations].pos[1] = pos.y + offsets[j][1];
-                locationData[*numLocations].color[0] = color.x;
-                locationData[*numLocations].color[1] = color.y;
-                locationData[*numLocations].color[2] = color.z;
-                locationData[*numLocations].shapeType = shapeType;  // 0 = circular, 1 = rectangular
-                if (shapeType == 0) {                               // Circular
-                    locationData[*numLocations].dimension1 = radius;
-                    locationData[*numLocations].dimension2 = 0.0f;
-                    locationData[*numLocations].fadeoutRadius = radius / 5.0f;
-                } else {  // Rectangular
-                    locationData[*numLocations].dimension1 = rect.x;
-                    locationData[*numLocations].dimension2 = rect.y;
-                    locationData[*numLocations].fadeoutRadius = 0.0f;
-                    locationData[*numLocations].fadeoutRadius = radius / min(rect.x, rect.y) / 5.0f;
-                }
-                locationData[*numLocations].opacity = 1.0f;  // Sources are fully opaque
-                locationData[*numLocations].fieldType = ForceField_None;
-                locationData[*numLocations].fieldParam1 = 0.0f;
-                locationData[*numLocations].fieldParam2 = 0.0f;
-                locationData[*numLocations].colored = 1;
+            auto& location = locationData[reserveElements(numLocations, maxLocations, 1)];
+            location.pos[0] = pos.x + offsets[j][0];
+            location.pos[1] = pos.y + offsets[j][1];
+            location.color[0] = color.x;
+            location.color[1] = color.y;
+            location.color[2] = color.z;
+            location.shapeType = shapeType;  // 0 = circular, 1 = rectangular
+            if (shapeType == 0) {            // Circular
+                location.dimension1 = radius;
+                location.dimension2 = 0.0f;
+                location.fadeoutRadius = radius / 5.0f;
+            } else {  // Rectangular
+                location.dimension1 = rect.x;
+                location.dimension2 = rect.y;
+                location.fadeoutRadius = 0.0f;
+                location.fadeoutRadius = radius / min(rect.x, rect.y) / 5.0f;
             }
-            ++(*numLocations);
+            location.opacity = 1.0f;  // Sources are fully opaque
+            location.fieldType = ForceField_None;
+            location.fieldParam1 = 0.0f;
+            location.fieldParam2 = 0.0f;
+            location.colored = 1;
         }
     }
 
@@ -819,7 +822,7 @@ __global__ void cudaExtractLocationData(SimulationData data, LocationVertexData*
     *numLocations += NumSpawningPointCopies * data.entities.spawningPoints.getNumEntries();
 }
 
-__global__ void cudaExtractSpawningPointLocationData(SimulationData data, LocationVertexData* locationData, uint64_t* numLocations)
+__global__ void cudaExtractSpawningPointLocationData(SimulationData data, LocationVertexData* locationData, uint64_t maxLocations, uint64_t* numLocations)
 {
     auto worldSize = data.world.getSize();
     auto numSpawningPoints = data.entities.spawningPoints.getNumEntries();
@@ -838,7 +841,7 @@ __global__ void cudaExtractSpawningPointLocationData(SimulationData data, Locati
             {0.0f, static_cast<float>(worldSize.y)},
             {0.0f, -static_cast<float>(worldSize.y)}};
 
-        auto location = &locationData[firstLocationIndex + index * NumSpawningPointCopies];
+        auto location = &locationData[min(firstLocationIndex + index * NumSpawningPointCopies, maxLocations - NumSpawningPointCopies)];
         for (auto const& offset : offsets) {
             location->pos[0] = spawningPoint->pos.x + offset[0];
             location->pos[1] = spawningPoint->pos.y + offset[1];
@@ -862,6 +865,7 @@ __global__ void cudaExtractSpawningPointLocationData(SimulationData data, Locati
 __global__ void cudaExtractSelectedObjectData(
     SimulationData data,
     SelectedObjectVertexData* selectedObjectData,
+    uint64_t maxSelectedObjects,
     uint64_t* numSelectedObjects,
     GeometryExtractionContext context)
 {
@@ -872,11 +876,9 @@ __global__ void cudaExtractSelectedObjectData(
     for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numObjects; index += blockDim.x * gridDim.x) {
         auto const& object = objects.at(index);
         if (object->selected == 1 && isInVisibleRect(object->pos, context)) {
-            auto outputIndex = alienAtomicAdd64(numSelectedObjects, static_cast<uint64_t>(1));
-            if (selectedObjectData != nullptr) {
-                selectedObjectData[outputIndex].pos[0] = object->pos.x;
-                selectedObjectData[outputIndex].pos[1] = object->pos.y;
-            }
+            auto outputIndex = reserveElements(numSelectedObjects, maxSelectedObjects, 1);
+            selectedObjectData[outputIndex].pos[0] = object->pos.x;
+            selectedObjectData[outputIndex].pos[1] = object->pos.y;
         }
     }
 
@@ -887,11 +889,9 @@ __global__ void cudaExtractSelectedObjectData(
     for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numEnergies; index += blockDim.x * gridDim.x) {
         auto const& energy = energies.at(index);
         if (energy->selected == 1 && isInVisibleRect(energy->pos, context)) {
-            auto outputIndex = alienAtomicAdd64(numSelectedObjects, static_cast<uint64_t>(1));
-            if (selectedObjectData != nullptr) {
-                selectedObjectData[outputIndex].pos[0] = energy->pos.x;
-                selectedObjectData[outputIndex].pos[1] = energy->pos.y;
-            }
+            auto outputIndex = reserveElements(numSelectedObjects, maxSelectedObjects, 1);
+            selectedObjectData[outputIndex].pos[0] = energy->pos.x;
+            selectedObjectData[outputIndex].pos[1] = energy->pos.y;
         }
     }
 
@@ -901,11 +901,9 @@ __global__ void cudaExtractSelectedObjectData(
     for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numSpawningPoints; index += blockDim.x * gridDim.x) {
         auto const& spawningPoint = spawningPoints.at(index);
         if (spawningPoint->selected == 1 && isInVisibleRect(spawningPoint->pos, context)) {
-            auto outputIndex = alienAtomicAdd64(numSelectedObjects, static_cast<uint64_t>(1));
-            if (selectedObjectData != nullptr) {
-                selectedObjectData[outputIndex].pos[0] = spawningPoint->pos.x;
-                selectedObjectData[outputIndex].pos[1] = spawningPoint->pos.y;
-            }
+            auto outputIndex = reserveElements(numSelectedObjects, maxSelectedObjects, 1);
+            selectedObjectData[outputIndex].pos[0] = spawningPoint->pos.x;
+            selectedObjectData[outputIndex].pos[1] = spawningPoint->pos.y;
         }
     }
 }
@@ -913,6 +911,7 @@ __global__ void cudaExtractSelectedObjectData(
 __global__ void cudaExtractSelectedConnectionData(
     SimulationData data,
     ConnectionArrowVertexData* connectionArrowData,
+    uint64_t maxConnectionArrowVertices,
     uint64_t* numConnectionArrowVertices,
     GeometryExtractionContext context)
 {
@@ -963,32 +962,33 @@ __global__ void cudaExtractSelectedConnectionData(
             auto connectedObjectColor = getObjectColor(connectedObject);
 
             // Add connection arrow data (2 vertices for the line)
-            uint64_t vertexIndex = alienAtomicAdd64(numConnectionArrowVertices, uint64_t(2));
-            if (connectionArrowData != nullptr) {
+            uint64_t vertexIndex = reserveElements(numConnectionArrowVertices, maxConnectionArrowVertices, 2);
+            // First vertex (object1)
+            connectionArrowData[vertexIndex].pos[0] = object->pos.x;
+            connectionArrowData[vertexIndex].pos[1] = object->pos.y;
+            connectionArrowData[vertexIndex].color[0] = toFloat((cellColor >> 16) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex].color[1] = toFloat((cellColor >> 8) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex].color[2] = toFloat((cellColor >> 0) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex].connectionWeightToObject1 = connectionWeightToObject1;
+            connectionArrowData[vertexIndex].connectionWeightToObject2 = connectionWeightToObject2;
 
-                // First vertex (object1)
-                connectionArrowData[vertexIndex].pos[0] = object->pos.x;
-                connectionArrowData[vertexIndex].pos[1] = object->pos.y;
-                connectionArrowData[vertexIndex].color[0] = toFloat((cellColor >> 16) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex].color[1] = toFloat((cellColor >> 8) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex].color[2] = toFloat((cellColor >> 0) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex].connectionWeightToObject1 = connectionWeightToObject1;
-                connectionArrowData[vertexIndex].connectionWeightToObject2 = connectionWeightToObject2;
-
-                // Second vertex (object2)
-                connectionArrowData[vertexIndex + 1].pos[0] = connectedObject->pos.x;
-                connectionArrowData[vertexIndex + 1].pos[1] = connectedObject->pos.y;
-                connectionArrowData[vertexIndex + 1].color[0] = toFloat((connectedObjectColor >> 16) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex + 1].color[1] = toFloat((connectedObjectColor >> 8) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex + 1].color[2] = toFloat((connectedObjectColor >> 0) & 0xff) / 255.0f;
-                connectionArrowData[vertexIndex + 1].connectionWeightToObject1 = connectionWeightToObject1;
-                connectionArrowData[vertexIndex + 1].connectionWeightToObject2 = connectionWeightToObject2;
-            }
+            // Second vertex (object2)
+            connectionArrowData[vertexIndex + 1].pos[0] = connectedObject->pos.x;
+            connectionArrowData[vertexIndex + 1].pos[1] = connectedObject->pos.y;
+            connectionArrowData[vertexIndex + 1].color[0] = toFloat((connectedObjectColor >> 16) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex + 1].color[1] = toFloat((connectedObjectColor >> 8) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex + 1].color[2] = toFloat((connectedObjectColor >> 0) & 0xff) / 255.0f;
+            connectionArrowData[vertexIndex + 1].connectionWeightToObject1 = connectionWeightToObject1;
+            connectionArrowData[vertexIndex + 1].connectionWeightToObject2 = connectionWeightToObject2;
         }
     }
 }
-__global__ void
-cudaExtractAttackEventData(SimulationData data, AttackEventVertexData* attackEventData, uint64_t* numAttackEventVertices, GeometryExtractionContext context)
+__global__ void cudaExtractAttackEventData(
+    SimulationData data,
+    AttackEventVertexData* attackEventData,
+    uint64_t maxAttackEventVertices,
+    uint64_t* numAttackEventVertices,
+    GeometryExtractionContext context)
 {
     auto const& partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
 
@@ -1017,7 +1017,7 @@ cudaExtractAttackEventData(SimulationData data, AttackEventVertexData* attackEve
         if (eventCounter > 0 && event == CellEvent_Attacked) {
 
             // The attacker position follows the attacked object only when the cell functions are executed, in between it is extrapolated
-            eventPos += object->vel * (cudaSimulationParameters.timestepSize.value * toFloat(*data.timestep % TIMESTEPS_PER_CELL_FUNCTION));
+            eventPos += object->vel * (cudaSimulationParameters.timestepSize.value * toFloat(data.getTimestep() % TIMESTEPS_PER_CELL_FUNCTION));
 
             if (!isInVisibleRect(eventPos, context)) {
                 continue;
@@ -1026,23 +1026,21 @@ cudaExtractAttackEventData(SimulationData data, AttackEventVertexData* attackEve
             // Check if the attacker position is close enough to draw
             if (Math::length(eventPos - object->pos) < 10.0f) {
                 // Two vertices, from the attacker to the attacked object, which lends its color to the food flowing to the attacker
-                uint64_t vertexIndex = alienAtomicAdd64(numAttackEventVertices, uint64_t(2));
-                if (attackEventData != nullptr) {
-                    auto color = getVertexColor(object);
-                    auto intensity = toFloat(eventCounter) / toFloat(AttackedEventDuration);
-                    auto seed = getRandomValue(object->id);
-                    auto writeVertex = [&](AttackEventVertexData& vertex, float2 const& pos) {
-                        vertex.pos[0] = pos.x;
-                        vertex.pos[1] = pos.y;
-                        vertex.color[0] = color.x;
-                        vertex.color[1] = color.y;
-                        vertex.color[2] = color.z;
-                        vertex.intensity = intensity;
-                        vertex.seed = seed;
-                    };
-                    writeVertex(attackEventData[vertexIndex], eventPos);
-                    writeVertex(attackEventData[vertexIndex + 1], object->pos);
-                }
+                uint64_t vertexIndex = reserveElements(numAttackEventVertices, maxAttackEventVertices, 2);
+                auto color = getVertexColor(object);
+                auto intensity = toFloat(eventCounter) / toFloat(AttackedEventDuration);
+                auto seed = getRandomValue(object->id);
+                auto writeVertex = [&](AttackEventVertexData& vertex, float2 const& pos) {
+                    vertex.pos[0] = pos.x;
+                    vertex.pos[1] = pos.y;
+                    vertex.color[0] = color.x;
+                    vertex.color[1] = color.y;
+                    vertex.color[2] = color.z;
+                    vertex.intensity = intensity;
+                    vertex.seed = seed;
+                };
+                writeVertex(attackEventData[vertexIndex], eventPos);
+                writeVertex(attackEventData[vertexIndex + 1], object->pos);
             }
         }
     }
@@ -1050,6 +1048,7 @@ cudaExtractAttackEventData(SimulationData data, AttackEventVertexData* attackEve
 __global__ void cudaExtractDetonationEventData(
     SimulationData data,
     DetonationEventVertexData* detonationEventData,
+    uint64_t maxDetonationEventVertices,
     uint64_t* numDetonationEventVertices,
     GeometryExtractionContext context)
 {
@@ -1065,14 +1064,12 @@ __global__ void cudaExtractDetonationEventData(
         }
 
         if (object->typeData.cell.eventCounter > 0 && object->typeData.cell.event == CellEvent_Detonation) {
-            uint64_t vertexIndex = alienAtomicAdd64(numDetonationEventVertices, uint64_t(1));
-            if (detonationEventData != nullptr) {
-                auto& vertex = detonationEventData[vertexIndex];
-                vertex.objectId = object->id;
-                vertex.pos[0] = object->pos.x;
-                vertex.pos[1] = object->pos.y;
-                vertex.radius = cudaSimulationParameters.detonatorRadius.value[object->color];
-            }
+            uint64_t vertexIndex = reserveElements(numDetonationEventVertices, maxDetonationEventVertices, 1);
+            auto& vertex = detonationEventData[vertexIndex];
+            vertex.objectId = object->id;
+            vertex.pos[0] = object->pos.x;
+            vertex.pos[1] = object->pos.y;
+            vertex.radius = cudaSimulationParameters.detonatorRadius.value[object->color];
         }
     }
 }

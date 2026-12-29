@@ -77,7 +77,7 @@ namespace
 
 __global__ void cudaApplyForceFields(SimulationData data)
 {
-    auto const timestep = *data.timestep;
+    auto const timestep = data.getTimestep();
 
     auto calcResultingAcceleration = [&](float2 const& pos, float const& mass) {
         float2 result{0, 0};

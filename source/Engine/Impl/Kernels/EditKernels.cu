@@ -240,14 +240,9 @@ __global__ void cudaScheduleConnectSelection(SimulationData data, bool includeCl
     }
 }
 
-__global__ void cudaPrepareMapForReconnection(SimulationData data)
-{
-    ObjectProcessor::init(data);
-}
-
 __global__ void cudaUpdateMapForReconnection(SimulationData data)
 {
-    ObjectProcessor::updateGrids(data);
+    ObjectProcessor::fillGrids(data);
 }
 
 namespace
@@ -662,7 +657,6 @@ __global__ void cudaPrepareConnectionChanges(SimulationData data)
 {
     data.structuralOperations.saveNumEntries();
     ObjectConnectionProcessor::processAddOperations(data);
-    ObjectConnectionProcessor::processDeleteConnectionObjectOperations_prepare(data);
 }
 
 __global__ void cudaProcessDeleteConnectionChanges(SimulationData data)

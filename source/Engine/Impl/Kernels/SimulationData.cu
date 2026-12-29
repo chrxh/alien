@@ -29,7 +29,10 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     primaryNumberGen.init(1 << 25);    // Array size for random numbers (~ 134 MB)
     secondaryNumberGen.init(1 << 20);  // Array size for random numbers (~ 4 MB)
 
+    forces.init();
+    previousForces.init();
     structuralOperations.init();
+    objectsWithConnectionsToDelete.init();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].init();
     }
@@ -138,7 +141,10 @@ void SimulationData::free()
     CudaMemoryManager::getInstance().freeMemory(externalEnergyInflowPerSpawnedSeedByColor);
     CudaMemoryManager::getInstance().freeMemory(timestep);
 
+    forces.free();
+    previousForces.free();
     structuralOperations.free();
+    objectsWithConnectionsToDelete.free();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].free();
     }
@@ -158,12 +164,14 @@ void SimulationData::resizeAuxiliaryData()
 {
     auto maxObjects = entities.objects.getCapacity_host();
     objectGrid.resize(maxObjects);
+    forces.resize(maxObjects);
+    previousForces.resize(maxObjects);
     energyFlows.resize(maxObjects);
     auto maxEnergyParticles = entities.energies.getCapacity_host();
     energyParticleGrid.resize(maxEnergyParticles);
 
-    auto constexpr NumSubArrays = CellType_Count + 7;
-    uint64_t requiredSizeForOperations = sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects)
+    auto constexpr NumSubArrays = CellType_Count + 8;
+    uint64_t requiredSizeForOperations = sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects) + sizeof(Object*) * maxObjects
         + sizeof(CellTypeOperation) * CellType_Count * maxObjects
         + sizeof(int) * 2 * maxEnergyParticles  // For energyParticlesNearSolids and energyParticlesWithContact
         + sizeof(GenomeMutation) * maxObjects + sizeof(uint64_t) * calcMaxSensorScanResults(maxObjects)

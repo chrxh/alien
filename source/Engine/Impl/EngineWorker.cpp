@@ -64,12 +64,23 @@ bool EngineWorker::isRenderingInteropWorking(GeometryBuffers const& geometryBuff
 
 void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
 {
-    EngineWorkerGuard access(this, FrameTimeout);
+    auto access = std::make_optional<EngineWorkerGuard>(this, FrameTimeout);
+    if (access->isTimeout()) {
+        return;
+    }
+    pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->checkAndProcessSimulationParameterChanges(); });
+    auto pendingGeometry = _simulationCudaFacade->startGeometryExtraction(geometryBuffers, request);
+    syncSimulationWithRenderingIfDesired();
 
-    if (!access.isTimeout()) {
-        pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->checkAndProcessSimulationParameterChanges(); });
-        _simulationCudaFacade->copyBuffersFromCudaToRenderer(geometryBuffers, request);
-        syncSimulationWithRenderingIfDesired();
+    // The simulation continues while the numbers of the extracted objects are on their way
+    if (geometryBuffers->isMemoryShareable()) {
+        access.reset();
+    }
+    while (!_simulationCudaFacade->finishGeometryExtraction(geometryBuffers, request, *pendingGeometry)) {
+        if (!access) {
+            access.emplace(this);
+        }
+        pendingGeometry = _simulationCudaFacade->startGeometryExtraction(geometryBuffers, request);
     }
 }
 

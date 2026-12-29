@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "Base.cuh"
+#include "CounterHelper.cuh"
 #include "CudaMemoryManager.cuh"
 
 // Fixed-size hash map in global device memory with open addressing and linear probing, keyed by a lineage id that can be
@@ -35,14 +36,18 @@ public:
         static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two so that probing can use a bit mask");
 
         CudaMemoryManager::getInstance().acquireMemory<Entry>(Capacity, _entries);
+        CudaMemoryManager::getInstance().acquireMemory<int>(Capacity, _usedSlots);
         CudaMemoryManager::getInstance().acquireMemory<uint32_t>(1, _numUsedSlots);
+        CudaMemoryManager::getInstance().acquireMemory<uint32_t>(1, _numOrigUsedSlots);
         clear();
     }
 
     __host__ void free()
     {
         CudaMemoryManager::getInstance().freeMemory(_entries);
+        CudaMemoryManager::getInstance().freeMemory(_usedSlots);
         CudaMemoryManager::getInstance().freeMemory(_numUsedSlots);
+        CudaMemoryManager::getInstance().freeMemory(_numOrigUsedSlots);
     }
 
     // All values start at zero; only the leading key member is set to EmptyKey
@@ -51,12 +56,20 @@ public:
         CHECK_FOR_DEVICE_ERRORS(cudaMemset(_entries, 0, sizeof(Entry) * Capacity));
         CHECK_FOR_DEVICE_ERRORS(cudaMemset2D(_entries, sizeof(Entry), 0xff, sizeof(uint64_t), Capacity));
         CHECK_FOR_DEVICE_ERRORS(cudaMemset(_numUsedSlots, 0, sizeof(uint32_t)));
+        CHECK_FOR_DEVICE_ERRORS(cudaMemset(_numOrigUsedSlots, 0, sizeof(uint32_t)));
     }
 
     __host__ uint32_t const* getNumUsedSlotsPointer() const { return _numUsedSlots; }
 
     __inline__ __device__ Entry& at(int index) { return _entries[index]; }
     __inline__ __device__ Entry const& at(int index) const { return _entries[index]; }
+
+    __inline__ __device__ int getNumUsedSlots() const { return toInt(CounterHelper::load(_numUsedSlots)); }
+    __inline__ __device__ int getUsedSlot(int index) const { return _usedSlots[index]; }
+
+    // The number saved last, allows the used slots to be processed while the current number is reset
+    __inline__ __device__ int getNumOrigUsedSlots() const { return toInt(CounterHelper::load(_numOrigUsedSlots)); }
+    __inline__ __device__ void saveNumUsedSlots() { *_numOrigUsedSlots = *_numUsedSlots; }
 
     __inline__ __device__ int insertOrFind(uint64_t key)
     {
@@ -67,7 +80,7 @@ public:
             }
             auto origKey = atomicCAS(reinterpret_cast<unsigned long long*>(&_entries[index].key), EmptyKey, static_cast<unsigned long long>(key));
             if (origKey == EmptyKey) {
-                atomicAdd(_numUsedSlots, 1u);
+                _usedSlots[atomicAdd(_numUsedSlots, 1u)] = index;
                 return index;
             }
             if (origKey == key) {
@@ -127,5 +140,7 @@ private:
     __inline__ __device__ static int toNextSlotIndex(int index) { return (index + 1) & (Capacity - 1); }
 
     Entry* _entries;
+    int* _usedSlots;
     uint32_t* _numUsedSlots;
+    uint32_t* _numOrigUsedSlots;
 };

@@ -117,19 +117,12 @@ public:
 
     // Methods for device
 #ifdef USE_WEBGPU
-    __device__ __inline__ T* getArray() const
-    {
-        if constexpr (std::is_same_v<T, uint8_t>) {
-            return *_data;
-        } else {
-            return static_cast<T*>(gpu_listPointer(*_data));
-        }
-    }
+    __device__ __inline__ T* getArray() const { return webgpu::toArrayPointer(*_data); }
 #else
     __device__ __inline__ T* getArray() const { return *_data; }
 #endif
 
-    __device__ __inline__ uint64_t getCapacity() const { return *_capacity; }
+    __device__ __inline__ uint64_t getCapacity() const { return CounterHelper::load(_capacity); }
 
     __device__ __inline__ uint64_t getNumEntries() const { return CounterHelper::load(_numEntries); }
     __device__ __inline__ void setNumEntries(uint64_t value) const { *_numEntries = value; }
@@ -259,7 +252,7 @@ public:
         *_numEntries = 0;
         *_numOrigEntries = 0;
     }
-    __device__ __inline__ int getSize() const { return *_size; }
+    __device__ __inline__ int getSize() const { return CounterHelper::load(_size); }
     __device__ __inline__ int saveNumEntries() const { return *_numOrigEntries = *_numEntries; }
     __device__ __inline__ int getNumEntries() const { return CounterHelper::load(_numEntries); }
     __device__ __inline__ int getNumOrigEntries() const { return CounterHelper::load(_numOrigEntries); }

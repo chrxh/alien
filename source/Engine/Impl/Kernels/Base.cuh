@@ -57,15 +57,36 @@ struct PartitionData
         }
         return (endIndex - startIndex) / step + 1;
     }
+
+    // A few entities are spread over many warps, since the threads of a warp have to wait for each other. Returns the number of consecutive groups of
+    // threads of which only the first one gets an entity.
+    __inline__ __device__ static int calcNumGroupsPerEntity(int numEntities, int numGroups, int groupSize)
+    {
+        return min(max(numGroups / max(numEntities, 1), 1), max(MaxThreadsPerEntity / groupSize, 1));
+    }
+
+private:
+    static auto constexpr MaxThreadsPerEntity = 32;
 };
 
-__device__ __inline__ PartitionData calcSystemThreadPartition(uint64_t numEntities)
+// Each entity is processed by a group of consecutive threads
+__device__ __inline__ PartitionData calcSystemThreadPartition(uint64_t numEntities, int groupSize = 1)
 {
-    return PartitionData{.startIndex = toInt(blockIdx.x * blockDim.x + threadIdx.x), .endIndex = toInt(numEntities - 1), .step = toInt(blockDim.x * gridDim.x)};
+    auto numGroups = toInt(blockDim.x * gridDim.x) / groupSize;
+    auto groupIndex = toInt(blockIdx.x * blockDim.x + threadIdx.x) / groupSize;
+    auto numGroupsPerEntity = PartitionData::calcNumGroupsPerEntity(toInt(numEntities), numGroups, groupSize);
+    auto startIndex = groupIndex % numGroupsPerEntity == 0 ? groupIndex / numGroupsPerEntity : toInt(numEntities);
+    return PartitionData{.startIndex = startIndex, .endIndex = toInt(numEntities - 1), .step = numGroups};
 }
 
 __device__ __inline__ PartitionData calcBlockPartition(uint64_t numEntities)
 {
+    auto numBlocksPerEntity = PartitionData::calcNumGroupsPerEntity(toInt(numEntities), toInt(gridDim.x), toInt(blockDim.x));
+    if (numBlocksPerEntity > 1) {
+        auto startIndex = blockIdx.x % numBlocksPerEntity == 0 ? toInt(blockIdx.x) / numBlocksPerEntity : toInt(numEntities);
+        return PartitionData{.startIndex = startIndex, .endIndex = min(startIndex, toInt(numEntities - 1)), .step = 1};
+    }
+
     PartitionData result;
     int entitiesByDivisions = numEntities / gridDim.x;
     int remainder = numEntities % gridDim.x;

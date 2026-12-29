@@ -372,6 +372,7 @@ __inline__ __device__ Object* EntityFactory::createObjectFromTO(TOs const& to, i
     changeObjectFromTO(to, objectTO, object);
     object->id = objectTO.id;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->selected = 0;
     object->numConnections = objectTO.numConnections;
     if (object->type == ObjectType_Cell) {
@@ -755,6 +756,7 @@ __inline__ __device__ Object* EntityFactory::createSpawnedSeed(uint32_t spawning
     object->type = ObjectType_Cell;
     object->selected = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->density = 1.0f;
 
     auto& cell = object->typeData.cell;
@@ -863,6 +865,7 @@ __inline__ __device__ Object* EntityFactory::createFreeCell(float energy, float2
     object->stiffness = _data->primaryNumberGen.random();
     object->numConnections = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->selected = 0;
     object->flags = 0;
     object->color = 0;
@@ -954,6 +957,7 @@ __inline__ __device__ Object* EntityFactory::createCellFromNode(
     object->type = ObjectType_Cell;
     object->selected = 0;
     object->locked = 0;
+    object->connectionsToDelete = 0;
     object->density = 1.0f;
 
     auto& cell = object->typeData.cell;

@@ -65,9 +65,6 @@ public:
         }
     }
 
-    // The position must lie inside the world
-    __device__ __inline__ bool isSet(int2 const& pos) const { return (_tiles[getTileIndex(getTile(pos))] & getBit(pos)) != 0; }
-
     // Uses the coarse level, the position must lie inside the world or on its upper boundaries. The blocks at the upper world boundaries can be
     // cut off by them and are therefore never reported empty.
     __device__ __inline__ bool isAnySetNearBlockOf(int2 const& pos) const

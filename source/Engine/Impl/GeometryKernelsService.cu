@@ -103,37 +103,6 @@ void GeometryKernelsService::restorePositions(SettingsForSimulation const& setti
     launchKernelOnDefaultStream(KERNEL(cudaCorrectPositionsForRendering), LaunchConfig{launchSettings.numBlocks, 8}, data, float2{0, 0});
 }
 
-NumRenderObjects GeometryKernelsService::getNumRenderObjects(SettingsForSimulation const& settings, SimulationData data, RealRect const& visibleWorldRect)
-{
-    auto const& launchSettings = settings.kernelLaunchSettings;
-    float2 const visibleTopLeft{visibleWorldRect.topLeft.x, visibleWorldRect.topLeft.y};
-    float2 const visibleBottomRight{visibleWorldRect.bottomRight.x, visibleWorldRect.bottomRight.y};
-    GeometryExtractionContext const context{visibleTopLeft, visibleBottomRight, computeCullingMargin(settings)};
-
-    CHECK_FOR_DEVICE_ERRORS(cudaMemset(_counters, 0, sizeof(NumRenderObjects)));
-
-    launchKernelOnDefaultStream(KERNEL(cudaExtractObjectData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->objects, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractFluidParticleData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->fluidParticles, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractSelectedObjectData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->selectedObjects, context);
-    launchKernelOnDefaultStream(KERNEL(cudaExtractLineIndices), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->lineIndices, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractTriangleIndices), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->triangleIndices, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractSelectedConnectionData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->connectionArrowVertices, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractAttackEventData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->attackEventVertices, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractDetonationEventData), LaunchConfig{launchSettings.numBlocks, 8}, data, nullptr, &_counters->detonationEventVertices, context);
-    launchKernelOnDefaultStream(
-        KERNEL(cudaExtractLocationData), LaunchConfig{1, 1}, data, nullptr, &_counters->locations, getRenderedWorldTopLeft(data, visibleWorldRect));
-
-    NumRenderObjects result;
-    copyToHost(&result, _counters);
-    return result;
-}
-
 void GeometryKernelsService::extractObjectData(
     SettingsForSimulation const& settings,
     SimulationData data,
@@ -149,7 +118,14 @@ void GeometryKernelsService::extractObjectData(
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(_counters, 0, sizeof(NumRenderObjects)));
 
     auto objectData = renderingData.getBuffer<ObjectVertexData>(GeometryBufferType_Objects);
-    launchKernelOnDefaultStream(KERNEL(cudaExtractObjectData), LaunchConfig{launchSettings.numBlocks, 8}, data, objectData, &_counters->objects, context);
+    launchKernelOnDefaultStream(
+        KERNEL(cudaExtractObjectData),
+        LaunchConfig{launchSettings.numBlocks, 8},
+        data,
+        objectData,
+        renderingData.getCapacity(GeometryBufferType_Objects),
+        &_counters->objects,
+        context);
     for (auto pass : std::views::iota(0, SolidOutlineSmoothingPasses)) {
         launchKernelOnDefaultStream(KERNEL(cudaSmoothSolidOutlines), LaunchConfig{launchSettings.numBlocks, 8}, data, objectData, context, pass % 2 == 1);
     }
@@ -158,18 +134,27 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<FluidParticleVertexData>(GeometryBufferType_FluidParticles),
+        renderingData.getCapacity(GeometryBufferType_FluidParticles),
         &_counters->fluidParticles,
         context);
     auto locationData = renderingData.getBuffer<LocationVertexData>(GeometryBufferType_Locations);
+    auto maxLocations = renderingData.getCapacity(GeometryBufferType_Locations);
     launchKernelOnDefaultStream(
-        KERNEL(cudaExtractLocationData), LaunchConfig{1, 1}, data, locationData, &_counters->locations, getRenderedWorldTopLeft(data, visibleWorldRect));
+        KERNEL(cudaExtractLocationData),
+        LaunchConfig{1, 1},
+        data,
+        locationData,
+        maxLocations,
+        &_counters->locations,
+        getRenderedWorldTopLeft(data, visibleWorldRect));
     launchKernelOnDefaultStream(
-        KERNEL(cudaExtractSpawningPointLocationData), LaunchConfig{launchSettings.numBlocks, 8}, data, locationData, &_counters->locations);
+        KERNEL(cudaExtractSpawningPointLocationData), LaunchConfig{launchSettings.numBlocks, 8}, data, locationData, maxLocations, &_counters->locations);
     launchKernelOnDefaultStream(
         KERNEL(cudaExtractSelectedObjectData),
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<SelectedObjectVertexData>(GeometryBufferType_SelectedObjects),
+        renderingData.getCapacity(GeometryBufferType_SelectedObjects),
         &_counters->selectedObjects,
         context);
     launchKernelOnDefaultStream(
@@ -177,6 +162,7 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<unsigned int>(GeometryBufferType_LineIndices),
+        renderingData.getCapacity(GeometryBufferType_LineIndices),
         &_counters->lineIndices,
         context);
     launchKernelOnDefaultStream(
@@ -184,6 +170,7 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<unsigned int>(GeometryBufferType_TriangleIndices),
+        renderingData.getCapacity(GeometryBufferType_TriangleIndices),
         &_counters->triangleIndices,
         context);
     launchKernelOnDefaultStream(
@@ -191,6 +178,7 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<ConnectionArrowVertexData>(GeometryBufferType_SelectedConnections),
+        renderingData.getCapacity(GeometryBufferType_SelectedConnections),
         &_counters->connectionArrowVertices,
         context);
     launchKernelOnDefaultStream(
@@ -198,6 +186,7 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<AttackEventVertexData>(GeometryBufferType_AttackEvents),
+        renderingData.getCapacity(GeometryBufferType_AttackEvents),
         &_counters->attackEventVertices,
         context);
     launchKernelOnDefaultStream(
@@ -205,6 +194,7 @@ void GeometryKernelsService::extractObjectData(
         LaunchConfig{launchSettings.numBlocks, 8},
         data,
         renderingData.getBuffer<DetonationEventVertexData>(GeometryBufferType_DetonationEvents),
+        renderingData.getCapacity(GeometryBufferType_DetonationEvents),
         &_counters->detonationEventVertices,
         context);
 
@@ -216,4 +206,10 @@ void GeometryKernelsService::extractObjectData(
             {shadowGridLayout.origin.x, shadowGridLayout.origin.y}, shadowGridLayout.nodeDistance, {shadowGridLayout.size.x, shadowGridLayout.size.y}};
         launchKernelOnDefaultStream(KERNEL(cudaExtractShadowGrid), LaunchConfig{launchSettings.numBlocks, 8}, data, shadowGrid, context, shadowGridContext);
     }
+}
+
+void GeometryKernelsService::startDownloadOfNumRenderObjects(NumRenderObjects& result, CudaEvent& event)
+{
+    CHECK_FOR_DEVICE_ERRORS(cudaMemcpyAsync(&result, _counters, sizeof(NumRenderObjects), cudaMemcpyDeviceToHost, nullptr));
+    event.record(nullptr);
 }
