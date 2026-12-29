@@ -73,7 +73,10 @@ struct StepParameters
 {
     MEMBER(StepParameters, ShaderSources::ShaderSource, shader, ShaderSources::ShaderSource());
     MEMBER(StepParameters, std::optional<int>, previousTargetSelection, std::nullopt);
-    MEMBER(StepParameters, float, textureScale, 1.0f);
+
+    // Divides the size of the target and the zoom of the view for the step. Steps that draw onto the same target share the divisor.
+    MEMBER(StepParameters, int, resolutionDivisor, 1);
+
     MEMBER(StepParameters, UniformValueMap, uniforms, {});
     MEMBER(StepParameters, UniformFunc, uniformFunc, {});
 
@@ -113,6 +116,9 @@ class _RenderStep
 public:
     virtual ~_RenderStep() = default;
 
+    // Called once per frame before any of the steps is executed
+    virtual void prepareFrame(GeometryBuffers const& geometryBuffers) {}
+
     virtual void execute(ExecutionParameters parameters) = 0;
 
     // Steps without target compute into resources outside the render graph, which hands their input textures on to the next step
@@ -120,7 +126,10 @@ public:
 
     std::optional<int> const& getPreviousTargetSelection() const;
 
-    bool isPassThrough(SimulationParameters const& parameters, RenderView const& view) const;
+    int getResolutionDivisor() const;
+
+    // The view has the resolution of the step
+    virtual bool isPassThrough(SimulationParameters const& parameters, RenderView const& view) const;
 
 protected:
     _RenderStep(StepParameters const& parameters, DepthTest depthTest = DepthTest::None);
@@ -133,10 +142,17 @@ protected:
 
     // Draws the vertices or, if an index buffer is given, the indexed vertices into the target
     void draw(ExecutionParameters const& parameters, PipelineState state, VkBuffer vertexBuffer, uint64_t numElements, VkBuffer indexBuffer = VK_NULL_HANDLE);
+    void draw(
+        Shader const& shader,
+        ExecutionParameters const& parameters,
+        PipelineState state,
+        VkBuffer vertexBuffer,
+        uint64_t numElements,
+        VkBuffer indexBuffer = VK_NULL_HANDLE);
 
     Shader _shader;
     std::optional<int> _previousTargetSelection;
-    float _textureScale = 1.0f;
+    int _resolutionDivisor = 1;
     UniformValueMap _uniforms;
     UniformFunc _uniformFunc;
     PassThroughFunc _passThroughFunc;
@@ -189,11 +205,11 @@ public:
     static PostProcessingRenderStep create(StepParameters const& parameters);
 
 protected:
+    _PostProcessingRenderStep(StepParameters const& parameters);
+
     void execute(ExecutionParameters parameters) override;
 
 private:
-    _PostProcessingRenderStep(StepParameters const& parameters);
-
     std::shared_ptr<FullscreenQuad> _fullscreenQuad;
 };
 
@@ -267,6 +283,9 @@ class _SelectedConnectionRenderStep : public _RenderStep
 public:
     static SelectedConnectionRenderStep create(StepParameters const& parameters);
 
+    // The arrows are only shown when zoomed in
+    static bool isVisible(RenderView const& view);
+
 protected:
     void execute(ExecutionParameters parameters) override;
 
@@ -279,6 +298,9 @@ class _AttackEventRenderStep : public _RenderStep
 public:
     static AttackEventRenderStep create(StepParameters const& parameters);
 
+    // The morsels fade out when they become smaller than a pixel
+    static bool isVisible(RenderView const& view);
+
 protected:
     void execute(ExecutionParameters parameters) override;
 
@@ -286,19 +308,21 @@ private:
     _AttackEventRenderStep(StepParameters const& parameters);
 };
 
+// Adds the flashes of the detonations to the scene and passes the scene through as long as there are none
 class _DetonationEventRenderStep : public _RenderStep
 {
 public:
     static DetonationEventRenderStep create(StepParameters const& parameters);
     ~_DetonationEventRenderStep();
 
+    void prepareFrame(GeometryBuffers const& geometryBuffers) override;
+    bool isPassThrough(SimulationParameters const& parameters, RenderView const& view) const override;
+
 protected:
     void execute(ExecutionParameters parameters) override;
 
 private:
     _DetonationEventRenderStep(StepParameters const& parameters);
-
-    void updateDetonations(GeometryBuffers const& geometryBuffers, std::chrono::steady_clock::time_point now);
 
     struct Detonation
     {
@@ -309,5 +333,15 @@ private:
     };
     std::unordered_map<uint64_t, Detonation> _detonations;
 
+    struct DetonationInstance
+    {
+        float pos[2];
+        float radius;
+        float age;
+    };
+    std::vector<DetonationInstance> _instances;
     VulkanBuffer _instanceBuffer;
+
+    Shader _sceneShader;
+    std::shared_ptr<FullscreenQuad> _fullscreenQuad;
 };

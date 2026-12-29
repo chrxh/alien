@@ -15,14 +15,8 @@ uniform vec2 viewportSize;
 
 void main()
 {
-    vec2 texelSize = 1.0 / viewportSize;
-    vec4 result = vec4(0.0);
-
-    result += texture(inputTexture1, texCoord);
-    result += texture(inputTexture1, texCoord + vec2(texelSize.x, 0));
-    result += texture(inputTexture1, texCoord + vec2(0, texelSize.y));
-    result += texture(inputTexture1, texCoord + vec2(texelSize.x, texelSize.y));
-    FragColor = result * 0.25;
+    // The linear lookup between four texels averages them
+    FragColor = texture(inputTexture1, texCoord + 0.5 / viewportSize);
 }
 )";
 }

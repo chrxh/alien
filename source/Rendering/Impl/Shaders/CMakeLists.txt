@@ -12,6 +12,7 @@ add_library(Shaders INTERFACE
     CellTypeOverlayFS.h
     CellTypeOverlayGS.h
     CellTypeOverlayVS.h
+    CopyFS.h
     DeNoiseFS.h
     DeNoiseVS.h
     DetonationEventFS.h
@@ -19,10 +20,13 @@ add_library(Shaders INTERFACE
     DetonationEventVS.h
     DownSamplerFS.h
     DownSamplerVS.h
+    FinalMergeFS.h
+    FluidMergeFS.h
     FluidParticleFS.h
     FluidParticleVS.h
     FresnelFS.h
     FresnelVS.h
+    GlowSourceFS.h
     GridLinesFS.h
     GridLinesVS.h
     LineFS.h
@@ -31,12 +35,8 @@ add_library(Shaders INTERFACE
     LocationFS.h
     LocationGS.h
     LocationVS.h
-    MergeAdditiveFS.h
-    MergeAdditiveVS.h
     MergeLayersFS.h
     MergeLayersVS.h
-    MergeMaxFS.h
-    MergeMaxVS.h
     MetaballsFS.h
     MetaballsVS.h
     ModuloCopyFS.h
@@ -45,6 +45,7 @@ add_library(Shaders INTERFACE
     NonFluidObjectVS.h
     OrganicSurfaceFS.h
     OrganicSurfaceVS.h
+    PostProcessingVS.h
     RayTracingAntiAliasingCS.h
     RayTracingCommonCS.h
     RayTracingGasBlurCS.h
@@ -55,8 +56,6 @@ add_library(Shaders INTERFACE
     RayTracingMergeFS.h
     RayTracingOcclusionCS.h
     RayTracingPrepareCS.h
-    RayTracingPresentFS.h
-    RayTracingPresentVS.h
     RayTracingSceneGridCS.h
     RayTracingShadowGridCS.h
     RayTracingTissueCS.h
@@ -67,17 +66,12 @@ add_library(Shaders INTERFACE
     SelectedObjectGS.h
     SelectedObjectVS.h
     ShaderSources.h
+    SharedFunctions.h
     SubsurfaceScatterFS.h
     SubsurfaceScatterVS.h
-    ThresholdFS.h
-    ThresholdVS.h
-    ToneMappingFS.h
-    ToneMappingVS.h
     TriangleFS.h
     TriangleGS.h
     TriangleVS.h
     UpSamplerFS.h
     UpSamplerVS.h
-    ZoomBrightnessCorrectionFS.h
-    ZoomBrightnessCorrectionVS.h
 )

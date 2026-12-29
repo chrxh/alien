@@ -69,9 +69,12 @@ namespace
     auto constexpr MaxBatchDurationInMs = 4.0;
     auto constexpr MaxTimestepsWithFullArrays = 2;  // With little memory, the arrays are filled further than usual and have to be checked more often
     auto constexpr MaxPendingDurationInMs = 6.0;
-    auto constexpr MinPendingBatches = 2;  // Otherwise the GPU would wait after each batch if a timestep takes long
+    auto constexpr MinPendingBatches = 2;            // Otherwise the GPU would wait for the delivery of the results
+    auto constexpr LongTimestepDurationInMs = 30.0;  // The delivery is negligible, but each pending batch considerably delays the next frame
+    auto constexpr BatchesPerDurationMeasurement = 16;
     auto constexpr MinExpectedLineageEntries = 256u;
     auto constexpr TimestepsForDurationAverage = 30.0;
+    auto constexpr TimestepsForMeasuredDurationAverage = 5.0;
     ArraySizesForGpuEntities const PreviewCapacityGpu{10000, 10000, 10000000, 100};
     ArraySizesForTOs const PreviewCapacityTO{1000, 1000, 1000, 10000, 10000, 10000, 10000000};
 }
@@ -185,6 +188,7 @@ auto _SimulationCudaFacade::startGeometryExtraction(GeometryBuffers const& geome
         _cudaGeometryBuffers->allocateDeviceBuffers(geometryBuffers);
     }
 
+    _frameSinceLastBatch = true;
     auto result = std::make_shared<PendingGeometry>();
     auto simulationData = getSimulationDataPtrCopy();
     GeometryKernelsService::get().correctPositionsForRendering(_settings, simulationData, request.visibleWorldRect);
@@ -210,6 +214,7 @@ bool _SimulationCudaFacade::finishGeometryExtraction(
     if (!geometryBuffers->isMemoryShareable()) {
         _cudaGeometryBuffers->copyDeviceBuffersTo(geometryBuffers, geometryBuffers->getNumObjects());
     }
+    _frameSinceLastBatch = true;  // The rendering follows
     return true;
 }
 
@@ -1010,7 +1015,11 @@ void _SimulationCudaFacade::calcTimestepsInternal(uint64_t timesteps, bool force
 {
     auto remainingTimesteps = timesteps;
     while (remainingTimesteps > 0) {
-        remainingTimesteps -= calcTimestepBatch(remainingTimesteps, forceCellFunctionExecution);
+        auto numTimesteps = calcTimestepBatch(remainingTimesteps, forceCellFunctionExecution);
+        if (numTimesteps == 0) {
+            finishOldestBatch();
+        }
+        remainingTimesteps -= numTimesteps;
     }
     finishPendingTimesteps();
     if (forceUpdateStatistics) {
@@ -1051,6 +1060,9 @@ struct _SimulationCudaFacade::PendingBatch
     std::chrono::steady_clock::time_point launchTimepoint;
     TimestepResult result;
     CudaEvent event;
+
+    // Only set if the GPU calculates this batch directly after it, without a frame in between
+    std::shared_ptr<PendingBatch> precedingBatch;
 };
 
 struct _SimulationCudaFacade::PendingStatistics
@@ -1073,6 +1085,9 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     auto timestep = getCurrentTimestep();
     auto batchSize = calcBatchSize(maxTimesteps, timestep, forceCellFunctionExecution);
     while (batchSize == 0) {
+        if (areTimestepsLong()) {
+            return 0;
+        }
         finishOldestBatch();
         batchSize = calcBatchSize(maxTimesteps, timestep, forceCellFunctionExecution);
     }
@@ -1083,6 +1098,9 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     auto numBlocks = calcNumBlocksForTimesteps();
     auto batch = std::make_shared<PendingBatch>();
     batch->numTimesteps = batchSize;
+    if (!_frameSinceLastBatch.exchange(false) && !_pendingBatches.empty()) {
+        batch->precedingBatch = _pendingBatches.back();
+    }
     batch->launchTimepoint = std::chrono::steady_clock::now();
     for (int i = 0; i < batchSize; ++i) {
         SimulationKernelsService::get().launchTimestep(
@@ -1113,6 +1131,16 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     return batchSize;
 }
 
+bool _SimulationCudaFacade::areTimestepsLong() const
+{
+    return _timestepDurationWithoutFramesInMs.has_value() && *_timestepDurationWithoutFramesInMs > LongTimestepDurationInMs;
+}
+
+bool _SimulationCudaFacade::isFrameSinceLastBatch() const
+{
+    return _frameSinceLastBatch;
+}
+
 int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timestep, bool forceCellFunctionExecution) const
 {
     if (GlobalSettings::get().isDebugMode() || forceCellFunctionExecution || !_timestepResult.has_value() || !_timestepDurationInMs.has_value()) {
@@ -1125,7 +1153,9 @@ int _SimulationCudaFacade::calcBatchSize(uint64_t maxTimesteps, uint64_t timeste
         numPendingTimesteps += batch->numTimesteps;
         numCellFunctionExecutions += batch->numCellFunctionExecutions;
     }
-    if (toInt(_pendingBatches.size()) >= MinPendingBatches && numPendingTimesteps * *_timestepDurationInMs > MaxPendingDurationInMs) {
+    auto isMeasurementDue = _numBatchesSinceDurationMeasurement >= BatchesPerDurationMeasurement;
+    auto minPendingBatches = areTimestepsLong() && !isMeasurementDue ? 1 : MinPendingBatches;
+    if (toInt(_pendingBatches.size()) >= minPendingBatches && numPendingTimesteps * *_timestepDurationInMs > MaxPendingDurationInMs) {
         return 0;
     }
     if (_memoryExhausted && isArrayCheckNecessary(*_timestepResult, false)) {
@@ -1184,7 +1214,8 @@ void _SimulationCudaFacade::finishOldestBatch()
     auto finishTimepoint = std::chrono::steady_clock::now();
     auto startTimepoint = std::max(batch->launchTimepoint, _lastBatchTimepoint);
     _lastBatchTimepoint = finishTimepoint;
-    updateBatchEstimates(result, std::chrono::duration<double, std::milli>(finishTimepoint - startTimepoint).count(), batch->numTimesteps);
+    updateBatchEstimates(*batch, std::chrono::duration<double, std::milli>(finishTimepoint - startTimepoint).count());
+    batch->precedingBatch.reset();
     {
         std::lock_guard lock(_mutexForSimulationParameters);
         _settings.simulationParameters.externalEnergy.value = result.externalEnergy;
@@ -1249,14 +1280,23 @@ int _SimulationCudaFacade::calcNumBlocksForTimesteps() const
     return KernelLaunchSettingsService::get().calcNumBlocksForEntities(launchSettings, numEntities);
 }
 
-void _SimulationCudaFacade::updateBatchEstimates(TimestepResult const& result, double durationInMs, int numTimesteps)
+void _SimulationCudaFacade::updateBatchEstimates(PendingBatch const& batch, double durationInMs)
 {
-    _timestepResult = result;
+    _timestepResult = batch.result;
 
     // Timesteps with cell functions take longer, so the duration is averaged over several of them
-    auto durationPerTimestep = durationInMs / numTimesteps;
-    auto weight = std::min(1.0, toDouble(numTimesteps) / TimestepsForDurationAverage);
-    _timestepDurationInMs = _timestepDurationInMs.has_value() ? *_timestepDurationInMs * (1.0 - weight) + durationPerTimestep * weight : durationPerTimestep;
+    auto updateAverage = [&](std::optional<double>& average, double durationInMs, double numTimestepsForAverage) {
+        auto durationPerTimestep = durationInMs / batch.numTimesteps;
+        auto weight = std::min(1.0, toDouble(batch.numTimesteps) / numTimestepsForAverage);
+        average = average.has_value() ? *average * (1.0 - weight) + durationPerTimestep * weight : durationPerTimestep;
+    };
+    updateAverage(_timestepDurationInMs, durationInMs, TimestepsForDurationAverage);
+    if (batch.precedingBatch) {
+        updateAverage(_timestepDurationWithoutFramesInMs, batch.event.getMillisecondsSince(batch.precedingBatch->event), TimestepsForMeasuredDurationAverage);
+        _numBatchesSinceDurationMeasurement = 0;
+    } else {
+        ++_numBatchesSinceDurationMeasurement;
+    }
 }
 
 void _SimulationCudaFacade::resizeArrays(ArraySizesForGpuEntities const& sizeDelta, bool memoryExhausted)

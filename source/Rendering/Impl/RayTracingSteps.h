@@ -110,16 +110,17 @@ private:
     _RayTracingSceneStep(RayTracingResources const& resources);
 };
 
-class _RayTracingPresentStep : public _RenderStep
+// Merges the ray traced picture into the scene as the last step of the ray tracing
+class _RayTracingMergeStep : public _PostProcessingRenderStep
 {
 public:
-    static RayTracingPresentStep create(RayTracingResources const& resources);
+    static RayTracingMergeStep create(RayTracingResources const& resources, StepParameters const& parameters);
 
 protected:
     void execute(ExecutionParameters parameters) override;
 
 private:
-    _RayTracingPresentStep(RayTracingResources const& resources);
+    _RayTracingMergeStep(RayTracingResources const& resources, StepParameters const& parameters);
 
     RayTracingResources _resources;
 };

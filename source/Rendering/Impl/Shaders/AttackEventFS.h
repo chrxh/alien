@@ -14,6 +14,8 @@ flat in float morselSeed;
 flat in float morselPixels;
 out vec4 FragColor;
 
+uniform float visibility;
+
 const float RaggedOutline = 0.4;
 const float HaloGlow = 0.22;
 
@@ -51,7 +53,7 @@ void main()
     float halo = exp(-max(distance - outline, 0.0) / max(0.5, 1.5 * pixel)) * (1.0 - inside) * HaloGlow * quadEdge;
 
     // The light is added to the target, the alpha channel holds the coverage
-    FragColor = vec4((tissue * inside + morselLight * halo) * morselOpacity, inside * morselOpacity);
+    FragColor = vec4((tissue * inside + morselLight * halo) * morselOpacity * visibility, inside * morselOpacity);
 }
 )";
 }

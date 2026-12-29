@@ -355,7 +355,7 @@ void getTriangleSpheres(uint triangle, out uint sphereA, out uint sphereB, out u
 //* Background
 //*************************
 
-// The tone mapping of Shaders/ToneMappingFS.h for non-negative colors
+// The tone mapping of Shaders/FinalMergeFS.h for non-negative colors
 vec3 toneMapping(vec3 color)
 {
     vec3 mapped = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);

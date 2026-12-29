@@ -359,7 +359,7 @@ void _RayTracingResources::beginFrame(ExecutionParameters const& parameters)
     CHECK(_frameConstants.buffer != VK_NULL_HANDLE && _view.size == view.viewSize);
 
     auto const& textures = parameters._textures;
-    CHECK(textures.size() == 2);
+    CHECK(textures.size() >= 2);
     VulkanBarriers()
         .add(textures.at(0)->color, ImageUsage::ShaderRead)
         .add(textures.at(1)->color, ImageUsage::ShaderRead)

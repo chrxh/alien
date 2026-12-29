@@ -1,5 +1,6 @@
 #include "RenderSteps.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <ranges>
@@ -21,6 +22,10 @@ namespace
     auto constexpr CellTypeLabelShadowOffset = 1.0f;
     auto constexpr CellTypeLabelShadowAlpha = 0.8f;
     auto constexpr DetonationLifetime = 0.1f;  // In seconds
+
+    // The radius of the morsels is 0.6 pixels at this zoom factor, see Shaders/AttackEventGS.h
+    auto constexpr MinZoomFactorForAttackEvents = 6.3f;
+
     auto constexpr DepthFormat = VK_FORMAT_D32_SFLOAT;
 }
 
@@ -71,7 +76,7 @@ void _TextureTarget::destroyImages()
 
 _RenderStep::_RenderStep(StepParameters const& parameters, DepthTest depthTest)
     : _previousTargetSelection(parameters._previousTargetSelection)
-    , _textureScale(parameters._textureScale)
+    , _resolutionDivisor(parameters._resolutionDivisor)
     , _uniforms(parameters._uniforms)
     , _uniformFunc(parameters._uniformFunc)
     , _passThroughFunc(parameters._passThroughFunc)
@@ -93,6 +98,11 @@ StepParameters& StepParameters::addUniform(std::string const& key, UniformValueT
 std::optional<int> const& _RenderStep::getPreviousTargetSelection() const
 {
     return _previousTargetSelection;
+}
+
+int _RenderStep::getResolutionDivisor() const
+{
+    return _resolutionDivisor;
 }
 
 bool _RenderStep::isPassThrough(SimulationParameters const& parameters, RenderView const& view) const
@@ -189,7 +199,7 @@ void _RenderStep::prepareExecution(ExecutionParameters const& parameters, std::v
     };
     vkCmdBeginRendering(commandBuffer, &renderingInfo);
 
-    VkViewport viewport{0, 0, toFloat(viewSize.x) * _textureScale, toFloat(viewSize.y) * _textureScale, 0.0f, 1.0f};
+    VkViewport viewport{0, 0, toFloat(viewSize.x), toFloat(viewSize.y), 0.0f, 1.0f};
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 }
@@ -201,6 +211,17 @@ void _RenderStep::finishExecution(ExecutionParameters const& parameters)
 
 void _RenderStep::draw(ExecutionParameters const& parameters, PipelineState state, VkBuffer vertexBuffer, uint64_t numElements, VkBuffer indexBuffer)
 {
+    draw(_shader, parameters, state, vertexBuffer, numElements, indexBuffer);
+}
+
+void _RenderStep::draw(
+    Shader const& shader,
+    ExecutionParameters const& parameters,
+    PipelineState state,
+    VkBuffer vertexBuffer,
+    uint64_t numElements,
+    VkBuffer indexBuffer)
+{
     if (numElements == 0) {
         return;
     }
@@ -208,7 +229,7 @@ void _RenderStep::draw(ExecutionParameters const& parameters, PipelineState stat
     state.depthTest = _depthTest;
     state.colorFormat = parameters._target->color.format;
     state.depthFormat = _depthTest != DepthTest::None ? DepthFormat : VK_FORMAT_UNDEFINED;
-    _shader->bind(commandBuffer, state);
+    shader->bind(commandBuffer, state);
 
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
@@ -303,6 +324,8 @@ _TriangleRenderStep::_TriangleRenderStep(StepParameters const& parameters)
 
 struct FullscreenQuad
 {
+    static int constexpr NumIndices = 6;
+
     VulkanBuffer vertices;
     VulkanBuffer indices;
 };
@@ -315,7 +338,7 @@ namespace
         -1.0f, -1.0f, 0.0f, 0.0f, 0.0f,  // Bottom left
         -1.0f, 1.0f,  0.0f, 0.0f, 1.0f   // Top left
     };
-    unsigned int const QuadIndices[] = {0, 1, 3, 1, 2, 3};
+    unsigned int const QuadIndices[FullscreenQuad::NumIndices] = {0, 1, 3, 1, 2, 3};
 
     VulkanBuffer createHostBuffer(void const* data, VkDeviceSize size, VkBufferUsageFlags usage)
     {
@@ -358,7 +381,7 @@ void _PostProcessingRenderStep::execute(ExecutionParameters parameters)
 
     auto const& textures = parameters._textures;
     auto numTextures = textures.size();
-    CHECK(numTextures <= 4);
+    CHECK(numTextures <= 5);
     prepareExecution(parameters, textures);
 
     _shader->setInt("numTextures", toInt(numTextures));
@@ -366,7 +389,12 @@ void _PostProcessingRenderStep::execute(ExecutionParameters parameters)
         _shader->setTexture("inputTexture" + std::to_string(number), texture->color);
     }
 
-    draw(parameters, {.vertexLayout = VertexLayout::FullscreenQuad}, _fullscreenQuad->vertices.buffer, 6, _fullscreenQuad->indices.buffer);
+    draw(
+        parameters,
+        {.vertexLayout = VertexLayout::FullscreenQuad},
+        _fullscreenQuad->vertices.buffer,
+        FullscreenQuad::NumIndices,
+        _fullscreenQuad->indices.buffer);
 
     finishExecution(parameters);
 }
@@ -452,13 +480,15 @@ SelectedObjectRenderStep _SelectedObjectRenderStep::create(StepParameters const&
 
 void _SelectedObjectRenderStep::execute(ExecutionParameters parameters)
 {
+    auto const& geometryBuffers = parameters._geometryBuffers;
     if (!_previousTargetSelection.has_value()) {
         parameters._clearBackground = true;
+    } else if (geometryBuffers->getNumObjects().selectedObjects == 0) {
+        return;
     }
     prepareExecution(parameters);
 
     // The geometry shader converts the selected objects to quads
-    auto const& geometryBuffers = parameters._geometryBuffers;
     draw(
         parameters,
         {.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST, .vertexLayout = VertexLayout::SelectedObjects, .blendMode = BlendMode::AlphaBlend},
@@ -623,9 +653,14 @@ SelectedConnectionRenderStep _SelectedConnectionRenderStep::create(StepParameter
     return SelectedConnectionRenderStep(new _SelectedConnectionRenderStep(parameters));
 }
 
+bool _SelectedConnectionRenderStep::isVisible(RenderView const& view)
+{
+    return view.getScreenZoomFactor() > ZoomFactorForCellDetails;
+}
+
 void _SelectedConnectionRenderStep::execute(ExecutionParameters parameters)
 {
-    if (parameters._view.getScreenZoomFactor() <= ZoomFactorForCellDetails) {
+    if (!isVisible(parameters._view)) {
         return;
     }
 
@@ -654,21 +689,41 @@ AttackEventRenderStep _AttackEventRenderStep::create(StepParameters const& param
     return AttackEventRenderStep(new _AttackEventRenderStep(parameters));
 }
 
+bool _AttackEventRenderStep::isVisible(RenderView const& view)
+{
+    return view.zoomFactor > MinZoomFactorForAttackEvents;
+}
+
 void _AttackEventRenderStep::execute(ExecutionParameters parameters)
 {
+    auto const& geometryBuffers = parameters._geometryBuffers;
+    auto const& view = parameters._view;
     if (!_previousTargetSelection.has_value()) {
         parameters._clearBackground = true;
+    } else if (!isVisible(view) || geometryBuffers->getNumObjects().attackEventVertices == 0) {
+        return;
     }
     prepareExecution(parameters);
-
-    // The geometry shader converts the attack event lines to morsels on their way from the attacked object to the attacker
     _shader->setFloat("timestep", SimulationRenderer::getAnimationTimestep(parameters._simulationFacade));
-    auto const& geometryBuffers = parameters._geometryBuffers;
-    draw(
-        parameters,
-        {.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST, .vertexLayout = VertexLayout::AttackEvents, .blendMode = BlendMode::Additive},
-        geometryBuffers->getBuffer(GeometryBufferType_AttackEvents),
-        geometryBuffers->getNumObjects().attackEventVertices);
+
+    // A borderless world smaller than the view repeats
+    auto worldSize = toRealVector2D(parameters._simulationFacade->getWorldSize());
+    auto getNumPeriods = [&](int viewExtent, float worldExtent) {
+        return parameters._simulationParameters->borderlessRendering.value ? toInt(std::ceil(toFloat(viewExtent) / (worldExtent * view.zoomFactor))) : 1;
+    };
+    for (auto periodY : std::views::iota(0, getNumPeriods(view.viewSize.y, worldSize.y))) {
+        for (auto periodX : std::views::iota(0, getNumPeriods(view.viewSize.x, worldSize.x))) {
+            auto offset = RealVector2D{toFloat(periodX) * worldSize.x, toFloat(periodY) * worldSize.y};
+            _shader->setVec2("rectUpperLeft", view.visibleWorldRect.topLeft - offset);
+
+            // The geometry shader converts the attack event lines to morsels on their way from the attacked object to the attacker
+            draw(
+                parameters,
+                {.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST, .vertexLayout = VertexLayout::AttackEvents, .blendMode = BlendMode::Additive},
+                geometryBuffers->getBuffer(GeometryBufferType_AttackEvents),
+                geometryBuffers->getNumObjects().attackEventVertices);
+        }
+    }
 
     finishExecution(parameters);
 }
@@ -687,64 +742,14 @@ _DetonationEventRenderStep::~_DetonationEventRenderStep()
     VulkanContext::get().destroyBufferLater(_instanceBuffer);
 }
 
-namespace
-{
-    struct DetonationInstance
-    {
-        float pos[2];
-        float radius;
-        float age;
-    };
-}
-
-void _DetonationEventRenderStep::execute(ExecutionParameters parameters)
-{
-    auto now = std::chrono::steady_clock::now();
-    updateDetonations(parameters._geometryBuffers, now);
-
-    std::vector<DetonationInstance> instances;
-    for (auto const& detonation : _detonations | std::views::values) {
-        auto age = std::chrono::duration<float>(now - detonation.startTime).count();
-        if (age < DetonationLifetime) {
-            instances.emplace_back(DetonationInstance{
-                .pos = {detonation.pos.x, detonation.pos.y},
-                .radius = detonation.radius,
-                .age = age,
-            });
-        }
-    }
-
-    parameters._clearBackground = true;
-    auto const& textures = parameters._textures;
-    prepareExecution(parameters, textures);
-
-    if (!instances.empty()) {
-        auto sizeInBytes = instances.size() * sizeof(DetonationInstance);
-        if (_instanceBuffer.size < sizeInBytes) {
-            VulkanContext::get().destroyBufferLater(_instanceBuffer);
-            _instanceBuffer = VulkanContext::get().createBuffer(sizeInBytes * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VulkanMemory::HostVisible);
-        }
-        std::memcpy(_instanceBuffer.mapped, instances.data(), sizeInBytes);
-
-        _shader->setFloat("lifetime", DetonationLifetime);
-        _shader->setTexture("inputTexture1", textures.at(0)->color);
-        draw(
-            parameters,
-            {.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST, .vertexLayout = VertexLayout::DetonationInstances, .blendMode = BlendMode::Additive},
-            _instanceBuffer.buffer,
-            instances.size());
-    }
-
-    finishExecution(parameters);
-}
-
-void _DetonationEventRenderStep::updateDetonations(GeometryBuffers const& geometryBuffers, std::chrono::steady_clock::time_point now)
+void _DetonationEventRenderStep::prepareFrame(GeometryBuffers const& geometryBuffers)
 {
     for (auto& detonation : _detonations | std::views::values) {
         detonation.reported = false;
     }
 
     // An event lasts several timesteps and is reported in each of them, but the animation starts only once
+    auto now = std::chrono::steady_clock::now();
     for (auto const& event : geometryBuffers->getDetonationEventData()) {
         auto newDetonation = Detonation{.pos = {event.pos[0], event.pos[1]}, .radius = event.radius, .startTime = now};
         _detonations.try_emplace(event.objectId, newDetonation).first->second.reported = true;
@@ -754,8 +759,60 @@ void _DetonationEventRenderStep::updateDetonations(GeometryBuffers const& geomet
         auto const& detonation = entry.second;
         return !detonation.reported && now - detonation.startTime > std::chrono::duration<float>(DetonationLifetime);
     });
+
+    _instances.clear();
+    for (auto const& detonation : _detonations | std::views::values) {
+        auto age = std::chrono::duration<float>(now - detonation.startTime).count();
+        if (age < DetonationLifetime) {
+            _instances.emplace_back(DetonationInstance{
+                .pos = {detonation.pos.x, detonation.pos.y},
+                .radius = detonation.radius,
+                .age = age,
+            });
+        }
+    }
+}
+
+bool _DetonationEventRenderStep::isPassThrough(SimulationParameters const&, RenderView const&) const
+{
+    return _instances.empty();
+}
+
+void _DetonationEventRenderStep::execute(ExecutionParameters parameters)
+{
+    auto sizeInBytes = _instances.size() * sizeof(DetonationInstance);
+    if (_instanceBuffer.size < sizeInBytes) {
+        VulkanContext::get().destroyBufferLater(_instanceBuffer);
+        _instanceBuffer = VulkanContext::get().createBuffer(sizeInBytes * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VulkanMemory::HostVisible);
+    }
+    std::memcpy(_instanceBuffer.mapped, _instances.data(), sizeInBytes);
+
+    parameters._clearBackground = true;
+    auto const& textures = parameters._textures;
+    prepareExecution(parameters, textures);
+
+    _sceneShader->setTexture("inputTexture1", textures.at(0)->color);
+    draw(
+        _sceneShader,
+        parameters,
+        {.vertexLayout = VertexLayout::FullscreenQuad},
+        _fullscreenQuad->vertices.buffer,
+        FullscreenQuad::NumIndices,
+        _fullscreenQuad->indices.buffer);
+
+    _shader->setFloat("lifetime", DetonationLifetime);
+    _shader->setTexture("inputTexture1", textures.at(0)->color);
+    draw(
+        parameters,
+        {.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST, .vertexLayout = VertexLayout::DetonationInstances, .blendMode = BlendMode::Additive},
+        _instanceBuffer.buffer,
+        _instances.size());
+
+    finishExecution(parameters);
 }
 
 _DetonationEventRenderStep::_DetonationEventRenderStep(StepParameters const& parameters)
     : _RenderStep(parameters)
+    , _sceneShader(_Shader::createFromSource(ShaderSources::Copy.vertex, ShaderSources::Copy.fragment, ShaderSources::Copy.geometry))
+    , _fullscreenQuad(getFullscreenQuad())
 {}

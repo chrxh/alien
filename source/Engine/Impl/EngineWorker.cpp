@@ -30,6 +30,7 @@
 namespace
 {
     std::chrono::milliseconds const FrameTimeout(500);
+    std::chrono::milliseconds const MaxDurationForNewTimesteps(12);
 }
 
 void EngineWorker::newSimulation(uint64_t timestep, SettingsForSimulation const& settings)
@@ -64,6 +65,9 @@ bool EngineWorker::isRenderingInteropWorking(GeometryBuffers const& geometryBuff
 
 void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request)
 {
+    if (areFramesDelayedByTimesteps()) {
+        waitForNewTimesteps();
+    }
     auto access = std::make_optional<EngineWorkerGuard>(this, FrameTimeout);
     if (access->isTimeout()) {
         return;
@@ -73,7 +77,7 @@ void EngineWorker::tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geome
     syncSimulationWithRenderingIfDesired();
 
     // The simulation continues while the numbers of the extracted objects are on their way
-    if (geometryBuffers->isMemoryShareable()) {
+    if (geometryBuffers->isMemoryShareable() && !areFramesDelayedByTimesteps()) {
         access.reset();
     }
     while (!_simulationCudaFacade->finishGeometryExtraction(geometryBuffers, request, *pendingGeometry)) {
@@ -440,17 +444,21 @@ void EngineWorker::runThreadLoop()
 
         while (!_isShutdown.load()) {
 
+            auto isWaitingForTimesteps = false;
             if (!_syncSimulationWithRendering && _accessState == 0) {
                 _calculatingTimesteps = true;
                 auto numTimesteps = 0;
                 if (_isSimulationRunning.load() && isReadyForTimesteps()) {
                     auto maxTimesteps = _tpsRestriction.load() > 0 ? uint64_t(1) : std::numeric_limits<uint64_t>::max();
                     pauseIfMemoryIsExhausted([&] { numTimesteps = _simulationCudaFacade->calcTimestepBatch(maxTimesteps); });
+                    isWaitingForTimesteps = numTimesteps == 0;
                 } else {
                     pauseIfMemoryIsExhausted([&] { _simulationCudaFacade->finishPendingTimesteps(); });
                 }
                 measureTPS(numTimesteps);
-                slowdownTPS();
+                if (!isWaitingForTimesteps) {
+                    slowdownTPS();
+                }
                 _calculatingTimesteps = false;
             }
 
@@ -462,7 +470,10 @@ void EngineWorker::runThreadLoop()
 
             // The threads take turns in a browser
             if (Const::IsWebApplication) {
-                if ((_isSimulationRunning && isReadyForTimesteps()) || _accessState != 0) {
+                auto isAccessGranted = _accessState == 2;
+                if (isWaitingForTimesteps || (isAccessGranted && areFramesDelayedByTimesteps())) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                } else if ((_isSimulationRunning && isReadyForTimesteps()) || _accessState != 0) {
                     std::this_thread::yield();
                 } else {
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -708,6 +719,23 @@ void EngineWorker::syncSimulationWithRenderingIfDesired()
             calcTimesteps(1);
             slowdownTPS();
         }
+    }
+}
+
+bool EngineWorker::areFramesDelayedByTimesteps() const
+{
+    return Const::IsWebApplication && _simulationCudaFacade && _simulationCudaFacade->areTimestepsLong();
+}
+
+void EngineWorker::waitForNewTimesteps() const
+{
+    if (_syncSimulationWithRendering || _tpsRestriction > 0) {
+        return;
+    }
+    auto startTimepoint = std::chrono::steady_clock::now();
+    while (_isSimulationRunning && _simulationCudaFacade->isFrameSinceLastBatch()
+           && std::chrono::steady_clock::now() - startTimepoint < MaxDurationForNewTimesteps) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
 
