@@ -247,25 +247,34 @@ __global__ void cudaUpdateMapForReconnection(SimulationData data)
 
 namespace
 {
-    __inline__ __device__ void accumulateAngles(float2 const& pos, int2 const& worldSize, float4* angleSums)
+    __inline__ __device__ void accumulateAngles(float2 const& pos, int2 const& worldSize, SelectionReference* reference)
     {
         float sinX, cosX, sinY, cosY;
         sincosf(pos.x / toFloat(worldSize.x) * 2.0f * Const::PI, &sinX, &cosX);
         sincosf(pos.y / toFloat(worldSize.y) * 2.0f * Const::PI, &sinY, &cosY);
-        atomicAdd(&angleSums->x, cosX);
-        atomicAdd(&angleSums->y, sinX);
-        atomicAdd(&angleSums->z, cosY);
-        atomicAdd(&angleSums->w, sinY);
+        atomicAdd(&reference->sumCosX, cosX);
+        atomicAdd(&reference->sumSinX, sinX);
+        atomicAdd(&reference->sumCosY, cosY);
+        atomicAdd(&reference->sumSinY, sinY);
+    }
+
+    __inline__ __device__ float calcCircularMean(float sumCos, float sumSin, int size)
+    {
+        if (sumCos == 0 && sumSin == 0) {
+            return 0;
+        }
+        auto result = atan2f(sumSin, sumCos) / (2.0f * Const::PI) * toFloat(size);
+        return result < 0 ? result + toFloat(size) : result;
     }
 }
 
-__global__ void cudaAccumulateSelectionAngles(SimulationData data, float4* angleSums)
+__global__ void cudaAccumulateSelectionAngles(SimulationData data, SelectionReference* reference)
 {
     auto const objectPartition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
     for (int index = objectPartition.startIndex; index <= objectPartition.endIndex; index += objectPartition.step) {
         auto const& object = data.entities.objects.at(index);
         if (0 != object->selected) {
-            accumulateAngles(object->pos, data.world.getSize(), angleSums);
+            accumulateAngles(object->pos, data.world.getSize(), reference);
         }
     }
 
@@ -273,7 +282,7 @@ __global__ void cudaAccumulateSelectionAngles(SimulationData data, float4* angle
     for (int index = energyPartition.startIndex; index <= energyPartition.endIndex; index += energyPartition.step) {
         auto const& particle = data.entities.energies.at(index);
         if (0 != particle->selected) {
-            accumulateAngles(particle->pos, data.world.getSize(), angleSums);
+            accumulateAngles(particle->pos, data.world.getSize(), reference);
         }
     }
 
@@ -281,7 +290,55 @@ __global__ void cudaAccumulateSelectionAngles(SimulationData data, float4* angle
     for (int index = spawningPointPartition.startIndex; index <= spawningPointPartition.endIndex; index += spawningPointPartition.step) {
         auto const& spawningPoint = data.entities.spawningPoints.at(index);
         if (0 != spawningPoint->selected) {
-            accumulateAngles(spawningPoint->pos, data.world.getSize(), angleSums);
+            accumulateAngles(spawningPoint->pos, data.world.getSize(), reference);
+        }
+    }
+}
+
+__global__ void cudaCalcSelectionReferencePos(SimulationData data, SelectionReference* reference)
+{
+    reference->pos = {
+        calcCircularMean(toFloat(reference->sumCosX), toFloat(reference->sumSinX), data.world.getSize().x),
+        calcCircularMean(toFloat(reference->sumCosY), toFloat(reference->sumSinY), data.world.getSize().y)};
+}
+
+namespace
+{
+    __inline__ __device__ float2 getFlattenedPos(float2 const& pos, float2 const& refPos, WorldGeometry const& world)
+    {
+        return pos + world.getCorrectionIncrement(refPos, pos);
+    }
+
+    __inline__ __device__ float2 getFlattenedPos(Energy* particle, float2 const& refPos, WorldGeometry const& world)
+    {
+        return getFlattenedPos(particle->pos, refPos, world);
+    }
+}
+
+// Yields the same positions as the propagation from the anchors if no connection is torn
+__global__ void cudaPlaceSelectionAtReference(SimulationData data, SelectionReference* reference)
+{
+    auto refPos = reference->pos;
+    auto worldSize = data.world.getSize();
+
+    auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
+    for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
+        auto const& object = data.entities.objects.at(index);
+        if (0 == object->selected) {
+            continue;
+        }
+        auto flattenedPos = getFlattenedPos(object->pos, refPos, data.world);
+        object->tempValue2.as_float2 = flattenedPos;
+
+        for (int i = 0; i < object->numConnections; ++i) {
+            auto connectedObject = object->connections[i].object;
+            if (0 == connectedObject->selected) {
+                continue;
+            }
+            auto delta = getFlattenedPos(connectedObject->pos, refPos, data.world) - flattenedPos;
+            if (abs(delta.x) > toFloat(worldSize.x) / 2 || abs(delta.y) > toFloat(worldSize.y) / 2) {
+                atomicExch(&reference->isConnectionTorn, 1);
+            }
         }
     }
 }
@@ -298,7 +355,7 @@ __global__ void cudaInitSelectionAnchorKeys(SimulationData data, float2 refPos)
     }
 }
 
-__global__ void cudaPropagateSelectionAnchorKeys(SimulationData data, int* result)
+__global__ void cudaPropagateSelectionAnchorKeys(SimulationData data, int step, int* lastChangingStep)
 {
     auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -307,14 +364,14 @@ __global__ void cudaPropagateSelectionAnchorKeys(SimulationData data, int* resul
             continue;
         }
         auto current = object;
-        for (int step = 0; step < MaxFlatteningWalkLength && current; ++step) {
+        for (int walkStep = 0; walkStep < MaxFlatteningWalkLength && current; ++walkStep) {
             auto key = alienAtomicAdd64(&current->tempValue1.as_uint64, uint64_t{0});
             Object* next = nullptr;
             for (int i = 0; i < current->numConnections; ++i) {
                 auto connectedObject = current->connections[i].object;
                 if (0 != connectedObject->selected && alienAtomicMin64(&connectedObject->tempValue1.as_uint64, key) > key) {
                     next = connectedObject;
-                    atomicExch(result, 1);
+                    atomicExch(lastChangingStep, step);
                 }
             }
             current = next;
@@ -343,7 +400,7 @@ namespace
     }
 }
 
-__global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, int* result)
+__global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, int step, int* lastChangingStep)
 {
     auto const partition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
@@ -353,7 +410,7 @@ __global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, in
         }
         auto current = object;
         auto currentPos = readVolatile(object->tempValue2.as_float2);
-        for (int step = 0; step < MaxFlatteningWalkLength; ++step) {
+        for (int walkStep = 0; walkStep < MaxFlatteningWalkLength; ++walkStep) {
             Object* next = nullptr;
             for (int i = 0; i < current->numConnections; ++i) {
                 auto connectedObject = current->connections[i].object;
@@ -370,7 +427,7 @@ __global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, in
                 __threadfence();
                 alienAtomicExch64(&connectedObject->tempValue1.as_uint64, KeyFlattened);
                 next = connectedObject;
-                atomicExch(result, 1);
+                atomicExch(lastChangingStep, step);
             }
             if (!next) {
                 break;
@@ -378,19 +435,6 @@ __global__ void cudaPropagateFlattenedSelectionPositions(SimulationData data, in
             current = next;
             currentPos = next->tempValue2.as_float2;
         }
-    }
-}
-
-namespace
-{
-    __inline__ __device__ float2 getFlattenedPos(float2 const& pos, float2 const& refPos, WorldGeometry const& world)
-    {
-        return pos + world.getCorrectionIncrement(refPos, pos);
-    }
-
-    __inline__ __device__ float2 getFlattenedPos(Energy* particle, float2 const& refPos, WorldGeometry const& world)
-    {
-        return getFlattenedPos(particle->pos, refPos, world);
     }
 }
 

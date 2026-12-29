@@ -18,6 +18,7 @@ struct Genome;
 struct SimulationData;
 struct CudaGeometryBuffers;
 class SelectionResult;
+struct SelectionReference;
 struct ObjectTO;
 struct ClusterAccessTO;
 struct TOs;

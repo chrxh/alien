@@ -17,6 +17,7 @@ add_library(EngineImpl
     KernelCompilationHelper.h
     KernelLaunchSettingsService.cu
     KernelLaunchSettingsService.cuh
+    PropagationHelper.cuh
     SelectionKernelsService.cu
     SelectionKernelsService.cuh
     SimulationCudaFacade.cu

@@ -371,6 +371,41 @@ TEST_F(EditTests, getSelectionShallowData_boundsOfNetworkWrappingAroundWorld)
     EXPECT_TRUE(approxCompare(toFloat(WrappingChainLength - 1) * WrappingChainSlope, selectionData.maxPosY - selectionData.minPosY));
 }
 
+TEST_F(EditTests, getSelectionShallowData_clusterBoundsOfLongNetwork)
+{
+    _simulationFacade->setSimulationData(createChainWrappingAroundWorld(100.0f));
+
+    _simulationFacade->setSelection({49.5f, 44.5f}, {50.5f, 45.5f});
+    auto selectionData = _simulationFacade->getSelectionShallowData();
+
+    EXPECT_EQ(1, selectionData.numObjects);
+    EXPECT_EQ(WrappingChainLength, selectionData.numClusterCells);
+    EXPECT_TRUE(approxCompare(toFloat(WrappingChainLength - 1), selectionData.clusterMaxPosX - selectionData.clusterMinPosX));
+    EXPECT_TRUE(approxCompare(toFloat(WrappingChainLength - 1) * WrappingChainSlope, selectionData.clusterMaxPosY - selectionData.clusterMinPosY));
+}
+
+TEST_F(EditTests, getSelectionShallowData_boundsOfNetworkAtWorldEdge)
+{
+    auto data = ContentDesc().addObjects({
+        ObjectDesc().id(1).pos({98, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
+        ObjectDesc().id(2).pos({99, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
+        ObjectDesc().id(3).pos({0, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
+    });
+    data.addConnection(1, 2);
+    data.addConnection(2, 3);
+    _simulationFacade->setSimulationData(data);
+
+    _simulationFacade->setSelection({98.5f, 49}, {99.5f, 51});
+    auto selectionData = _simulationFacade->getSelectionShallowData();
+
+    EXPECT_EQ(3, selectionData.numClusterCells);
+    EXPECT_TRUE(approxCompare(99.0f, selectionData.clusterCenterPosX));
+    EXPECT_TRUE(approxCompare(98.0f, selectionData.clusterMinPosX));
+    EXPECT_TRUE(approxCompare(100.0f, selectionData.clusterMaxPosX));
+    EXPECT_TRUE(approxCompare(0.1f, selectionData.clusterCenterVelX));
+    EXPECT_TRUE(approxCompare(0.2f, selectionData.clusterCenterVelY));
+}
+
 TEST_F(EditTests, shallowUpdateSelectedObjects_rotateNetworkWrappingAroundWorld)
 {
     _simulationFacade->setSimulationData(createChainWrappingAroundWorld(100.0f));

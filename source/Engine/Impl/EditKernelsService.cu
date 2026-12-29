@@ -7,6 +7,7 @@
 #include <Engine/Impl/Kernels/SimulationKernels.cuh>
 
 #include "GarbageCollectorKernelsService.cuh"
+#include "PropagationHelper.cuh"
 #include "SelectionKernelsService.cuh"
 
 void EditKernelsService::init()
@@ -20,7 +21,7 @@ void EditKernelsService::init()
     memoryManager.acquireMemory(1, _cudaCenter);
     memoryManager.acquireMemory(1, _cudaVelocity);
     memoryManager.acquireMemory(1, _cudaNumEntities);
-    memoryManager.acquireMemory(1, _cudaAngleSums);
+    memoryManager.acquireMemory(1, _cudaSelectionReference);
     memoryManager.acquireMemory(1, _genomePtr);
 }
 
@@ -35,7 +36,7 @@ void EditKernelsService::shutdown()
     memoryManager.freeMemory(_cudaCenter);
     memoryManager.freeMemory(_cudaVelocity);
     memoryManager.freeMemory(_cudaNumEntities);
-    memoryManager.freeMemory(_cudaAngleSums);
+    memoryManager.freeMemory(_cudaSelectionReference);
     memoryManager.freeMemory(_genomePtr);
 }
 
@@ -304,39 +305,25 @@ void EditKernelsService::getSelectionShallowData(KernelLaunchSettings const& lau
     launchKernelOnDefaultStream(KERNEL(cudaFinalizeSelectionResult), LaunchConfig{1, 1}, selectionResult, data.world);
 }
 
-namespace
-{
-    float calcCircularMean(float sumCos, float sumSin, float size)
-    {
-        auto result = std::atan2(sumSin, sumCos) / (2.0f * Const::PI) * size;
-        return result < 0 ? result + size : result;
-    }
-}
-
 float2 EditKernelsService::flattenSelection(KernelLaunchSettings const& launchSettings, SimulationData const& data)
 {
-    setValueToDevice(_cudaAngleSums, float4{0, 0, 0, 0});
-    launchKernelOnDefaultStream(KERNEL(cudaAccumulateSelectionAngles), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaAngleSums);
+    setValueToDevice(_cudaSelectionReference, SelectionReference{});
+    launchKernelOnDefaultStream(KERNEL(cudaAccumulateSelectionAngles), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaSelectionReference);
+    launchKernelOnDefaultStream(KERNEL(cudaCalcSelectionReferencePos), LaunchConfig{1, 1}, data, _cudaSelectionReference);
+    launchKernelOnDefaultStream(KERNEL(cudaPlaceSelectionAtReference), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaSelectionReference);
     cudaDeviceSynchronize();
-    auto angleSums = copyToHost(_cudaAngleSums);
-    auto refPos = float2{
-        calcCircularMean(angleSums.x, angleSums.y, toFloat(data.world.getSize().x)),
-        calcCircularMean(angleSums.z, angleSums.w, toFloat(data.world.getSize().y)),
-    };
+    auto reference = copyToHost(_cudaSelectionReference);
 
-    launchKernelOnDefaultStream(KERNEL(cudaInitSelectionAnchorKeys), LaunchConfig{launchSettings.numBlocks, 8}, data, refPos);
-    do {
-        setValueToDevice(_cudaUpdateResult, 0);
-        launchKernelOnDefaultStream(KERNEL(cudaPropagateSelectionAnchorKeys), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaUpdateResult);
-        cudaDeviceSynchronize();
-    } while (1 == copyToHost(_cudaUpdateResult));
-
-    launchKernelOnDefaultStream(KERNEL(cudaPlaceSelectionAnchors), LaunchConfig{launchSettings.numBlocks, 8}, data, refPos);
-    do {
-        setValueToDevice(_cudaUpdateResult, 0);
-        launchKernelOnDefaultStream(KERNEL(cudaPropagateFlattenedSelectionPositions), LaunchConfig{launchSettings.numBlocks, 8}, data, _cudaUpdateResult);
-        cudaDeviceSynchronize();
-    } while (1 == copyToHost(_cudaUpdateResult));
-
-    return refPos;
+    if (reference.isConnectionTorn) {
+        launchKernelOnDefaultStream(KERNEL(cudaInitSelectionAnchorKeys), LaunchConfig{launchSettings.numBlocks, 8}, data, reference.pos);
+        PropagationHelper::launchUntilUnchanged(_cudaUpdateResult, [&](int step) {
+            launchKernelOnDefaultStream(KERNEL(cudaPropagateSelectionAnchorKeys), LaunchConfig{launchSettings.numBlocks, 8}, data, step, _cudaUpdateResult);
+        });
+        launchKernelOnDefaultStream(KERNEL(cudaPlaceSelectionAnchors), LaunchConfig{launchSettings.numBlocks, 8}, data, reference.pos);
+        PropagationHelper::launchUntilUnchanged(_cudaUpdateResult, [&](int step) {
+            launchKernelOnDefaultStream(
+                KERNEL(cudaPropagateFlattenedSelectionPositions), LaunchConfig{launchSettings.numBlocks, 8}, data, step, _cudaUpdateResult);
+        });
+    }
+    return reference.pos;
 }

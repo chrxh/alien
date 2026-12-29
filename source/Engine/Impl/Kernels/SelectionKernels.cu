@@ -1,5 +1,10 @@
 #include "SelectionKernels.cuh"
 
+namespace
+{
+    __device__ int constexpr MaxRolloutWalkLength = 300;
+}
+
 __global__ void cudaRemoveSelection(SimulationData data, bool onlyClusterSelection)
 {
     auto const objectPartition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
@@ -156,7 +161,7 @@ __global__ void cudaSetSelectionInArea(AreaSelectionData selectionData, Simulati
     }
 }
 
-__global__ void cudaRolloutSelectionStep(SimulationData data, int* result)
+__global__ void cudaRolloutSelectionStep(SimulationData data, int step, int* lastChangingStep)
 {
     auto const objectPartition = calcSystemThreadPartition(data.entities.objects.getNumEntries());
 
@@ -167,7 +172,7 @@ __global__ void cudaRolloutSelectionStep(SimulationData data, int* result)
             auto currentObject = object;
 
             // Heuristics to cover connected cells
-            for (int i = 0; i < 30; ++i) {
+            for (int i = 0; i < MaxRolloutWalkLength; ++i) {
                 bool found = false;
                 for (int j = 0; j < currentObject->numConnections; ++j) {
                     auto candidateObject = currentObject->connections[j].object;
@@ -182,7 +187,7 @@ __global__ void cudaRolloutSelectionStep(SimulationData data, int* result)
                 }
 
                 currentObject->selected = 2;
-                atomicExch(result, 1);
+                atomicExch(lastChangingStep, step);
             }
         }
     }
