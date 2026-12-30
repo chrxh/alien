@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="274" height="48" viewBox="0 0 274 48">
+    <rect x="0.75" y="0.75" width="272.5" height="46.5" rx="10" fill="#1d2a3d" stroke="#59dace" stroke-width="1.5"/>
+    <path d="M33 12v15m-7-6.5 7 7 7-7M23 35h20" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="58" y="23" textLength="192" lengthAdjust="spacingAndGlyphs" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#fff">Download for Windows</text>
+    <text x="58" y="38.5" textLength="95" lengthAdjust="spacingAndGlyphs" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#fff">faster with CUDA</text>
+</svg>
