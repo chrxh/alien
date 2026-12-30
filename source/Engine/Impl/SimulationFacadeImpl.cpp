@@ -67,6 +67,11 @@ GpuUuid _SimulationFacadeImpl::getGpuUuid() const
     return _worker.getGpuUuid();
 }
 
+bool _SimulationFacadeImpl::isGpuSlow() const
+{
+    return _worker.isGpuSlow();
+}
+
 float _SimulationFacadeImpl::getKernelCompilationProgress() const
 {
     return KernelCompilationHelper::getProgress();

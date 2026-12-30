@@ -17,6 +17,7 @@ namespace Const
     extern std::string const PrivacyPolicyURL;
     extern std::string const AlienServerURL;
     extern std::string const StartupSimulationResourceName;
+    extern std::string const SmallStartupSimulationResourceName;  // For slow GPUs
 
     extern std::filesystem::path const ProgramPath;
     extern std::filesystem::path const ResourcePath;

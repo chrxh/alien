@@ -5,6 +5,8 @@ add_library(EngineKernels
     ArrayCapacityHelper.cuh
     AttackerProcessor.cuh
     Base.cuh
+    BenchmarkKernels.cu
+    BenchmarkKernels.cuh
     CellProcessor.cuh
     ClusterProcessor.cuh
     CommunicatorProcessor.cuh

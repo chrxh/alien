@@ -58,6 +58,11 @@ GpuUuid EngineWorker::getGpuUuid() const
     return _SimulationCudaFacade::checkAndReturnGpuInfo().gpuUuid;
 }
 
+bool EngineWorker::isGpuSlow() const
+{
+    return _SimulationCudaFacade::isGpuSlow();
+}
+
 bool EngineWorker::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const
 {
     return _SimulationCudaFacade::isRenderingInteropWorking(geometryBuffers);

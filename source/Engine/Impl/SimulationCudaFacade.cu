@@ -51,6 +51,7 @@
 #include <Engine/Impl/Kernels/TOProvider.cuh>
 #include <Engine/Impl/Kernels/TOs.cuh>
 
+#include "BenchmarkKernelsService.cuh"
 #include "DataAccessKernelsService.cuh"
 #include "EditKernelsService.cuh"
 #include "GarbageCollectorKernelsService.cuh"
@@ -901,6 +902,12 @@ void _SimulationCudaFacade::selectDeviceForCurrentThread()
         log(Priority::Important, text);
         throw AlienException(text);
     }
+}
+
+bool _SimulationCudaFacade::isGpuSlow()
+{
+    selectDeviceForCurrentThread();
+    return BenchmarkKernelsService::get().isGpuSlow();
 }
 
 bool _SimulationCudaFacade::isRenderingInteropWorking(GeometryBuffers const& geometryBuffers)

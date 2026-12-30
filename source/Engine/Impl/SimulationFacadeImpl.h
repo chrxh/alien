@@ -26,6 +26,7 @@ public:
 
     std::string getGpuName() const override;
     GpuUuid getGpuUuid() const override;
+    bool isGpuSlow() const override;
     float getKernelCompilationProgress() const override;
     bool areDisplayKernelsCompiled() const override;
 

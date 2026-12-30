@@ -1,5 +1,7 @@
 
 add_library(EngineImpl
+    BenchmarkKernelsService.cu
+    BenchmarkKernelsService.cuh
     DataAccessKernelsService.cu
     DataAccessKernelsService.cuh
     Definitions.h

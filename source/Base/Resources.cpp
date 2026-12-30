@@ -32,6 +32,7 @@ namespace Const
     std::string const PrivacyPolicyURL = "https://alien-project.org/privacy.html";
     std::string const AlienServerURL = "api.alien-project.org";
     std::string const StartupSimulationResourceName = "Startup/Version1";
+    std::string const SmallStartupSimulationResourceName = "Startup/Version1 Small";
 
     std::filesystem::path const ProgramPath = getProgramDirectory();
     std::filesystem::path const ResourcePath = "resources";

@@ -243,9 +243,15 @@ void MainLoopController::scheduleSearchingStartupSimulation()
         },
         [this](auto const& requestId) {
             auto const& data = _PersisterFacade::get()->fetchGetNetworkResourcesData(requestId);
-            auto startupSimulation = std::ranges::find_if(data.resourceTOs, [](auto const& resourceTO) {
-                return resourceTO->resourceType == NetworkResourceType_Simulation && resourceTO->resourceName == Const::StartupSimulationResourceName;
-            });
+            auto findSimulation = [&](std::string const& name) {
+                return std::ranges::find_if(data.resourceTOs, [&](auto const& resourceTO) {
+                    return resourceTO->resourceType == NetworkResourceType_Simulation && resourceTO->resourceName == name;
+                });
+            };
+            auto startupSimulation = findSimulation(Const::SmallStartupSimulationResourceName);
+            if (startupSimulation == data.resourceTOs.end() || !_SimulationFacade::get()->isGpuSlow()) {
+                startupSimulation = findSimulation(Const::StartupSimulationResourceName);
+            }
             if (startupSimulation != data.resourceTOs.end()) {
                 scheduleDownloadingStartupSimulation(*startupSimulation);
             } else {

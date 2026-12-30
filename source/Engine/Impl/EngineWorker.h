@@ -48,6 +48,7 @@ public:
 
     std::string getGpuName() const;
     GpuUuid getGpuUuid() const;
+    bool isGpuSlow() const;
 
     bool isRenderingInteropWorking(GeometryBuffers const& geometryBuffers) const;
     void tryCopyBuffersFromCudaToRenderer(GeometryBuffers const& geometryBuffers, GeometryRequest const& request);
