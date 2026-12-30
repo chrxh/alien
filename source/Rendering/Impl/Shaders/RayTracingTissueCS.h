@@ -311,8 +311,9 @@ vec3 getTriangleDistance(vec2 position, vec2 cornerA, vec2 cornerB, vec2 cornerC
     if (dot(offsetC, offsetC) < closest.x) {
         closest = vec3(dot(offsetC, offsetC), offsetC);
     }
+    // The side is 0 everywhere if the corners lie on a line, such a triangle has no inside
     float side = max(max(orientation * cross2(toA, edgeA), orientation * cross2(toB, edgeB)), orientation * cross2(toC, edgeC));
-    float signedDistance = sqrt(closest.x) * (side > 0.0 ? 1.0 : -1.0);
+    float signedDistance = sqrt(closest.x) * (side >= 0.0 ? 1.0 : -1.0);
     return vec3(signedDistance, closest.yz / (abs(signedDistance) > 1e-6 ? signedDistance : 1e-6));
 }
 
