@@ -7,6 +7,7 @@
 #include <Engine/Interface/StatisticsEntry.h>
 
 #include "Base.cuh"
+#include "BodyFormMap.cuh"
 #include "CudaEvent.cuh"
 #include "LineageIdMap.cuh"
 
@@ -51,6 +52,7 @@ public:
     __inline__ __device__ void resetLineageMapCounters();
     __inline__ __device__ int insertOrFindLineageSlot(uint32_t lineageId, uint32_t genomeColorBitset);
     __inline__ __device__ void addLineageCreatureData(int slotIndex, uint32_t numCells, uint32_t generation);
+    __inline__ __device__ void addCreatureToBodyForm(int slotIndex, uint32_t bodyForm, BodyFormMap& bodyFormMap);
     __inline__ __device__ void addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate);
     __inline__ __device__ void addLineageEnergy(int slotIndex, float energy);
     __inline__ __device__ void updateLineageRepresentativeCell(int slotIndex, uint32_t generation, uint64_t cellId);
@@ -93,6 +95,8 @@ private:
         AtomicSum<20> sumCreatureEnergy;
         uint64_t representativeCellId;  // Cell of a creature with the highest generation; 0 = not set
         uint32_t maxCreatureGeneration;
+        uint32_t numBodyForms;
+        uint32_t numOverallBodyForms;
 
         __inline__ __device__ LineageStatisticsEntry toStatisticsEntry() const;
     };
@@ -125,6 +129,7 @@ private:
     __inline__ __device__ AccumulatorMap& getInactiveAccumulatorMap();
 
     static auto constexpr AccumulatorGCLoadFactor = 0.5f;
+    static auto constexpr MinCreaturesPerBodyForm = 10u;
 
     StatisticsControl* _control;
 
@@ -230,6 +235,20 @@ __inline__ __device__ void SimulationStatistics::addLineageCreatureData(int slot
     alienAtomicAdd64(&slot.sumCreatureCells, static_cast<uint64_t>(numCells));
     alienAtomicAdd64(&slot.sumCreatureGenerations, static_cast<uint64_t>(generation));
     atomicMax(&slot.maxCreatureGeneration, generation);
+}
+
+__inline__ __device__ void SimulationStatistics::addCreatureToBodyForm(int slotIndex, uint32_t bodyForm, BodyFormMap& bodyFormMap)
+{
+    auto& slot = _lineageMap.at(slotIndex);
+    auto lineageId = LineageMap::toLineageId(slot.key);
+    auto genomeColorBitset = LineageMap::toColorBitset(slot.key);
+
+    if (bodyFormMap.addCreatureOfLineage(lineageId, genomeColorBitset, bodyForm) == MinCreaturesPerBodyForm) {
+        atomicAdd(&slot.numBodyForms, 1u);
+    }
+    if (bodyFormMap.addCreatureOfAnyLineage(genomeColorBitset, bodyForm) == MinCreaturesPerBodyForm) {
+        atomicAdd(&slot.numOverallBodyForms, 1u);
+    }
 }
 
 __inline__ __device__ void SimulationStatistics::addLineageGenomeData(int slotIndex, uint32_t numNodes, float meanMutationRate)
@@ -434,5 +453,7 @@ __inline__ __device__ LineageStatisticsEntry SimulationStatistics::LineageMapEnt
     result.sumCreatureEnergy = sumCreatureEnergy;
     result.representativeCellId = representativeCellId;
     result.maxCreatureGeneration = maxCreatureGeneration;
+    result.numBodyForms = numBodyForms;
+    result.numOverallBodyForms = numOverallBodyForms;
     return result;  // The accumulated members are taken from the accumulator map
 }

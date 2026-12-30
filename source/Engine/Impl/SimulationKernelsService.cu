@@ -100,7 +100,7 @@ namespace
         launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeCyclesNotThroughRoot), mutationLaunchConfig, stream, data);
         launchKernel(KERNEL(cudaNextTimestep_geneGraph_removeUnreachableGenesFromRoot), mutationLaunchConfig, stream, data);
         launchKernel(KERNEL(cudaNextTimestep_geneGraph_limitGenesWithSeparation), mutationLaunchConfig, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_geneGraph_updateTransitiveNumCells), mutationLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_geneGraph_updateDerivedData), mutationLaunchConfig, stream, data);
 
         launchKernel(KERNEL(cudaNextTimestep_constructor_startBranches), LaunchConfig{numBlocks, 1}, stream, data, statistics, isPreview);
         launchKernel(KERNEL(cudaNextTimestep_constructor_continueBranches), LaunchConfig{numBlocks, 1}, stream, data, statistics, isPreview);

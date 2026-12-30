@@ -26,6 +26,8 @@ struct LineageStatisticsEntry
     double sumCreatureEnergy = 0;
     uint64_t representativeCellId = 0;  // Cell of a creature with the highest generation; 0 = not set
     uint32_t maxCreatureGeneration = 0;
+    uint32_t numBodyForms = 0;
+    uint32_t numOverallBodyForms = 0;  // Body forms over all lineages, each one is only counted in one of its lineages
 
     uint64_t numCreatedCreatures = 0;  // Accumulated, never reset
     double totalMutations = 0;         // Accumulated, never reset

@@ -35,6 +35,7 @@
 #include <Engine/Impl/Kernels/CudaEvent.cuh>
 #include <Engine/Impl/Kernels/CudaGeometryBuffers.cuh>
 
+#include <Engine/Impl/Kernels/BodyFormMap.cuh>
 #include <Engine/Impl/Kernels/CudaMemoryManager.cuh>
 #include <Engine/Impl/Kernels/CudaTOProvider.cuh>
 #include <Engine/Impl/Kernels/DataAccessKernels.cuh>
@@ -105,6 +106,7 @@ _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimul
     _cudaTOProvider = std::make_shared<_CudaTOProvider>();
     _cudaSimulationStatistics = std::make_shared<SimulationStatistics>();
     _cudaPreviewStatistics = std::make_shared<SimulationStatistics>();
+    _cudaBodyFormMap = std::make_shared<BodyFormMap>();
 
     _simulationTimestep = timestep;
     _cudaSimulationData->init({_settings.worldSizeX, _settings.worldSizeY}, timestep);
@@ -112,6 +114,7 @@ _SimulationCudaFacade::_SimulationCudaFacade(uint64_t timestep, SettingsForSimul
     _cudaPreviewData->init({_settingsForPreview.worldSizeX, _settingsForPreview.worldSizeY}, 0);
     _cudaSimulationStatistics->init();
     _cudaPreviewStatistics->init();
+    _cudaBodyFormMap->init();
     _cudaSelectionResult->init();
 
     GarbageCollectorKernelsService::get().init();
@@ -146,6 +149,7 @@ _SimulationCudaFacade::~_SimulationCudaFacade() noexcept
             _cudaPreviewData->free();
             _cudaSimulationStatistics->free();
             _cudaPreviewStatistics->free();
+            _cudaBodyFormMap->free();
             _cudaSelectionResult->free();
 
             SimulationKernelsService::get().shutdown();
@@ -1235,7 +1239,7 @@ void _SimulationCudaFacade::finishOldestBatch()
 void _SimulationCudaFacade::startStatisticsUpdate()
 {
     StatisticsKernelsService::get().updateStatistics(
-        _settings.kernelLaunchSettings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics, _lineageAccumulatorGCNeeded);
+        _settings.kernelLaunchSettings, getSimulationDataPtrCopy(), *_cudaSimulationStatistics, *_cudaBodyFormMap, _lineageAccumulatorGCNeeded);
 
     auto statistics = std::make_shared<PendingStatistics>();
     statistics->timestep = getCurrentTimestep();

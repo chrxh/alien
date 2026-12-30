@@ -20,11 +20,27 @@ public:
     __inline__ __device__ static void removeCyclesNotThroughRoot(SimulationData& data, Genome* genome);
     __inline__ __device__ static void limitGenesWithSeparation(SimulationData& data, Genome* genome);
 
-    __inline__ __device__ static void updateTransitiveNumCells(SimulationData& data, Genome* genome);
+    __inline__ __device__ static void updateDerivedData(SimulationData& data, Genome* genome);
 
 private:
+    struct PlannedBody
+    {
+        int geneIndex = -1;
+        int numCells = 0;
+        int numArms = 0;
+        int longestArm = 0;
+        int numMuscles = 0;
+    };
+
     __inline__ __device__ static bool voidUnreachableNodes(SimulationData& data, Gene& gene);
     __inline__ __device__ static void removeMarkedGenes(Genome* genome, int* newGeneIndices);
+
+    __inline__ __device__ static void updateTransitiveNumCells(SimulationData& data, Genome* genome);
+    __inline__ __device__ static void updateBodyForm(Genome* genome);
+    __inline__ __device__ static PlannedBody calcPlannedBody(Genome const* genome, int startGeneIndex);
+    __inline__ __device__ static int limitConcatenations(int numConcatenations);
+    template <int NumLimits>
+    __inline__ __device__ static uint32_t toClass(int value, int const (&upperLimits)[NumLimits]);
 };
 
 /************************************************************************/
@@ -458,6 +474,12 @@ __inline__ __device__ void GeneGraphProcessor::removeMarkedGenes(Genome* genome,
     block.sync();
 }
 
+__inline__ __device__ void GeneGraphProcessor::updateDerivedData(SimulationData& data, Genome* genome)
+{
+    updateTransitiveNumCells(data, genome);
+    updateBodyForm(genome);
+}
+
 __inline__ __device__ void GeneGraphProcessor::updateTransitiveNumCells(SimulationData& data, Genome* genome)
 {
     // Depth-first search from the root gene. A gene that is still on the stack closes a cycle and keeps its count of zero.
@@ -527,4 +549,113 @@ __inline__ __device__ void GeneGraphProcessor::updateTransitiveNumCells(Simulati
             ++stackSize;
         }
     }
+}
+
+__inline__ __device__ void GeneGraphProcessor::updateBodyForm(Genome* genome)
+{
+    int constexpr NumCellsLimits[] = {2, 4, 6, 8, 11, 14, 17, 21, 27, 35, 49, 74};
+    int constexpr NumArmsLimits[] = {0, 1, 2, 4, 8};
+    int constexpr LongestArmLimits[] = {0, 1, 2, 4, 8};
+    int constexpr NumMusclesLimits[] = {0, 2, 5};
+
+    PlannedBody body;
+    PlannedBody otherBody;
+    int numCells = 0;
+    for (int geneIndex = 0; geneIndex < genome->numGenes; ++geneIndex) {
+        auto const& gene = genome->genes[geneIndex];
+        for (int nodeIndex = 0; nodeIndex < gene.numNodes; ++nodeIndex) {
+            auto const& node = gene.nodes[nodeIndex];
+            if (!node.constructorAvailable || !node.constructor.separation || node.constructor.geneIndex >= genome->numGenes) {
+                continue;
+            }
+            int offspringGeneIndex = node.constructor.geneIndex;
+            if (offspringGeneIndex != body.geneIndex && offspringGeneIndex != otherBody.geneIndex) {
+                otherBody = calcPlannedBody(genome, offspringGeneIndex);
+            }
+            auto offspring = offspringGeneIndex == body.geneIndex ? body : otherBody;
+            numCells = max(numCells, offspring.numCells * limitConcatenations(node.constructor.numConcatenations));
+            if (body.geneIndex == -1 || genome->genes[offspringGeneIndex].numNodes > genome->genes[body.geneIndex].numNodes) {
+                otherBody = body;
+                body = offspring;
+            }
+        }
+    }
+    if (body.geneIndex == -1 && genome->numGenes > 0) {
+        body = calcPlannedBody(genome, 0);
+        numCells = body.numCells;
+    }
+
+    genome->bodyForm = toClass(numCells, NumCellsLimits) << 12 | toClass(body.numArms, NumArmsLimits) << 8 | toClass(body.longestArm, LongestArmLimits) << 4
+        | toClass(body.numMuscles, NumMusclesLimits);
+}
+
+__inline__ __device__ GeneGraphProcessor::PlannedBody GeneGraphProcessor::calcPlannedBody(Genome const* genome, int startGeneIndex)
+{
+    auto constexpr MaxNestingDepth = 7;
+    auto constexpr MaxVisitedNodes = 1000;
+    auto constexpr MaxNumCells = 99;
+
+    int stackGenes[MaxNestingDepth];
+    int stackNodeIndices[MaxNestingDepth];
+    int stackNumCopies[MaxNestingDepth];
+    stackGenes[0] = startGeneIndex;
+    stackNodeIndices[0] = 0;
+    stackNumCopies[0] = 1;
+    int stackSize = 1;
+    int numVisitedNodes = 0;
+
+    PlannedBody result;
+    result.geneIndex = startGeneIndex;
+    while (stackSize > 0 && numVisitedNodes < MaxVisitedNodes) {
+        auto const& gene = genome->genes[stackGenes[stackSize - 1]];
+        auto nodeIndex = stackNodeIndices[stackSize - 1];
+        if (nodeIndex >= gene.numNodes) {
+            --stackSize;
+            continue;
+        }
+        stackNodeIndices[stackSize - 1] = nodeIndex + 1;
+        ++numVisitedNodes;
+
+        auto const& node = gene.nodes[nodeIndex];
+        auto numCopies = stackNumCopies[stackSize - 1];
+        result.numCells = min(result.numCells + numCopies, MaxNumCells);
+        if (node.cellType == CellType_Muscle) {
+            ++result.numMuscles;
+        }
+        if (!node.constructorAvailable || node.constructor.separation) {
+            continue;
+        }
+
+        auto const& constructor = node.constructor;
+        auto numBranches = max(1, toInt(constructor.numBranches));
+        result.numArms += numBranches;
+        if (constructor.geneIndex >= genome->numGenes) {
+            continue;
+        }
+        auto numConcatenations = limitConcatenations(constructor.numConcatenations);
+        result.longestArm = max(result.longestArm, genome->genes[constructor.geneIndex].numNodes * numConcatenations);
+        if (stackSize < MaxNestingDepth) {
+            stackGenes[stackSize] = constructor.geneIndex;
+            stackNodeIndices[stackSize] = 0;
+            stackNumCopies[stackSize] = min(numCopies * numBranches * numConcatenations, MaxNumCells);
+            ++stackSize;
+        }
+    }
+    return result;
+}
+
+__inline__ __device__ int GeneGraphProcessor::limitConcatenations(int numConcatenations)
+{
+    auto constexpr MaxConcatenations = 10;
+    return min(max(1, numConcatenations), MaxConcatenations);
+}
+
+template <int NumLimits>
+__inline__ __device__ uint32_t GeneGraphProcessor::toClass(int value, int const (&upperLimits)[NumLimits])
+{
+    auto result = 0u;
+    while (result < NumLimits && value > upperLimits[result]) {
+        ++result;
+    }
+    return result;
 }
