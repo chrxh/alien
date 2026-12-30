@@ -8,8 +8,8 @@ and the conditions for open-ended evolution
 </p>
 
 <p align="center">
-<a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a>&nbsp;&nbsp;
-<a href="https://app.alien-project.org"><img src=".github/images/startInBrowserExperimental.svg" alt="Start in browser (experimental)" height="48"></a>
+<a href="https://app.alien-project.org"><img src=".github/images/startInBrowserExperimental.svg" alt="Start in browser (experimental)" height="48"></a>&nbsp;&nbsp;
+<a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a>
 </p>
 
 <p align="center">
@@ -125,15 +125,15 @@ Plenty of examples can be found on the [YouTube channel](https://youtube.com/cha
 
 The version for Windows and Linux offers big worlds, full speed and AI agents that build worlds for you. If you want to start right away, there is also an experimental version for your browser. It needs no installation and no account.
 
-|                             | On Windows or Linux | In your browser (experimental) |
-| --------------------------- | :--------: | :-------------: |
-|                             | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> |
-| **Perfect for**             | big worlds and long experiments | exploring smaller worlds |
-| **Installation**            | installer for Windows, [source code](#building-from-the-sources) for Linux | not needed |
-| **Graphics card**           | with CUDA support (GTX 16, RTX 20 or newer) | almost any modern one |
-| **Performance**             | 1.5× to 2× on the same graphics card | 1× |
-| **Size of the worlds**      | uses the whole graphics memory | limited by the browser |
-| **Work with AI agents** | ✅ | – |
+|                             | In your browser (experimental) | On Windows or Linux |
+| --------------------------- | :-------------: | :--------: |
+|                             | <a href="https://app.alien-project.org"><img src=".github/images/startInBrowser.svg" alt="Start in browser" height="48"></a> | <a href="https://alien-project.org/files/alien-setup.exe"><img src=".github/images/downloadForWindows.svg" alt="Download for Windows" height="48"></a> |
+| **Perfect for**             | exploring smaller worlds | big worlds and long experiments |
+| **Installation**            | not needed | installer for Windows, [source code](#building-from-the-sources) for Linux |
+| **Graphics card**           | almost any modern one | with CUDA support (GTX 16, RTX 20 or newer) |
+| **Performance**             | 1× | 1.5× to 2× on the same graphics card |
+| **Size of the worlds**      | limited by the browser | uses the whole graphics memory |
+| **Work with AI agents** | – | ✅ |
 
 The browser version works best in Chrome or Edge. So far, it has been tested on Windows with NVIDIA and AMD graphics cards. Macs and computers with Intel graphics may work as well, so just give it a try.
 
