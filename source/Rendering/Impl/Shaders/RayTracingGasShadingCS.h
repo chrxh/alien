@@ -95,7 +95,7 @@ vec3 shadeGas(vec2 position, vec3 background, vec3 sourceLight, vec3 globalLight
     vec3 nebula = brightness * nebulaColor * (1.0 + NebulaEdgeGlow * edge);
 
     // The light of many cells, for example along chains of cells, would outshine the gas, hence it is limited. The simulation parameter
-    // fluid illumination scales the light in the gas.
+    // fluid reflectivity scales the light in the gas.
     float scattering = 1.0 - exp(-GasScattering * density);
     vec3 tint = mix(vec3(1.0), hue, LightTint) * scattering;
     return background + nebula + frame.lighting.y * (limitLight(globalLight * tint, GasLightLimit) + sourceLight * tint);

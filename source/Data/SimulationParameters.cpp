@@ -119,13 +119,13 @@ ParametersSpec const& SimulationParameters::getSpec()
                                      "is one. Everything that shines then lights its surroundings, and the objects cast shadows. If deactivated, the "
                                      "simulation is rasterized, which requires less GPU time."),
                     ParameterSpec()
-                        .name("Illumination")
-                        .reference(FloatSpec().member(&SimulationParameters::illumination).min(0.0f).max(1.0f))
+                        .name("Light emission")
+                        .reference(FloatSpec().member(&SimulationParameters::lightEmission).min(0.0f).max(1.0f))
                         .description("With ray tracing, the fluids, the energy particles and the cells light their surroundings in their colors. Cells with "
                                      "much energy shine most strongly. This parameter controls the strength of this light. At 0, there is no such light."),
                     ParameterSpec()
-                        .name("Fluid illumination")
-                        .reference(FloatSpec().member(&SimulationParameters::fluidIllumination).min(0.0f).max(1.0f))
+                        .name("Fluid reflectivity")
+                        .reference(FloatSpec().member(&SimulationParameters::fluidReflectivity).min(0.0f).max(1.0f))
                         .description("With ray tracing, the fluids reflect the light that reaches them. This parameter controls the strength of this "
                                      "reflection. At 0, the fluids only show their own light. At 1, they are lit most strongly."),
                     ParameterSpec()

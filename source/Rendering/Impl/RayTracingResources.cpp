@@ -46,8 +46,8 @@ namespace
     // The irradiance image holds several grids side by side, see Shaders/RayTracingCommonCS.h
     auto constexpr IrradianceRegions = 3;
 
-    // Factor of the light in the gas at the highest fluid illumination
-    auto constexpr MaxFluidIllumination = 4.0f;
+    // Factor of the light in the gas at the highest fluid reflectivity
+    auto constexpr MaxFluidReflectivity = 4.0f;
 
     auto constexpr MaxShadowGridBlurRadius = 16;
 
@@ -721,7 +721,7 @@ void _RayTracingResources::updateFrameConstants(
         .gasGrid = {gasGrid.origin.x, gasGrid.origin.y, gasGrid.nodeDistance, gasGrid.cloudSpreadInNodes},
         .gasSize = {gasGrid.size.x, gasGrid.size.y, gasGrid.blurRadius, static_cast<int32_t>(numObjects.fluidParticles)},
         .lighting =
-            {_layout.globalLightStrength, MaxFluidIllumination * parameters.fluidIllumination.value, gasGrid.sourceLightNodeDistance, gasGrid.margin},
+            {_layout.globalLightStrength, MaxFluidReflectivity * parameters.fluidReflectivity.value, gasGrid.sourceLightNodeDistance, gasGrid.margin},
         .world =
             {toFloat(worldSize.x),
              toFloat(worldSize.y),
