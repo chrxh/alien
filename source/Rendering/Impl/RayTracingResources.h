@@ -22,7 +22,7 @@ enum class RayTracingResource
     ShadowCasters,
     GasAccumulation,
     GasIntermediate,
-    GasLightClusters,
+    LightFieldAccumulation,
     OcclusionAccumulation,
     SceneGridCounters,
     SceneGridStarts,
@@ -35,6 +35,9 @@ enum class RayTracingResource
     GasIrradiance,
     ShadowGridImage,
     OcclusionImage,
+    LightFieldImage,
+    LightCascadeImage0,
+    LightCascadeImage1,
     SceneColor,
     AntiAliased,
     PreviousAntiAliased,
@@ -112,7 +115,13 @@ public:
     // Anti-aliased image of the current frame, or its scene color without anti-aliasing
     VulkanImage& getOutput();
 
+    // Light at the nodes of the gas grid
+    VulkanImage& getIrradianceImage();
+
     RayTracingLayout::GasGrid const& getGasGrid() const;
+
+    // Strength of the light that everything that shines casts on its surroundings
+    float getGlobalLightStrength() const;
 
     RayTracingLayout::SceneGrid const& getSceneGrid() const;
 
@@ -173,6 +182,7 @@ private:
 
     VulkanBuffer& getBuffer(RayTracingResource resource);
     VulkanImage* getImage(RayTracingResource resource);
+    std::vector<VulkanImage*> getGridImages();
     VkDeviceSize getUsedSize(RayTracingResource resource) const;
 
     int getPrevious() const;
@@ -197,9 +207,13 @@ private:
     RayTracingLayout _layout;
     VulkanBuffer _gasAccumulation;
     VulkanBuffer _gasIntermediate;
-    VulkanBuffer _gasLightClusters;
     VulkanImage _gasImage;
     VulkanImage _gasIrradiance;
+
+    // Emission and extinction of everything that shines or blocks light, and the cascades of the rays through it
+    VulkanBuffer _lightFieldAccumulation;
+    VulkanImage _lightFieldImage;
+    std::array<VulkanImage, 2> _lightCascadeImages;
 
     ShadowGridLayout _shadowGrid;
     VulkanImage _shadowGridImage;

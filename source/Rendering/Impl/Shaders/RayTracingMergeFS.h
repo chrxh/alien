@@ -7,9 +7,9 @@
 namespace Shaders
 {
     // Merges the ray tracing and the rasterized objects, which replace the tissue when zoomed out. Like the tissue, the rasterized objects
-    // absorb the background in high dynamic range and scatter the light of the radiation sources. The absorption in the output of the ray
-    // tracing is therefore decoded, combined with the one of the rasterized objects and encoded again, see getForeground in
-    // Shaders/RayTracingTissueCS.h.
+    // absorb the background in high dynamic range and scatter the light of the radiation sources and of everything that shines. The absorption
+    // in the output of the ray tracing is therefore decoded, combined with the one of the rasterized objects and encoded again, see
+    // getForeground in Shaders/RayTracingTissueCS.h.
     std::string_view const RayTracingMergeFS = R"(
 #version 450
 out vec4 FragColor;
@@ -17,6 +17,13 @@ out vec4 FragColor;
 in vec2 texCoord;
 
 uniform sampler2D rayTracingTexture;
+
+// Light of everything that shines at the nodes of the gas grid, the coordinates of its texels result from those of the picture
+uniform sampler2D globalLightTexture;
+uniform vec2 globalLightStart;
+uniform vec2 globalLightExtent;
+uniform vec2 globalLightTextureSize;
+uniform float globalLightStrength;
 
 // Ground and rasterized objects
 uniform sampler2D inputTexture1;
@@ -31,6 +38,9 @@ uniform float backgroundScale;
 
 // The objects still have to be turned into metaballs
 uniform bool objectMetaballs;
+
+const float ObjectGlobalLight = 0.9;
+const float GlobalLightLimit = 0.8;
 
 )" METABALLS_GLSL R"(
 // Brightness of the rasterized objects above which they cover the background completely
@@ -106,7 +116,11 @@ void main()
 
     // The ray tracing passes on the strength of the light of the radiation sources that the tissue scatters in its alpha channel
     vec3 sourceLight = coverage * color * rayTracingOutput.a;
-    vec3 objectLight = (objects * ObjectBrightness + sourceLight) * bloomScale - background * coverage * (vec3(1.0) - transmittance);
+    vec2 globalLightTexel = globalLightStart + rayTracingTexCoord * globalLightExtent;
+    vec3 globalLight =
+        globalLightStrength > 0.0 ? globalLightStrength * texture(globalLightTexture, globalLightTexel / globalLightTextureSize).rgb : vec3(0.0);
+    globalLight *= coverage * color * ObjectGlobalLight / (1.0 + max(globalLight.r, max(globalLight.g, globalLight.b)) / GlobalLightLimit);
+    vec3 objectLight = (objects * ObjectBrightness + sourceLight + globalLight) * bloomScale - background * coverage * (vec3(1.0) - transmittance);
 
     vec3 light = rayTracing + objectLight * (1.0 - tissueVisibility);
     FragColor = vec4(encodeAbsorption(light, background) * backgroundScale, 1.0);

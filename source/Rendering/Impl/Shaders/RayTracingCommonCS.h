@@ -116,11 +116,8 @@ layout(set = 0, binding = 0, std140) uniform FrameConstants
                       // the previous frames, 1 if there is no average, w: visibility of the structure of the solids
     vec4 gasGrid;     // xy: world position of the first node of the gas grid, z: distance of the nodes, w: standard deviation of the blur in nodes
     ivec4 gasSize;    // xy: number of nodes of the gas grid, z: blur radius in nodes, w: number of fluid particles
-    vec4 gasLight;    // x: size of the light clusters in world units, y: range of the lights, z: distance of the nodes of the irradiance grid,
-                      // w: falloff distance of the lights
-    ivec4 gasLightGrid;  // xy: number of light clusters, zw: number of nodes of the irradiance grid
-    vec4 gasLighting;  // xy: world position of the first light cluster, z: strength of the light of the cells in the gas, w: distance of the
-                       // nodes of the source light grid
+    vec4 lighting;    // x: strength of the light that everything that shines casts on its surroundings, y: strength of the light in the gas,
+                      // z: distance of the nodes of the source light grid, w: width of the gas grid outside the view
     vec4 world;        // xy: size of the world, z: 1 for borderless rendering, w: time step of the animations of the food
     vec4 shadowGrid;  // xy: world position of the first node of the shadow grid, z: distance of the nodes, w: standard deviation of the blur in
                       // nodes
@@ -152,7 +149,7 @@ layout(set = 0, binding = 16, std430) buffer GasAccumulationBuffer { uint gasAcc
 layout(set = 0, binding = 17, std430) buffer GasIntermediateBuffer { vec4 gasIntermediate[]; };
 layout(set = 0, binding = 18, rgba16f) uniform image2D gasImage;
 layout(set = 0, binding = 19) uniform sampler2D energyParticleTexture;
-layout(set = 0, binding = 20, std430) buffer GasLightClusterBuffer { uint gasLightClusters[]; };
+layout(set = 0, binding = 20, std430) buffer LightFieldAccumulationBuffer { uint lightFieldAccumulation[]; };
 layout(set = 0, binding = 21, rgba16f) uniform image2D gasIrradianceImage;
 layout(set = 0, binding = 22) uniform sampler2D gasIrradianceSampler;
 layout(set = 0, binding = 23, std430) readonly buffer ShadowGridNodeBuffer { ShadowGridNode shadowGridNodes[]; };
@@ -165,6 +162,12 @@ layout(set = 0, binding = 29) uniform sampler2D occlusionSampler;
 layout(set = 0, binding = 30, std430) buffer SceneGridCounterBuffer { uint sceneGridCounters[]; };
 layout(set = 0, binding = 31, std430) buffer SceneGridStartBuffer { uint sceneGridStarts[]; };
 layout(set = 0, binding = 32, std430) buffer SceneGridEntryBuffer { uvec2 sceneGridEntries[]; };
+layout(set = 0, binding = 33, rgba16f) uniform image2D lightFieldImage;
+layout(set = 0, binding = 34) uniform sampler2D lightFieldSampler;
+layout(set = 0, binding = 35, rgba16f) uniform image2D lightCascadeImage0;
+layout(set = 0, binding = 36) uniform sampler2D lightCascadeSampler0;
+layout(set = 0, binding = 37, rgba16f) uniform image2D lightCascadeImage1;
+layout(set = 0, binding = 38) uniform sampler2D lightCascadeSampler1;
 
 //*******************
 //* General helpers
@@ -383,20 +386,13 @@ vec3 getBackgroundRadiance(vec2 world)
 //* Gas of the fluid particles
 //*******************************
 
-// The particles accumulate fixed point sums at the nodes of the gas grid, which are blurred into the layers of the gas image side by side.
-// The GasAccumulationStride sums per node are the number of particles, their color sum and the number of cells, which cast shadows in the
-// gas.
+// The fluids accumulate fixed point sums at the nodes of the gas grid, which are blurred into the gas image. The GasAccumulationStride sums per
+// node are the number of fluids and their color sum.
 const float GasFixedPointScale = 1024.0;
 
-// The light of the cells is collected in clusters of the light cluster grid with the sums of the luminance weighted offsets to the cluster
-// corner, the luminance and the color. Each cell contributes bilinearly to the four clusters around it, so that the light changes smoothly
-// when cells move from one cluster to another. The offsets are shifted by one cluster to stay positive. The irradiance image holds the light
-// of the cells and the light of the radiation sources side by side.
-const float GasLightOffsetShift = 1.0;
-
-// Clouds: color sum and number of particles. Cells: number of cells in x.
-const int GasLayer_Clouds = 0;
-const int GasLayer_Cells = 1;
+// The objects and the energy particles add their emission and their extinction to the LightFieldStride sums per node of the light field, see
+// Shaders/RayTracingLightFieldCS.h
+const float LightFieldFixedPointScale = 1024.0;
 
 bool isFluid(FluidParticle particle)
 {
@@ -441,40 +437,69 @@ vec2 getGasTexel(vec2 world)
     return (world - frame.gasGrid.xy) / frame.gasGrid.z + 0.5;
 }
 
-vec2 getGasLayerStart(int layer)
+// Color sum and number of the fluids per area, fast sampling for the many samples along the paths to the lights
+vec4 sampleGas(vec2 world)
 {
-    return vec2(float(layer * GasImageSize), 0.0);
-}
-
-vec2 getGasImageSize()
-{
-    return vec2(GasLayers * GasImageSize, GasImageSize);
-}
-
-// Fast sampling for the many samples along the paths to the lights
-vec4 sampleGasLayer(vec2 world, int layer)
-{
-    return sampleRegionLinear(gasSampler, getGasTexel(world), getGasLayerStart(layer), vec2(frame.gasSize.xy), getGasImageSize());
+    return sampleRegionLinear(gasSampler, getGasTexel(world), vec2(0.0), vec2(frame.gasSize.xy), vec2(GasImageSize));
 }
 
 // Smooth sampling for the visible gas
-vec4 sampleGasLayerSmooth(vec2 world, int layer)
+vec4 sampleGasSmooth(vec2 world)
 {
-    return sampleRegionCubic(gasSampler, getGasTexel(world), getGasLayerStart(layer), vec2(frame.gasSize.xy), getGasImageSize());
+    return sampleRegionCubic(gasSampler, getGasTexel(world), vec2(0.0), vec2(frame.gasSize.xy), vec2(GasImageSize));
 }
 
-// The light of the cells and the light of the radiation sources lie in the irradiance image side by side, each on its own grid
+void addToLightField(vec2 position, vec3 emission, float extinction)
+{
+    vec2 node = (position - frame.gasGrid.xy) / frame.gasGrid.z;
+    ivec2 base = ivec2(floor(node));
+    vec2 fraction = node - vec2(base);
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        ivec2 target = base + offset;
+        if (any(lessThan(target, ivec2(0))) || any(greaterThanEqual(target, frame.gasSize.xy))) {
+            continue;
+        }
+        vec4 value = vec4(emission, extinction) * (getBilinearWeight(fraction, offset) * LightFieldFixedPointScale) + 0.5;
+        uint entry = getGasNodeIndex(target) * LightFieldStride;
+        atomicAdd(lightFieldAccumulation[entry], uint(value.r));
+        atomicAdd(lightFieldAccumulation[entry + 1u], uint(value.g));
+        atomicAdd(lightFieldAccumulation[entry + 2u], uint(value.b));
+        atomicAdd(lightFieldAccumulation[entry + 3u], uint(value.a));
+    }
+}
+
+// The irradiance image holds side by side the light of everything that shines, the light of the radiation sources and the direction from which
+// the first one comes
 vec4 sampleIrradiance(vec2 world, float regionStart, float nodeDistance, ivec2 numNodes)
 {
     vec2 texel = (world - frame.gasGrid.xy) / nodeDistance + 0.5;
-    vec2 imageSize = vec2(2 * GasIrradianceImageSize, GasIrradianceImageSize);
+    vec2 imageSize = vec2(3 * GasIrradianceImageSize, GasIrradianceImageSize);
     return sampleRegionCubic(gasIrradianceSampler, texel, vec2(regionStart, 0.0), vec2(numNodes), imageSize);
 }
 
-// Light of the cells that reaches a position in the gas
-vec3 sampleGasIrradiance(vec2 world)
+// The light of everything that shines is not computed at the strength 0
+bool isGlobalLightActive()
 {
-    return sampleIrradiance(world, 0.0, frame.gasLight.z, frame.gasLightGrid.zw).rgb;
+    return frame.lighting.x > 0.0;
+}
+
+// Light of everything that shines, averaged over all directions
+vec3 sampleGlobalLight(vec2 world)
+{
+    if (!isGlobalLightActive()) {
+        return vec3(0.0);
+    }
+    return frame.lighting.x * max(sampleIrradiance(world, 0.0, frame.gasGrid.z, frame.gasSize.xy).rgb, vec3(0.0));
+}
+
+// Points to where most of this light comes from, its length is the luminance that arrives from there in excess of the opposite direction
+vec2 sampleGlobalLightDirection(vec2 world)
+{
+    if (!isGlobalLightActive()) {
+        return vec2(0.0);
+    }
+    return frame.lighting.x * sampleIrradiance(world, float(2 * GasIrradianceImageSize), frame.gasGrid.z, frame.gasSize.xy).xy;
 }
 )"
                                                 R"(
@@ -518,7 +543,7 @@ const float MinBeamWidthLimit = 0.5;
 
 float getSourceLightNodeDistance()
 {
-    return frame.gasLighting.w;
+    return frame.lighting.z;
 }
 
 float getMaxBeamWidth()

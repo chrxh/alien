@@ -849,8 +849,43 @@ vec3 getHalo(Tissue tissue)
 const float TissueSourceLight = 1.6;
 const float SolidSourceLight = 1.2;
 
+// Light of everything that shines around, the surfaces that face it are brighter than those that turn away from it. The light is limited, since
+// cells next to each other would otherwise outshine their own structure.
+const float TissueGlobalLight = 0.8;
+const float SolidGlobalLight = 1.2;
+const float GlobalLightLimit = 0.8;
+const float GlobalLightRelief = 1.5;
+const float MaxGlobalLightRelief = 0.9;
+
+struct GlobalLight
+{
+    vec3 color;
+    vec2 direction;
+};
+
+GlobalLight getGlobalLight(vec2 position)
+{
+    return GlobalLight(sampleGlobalLight(position), sampleGlobalLightDirection(position));
+}
+
+vec3 getReflectedGlobalLight(GlobalLight light, vec2 thicknessGradient)
+{
+    vec2 direction = light.direction / max(luminance(light.color), 1e-4);
+    float facing = -dot(direction, thicknessGradient) * GlobalLightRelief;
+    float limitation = 1.0 / (1.0 + maxComponent(light.color) / GlobalLightLimit);
+    return light.color * (limitation * (1.0 + MaxGlobalLightRelief * tanh(facing / MaxGlobalLightRelief)));
+}
+
 // Zoomed out, the structures are only a few pixels wide and appear as dense lines without outline
-vec3 shadeTissue(Tissue tissue, Neighborhood neighborhood, Dendrites dendrites, FoodLayer vesicles, vec2 position, vec3 medium, vec3 sourceLight)
+vec3 shadeTissue(
+    Tissue tissue,
+    Neighborhood neighborhood,
+    Dendrites dendrites,
+    FoodLayer vesicles,
+    vec2 position,
+    vec3 medium,
+    vec3 sourceLight,
+    GlobalLight globalLight)
 {
     float closeUpWeight = getCloseUpWeight();
     float excess = max(tissue.density - DensityThreshold, 0.0);
@@ -873,15 +908,17 @@ vec3 shadeTissue(Tissue tissue, Neighborhood neighborhood, Dendrites dendrites, 
     float opticalDensity = cytoplasm + outline * 0.8 + details.wall * 0.6 + details.organelle * OrganelleDensity + NeuronDensity * neuron;
     vec3 transmittance = exp(-Absorption * opticalDensity * getAbsorbedShare(color));
     vec3 fluorescence = color * tissue.brightness * (CytoplasmGlow * cytoplasm + OutlineGlow * outline + WallGlow * details.wall);
-    vec3 glow = max(details.somaLight, dendriteLight) + sourceLight * TissueSourceLight * thickness * color;
+    vec3 reflectedGlobalLight = getReflectedGlobalLight(globalLight, thicknessGradient);
+    vec3 reflectedLight = sourceLight * TissueSourceLight + reflectedGlobalLight * TissueGlobalLight;
+    vec3 glow = max(details.somaLight, dendriteLight) + reflectedLight * thickness * color;
     float relief = 1.0 + MaxRelief * tanh(ReliefStrength * dot(thicknessGradient, ReliefDirection) / MaxRelief);
     vec3 result = (medium * transmittance + (fluorescence + glow) * mix(FarGlowGain, 1.0, closeUpWeight)) * relief;
     result = result * (1.0 - details.vacuole.absorption) + details.vacuole.light;
     result = result * (1.0 - vesicles.absorption) + vesicles.light;
 
     // Solids are dense grains without the inner structure of cells
-    vec3 solidColor =
-        (medium * exp(-6.0 * opticalDensity) + color * tissue.brightness * (0.3 + 0.5 * thickness) + sourceLight * SolidSourceLight * color) * relief;
+    vec3 solidLight = tissue.brightness * (0.3 + 0.5 * thickness) + sourceLight * SolidSourceLight + reflectedGlobalLight * SolidGlobalLight;
+    vec3 solidColor = (medium * exp(-6.0 * opticalDensity) + color * solidLight) * relief;
     return mix(result, solidColor, tissue.solid);
 }
 
@@ -910,7 +947,8 @@ void main()
     float tissueVisibility = frame.tissue.w;
     vec3 background = getBackgroundRadiance(position);
     vec3 sourceLight = isSourceLightActive() ? getSourceLight(position) : vec3(0.0);
-    vec3 medium = shadeGas(position, background, sourceLight) + getEnergyParticleRadiance(position);
+    GlobalLight globalLight = getGlobalLight(position);
+    vec3 medium = shadeGas(position, background, sourceLight, globalLight.color) + getEnergyParticleRadiance(position);
     vec3 color = medium;
 #ifndef WITHOUT_TISSUE
     if (tissueVisibility > 0.0) {
@@ -923,7 +961,8 @@ void main()
             if (neighborhood.spheres[0] != NoEntry) {
                 coverage *= 1.0 - getErosion(tissue, spheres[neighborhood.spheres[0]], position);
             }
-            color = mix(medium + getHalo(tissue), shadeTissue(tissue, neighborhood, dendrites, vesicles, position, medium, sourceLight), coverage);
+            vec3 tissueColor = shadeTissue(tissue, neighborhood, dendrites, vesicles, position, medium, sourceLight, globalLight);
+            color = mix(medium + getHalo(tissue), tissueColor, coverage);
         }
         color = mix(medium, color, tissueVisibility);
     }

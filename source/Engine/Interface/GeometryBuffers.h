@@ -111,6 +111,9 @@ struct ShadowGridLayout
 struct GeometryRequest
 {
     RealRect visibleWorldRect;
+
+    // Objects up to this distance outside the visible region are extracted as well, since their light reaches it
+    float lightMargin = 0.0f;
     ShadowGridLayout shadowGrid;
 
     // Details that are only visible when zoomed in

@@ -16,17 +16,18 @@ struct RayTracingLayout
 {
     // The resources of the ray tracing are allocated for the largest grids
     static constexpr int MaxGasNodes = 512;
-    static constexpr int MaxLightClusters = 256;
     static constexpr int GasIrradianceImageSize = MaxGasNodes;
+
+    // The rays of the cascades reach 1.5 * (4^n - 1) / 3 nodes of the gas grid, i.e. across the whole grid. The light field, through which they
+    // lead, has levels like the occlusion pyramids.
+    static constexpr int LightCascades = 5;
+    static constexpr int LightFieldLevels = LightCascades - 1;
     static constexpr int MaxShadowGridNodes = 512;
     static constexpr int MaxSceneGridSlots = 1024;
 
     // The occlusion pyramids of the gas grid and of the shadow grid have the nodes of their grid at their first level, each further level
     // halves their number along both axes
     static constexpr int OcclusionLevels = 7;
-
-    // The light of the cells falls off beyond this distance close up, see the gas grid
-    static constexpr float LightFalloffDistance = 5.0f;
 
     // The light reaches a position from the part of the area of a source next to it. Its half width grows with this factor times the distance
     // to the area, so that the shadows become softer the farther they fall.
@@ -40,16 +41,10 @@ struct RayTracingLayout
         float nodeDistance = 1.0f;
         IntVector2D size;
         int blurRadius = 0;
-        float cloudSpreadInNodes = 1.0f;
 
-        // The light of the cells is collected in clusters and reaches the nodes of the irradiance grid
-        float lightFalloffDistance = 1.0f;
-        float lightRange = 1.0f;
-        RealVector2D lightClusterOrigin;
-        float lightClusterSize = 1.0f;
-        IntVector2D numLightClusters;
-        float irradianceNodeDistance = 1.0f;
-        IntVector2D irradianceSize;
+        // Width of the part of the grid outside the view
+        float margin = 0.0f;
+        float cloudSpreadInNodes = 1.0f;
 
         // The light of the radiation sources reaches the nodes of a grid of its own
         float sourceLightNodeDistance = 1.0f;
@@ -76,6 +71,9 @@ struct RayTracingLayout
     };
 
     GasGrid gasGrid;
+
+    // Strength of the light that everything that shines casts on its surroundings
+    float globalLightStrength = 0.0f;
     std::vector<SourceLight> sourceLights;
     ShadowGridLayout shadowGrid;
     SceneGrid sceneGrid;

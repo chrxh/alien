@@ -45,9 +45,9 @@ namespace
     auto constexpr SolidDetailZoomStart = 15.0f;
     auto constexpr SolidDetailZoomEnd = 40.0f;
 
-    // Threads that share the work of a node of the irradiance grids, so that its light clusters and its rays to the radiation sources are
-    // handled in parallel, see Shaders/RayTracingGasIrradianceCS.h. They lie in one subgroup, see VulkanContext.cpp. Without ray tracing
-    // hardware, the subgroups may be smaller, and each node has one thread.
+    // Threads that share the work of a node of the source light grid, so that its rays to the radiation sources are handled in parallel, see
+    // Shaders/RayTracingGasIrradianceCS.h. They lie in one subgroup, see VulkanContext.cpp. Without ray tracing hardware, the subgroups may be
+    // smaller, and each node has one thread.
     auto constexpr ThreadsPerIrradianceNode = 16;
     auto constexpr ThreadsPerIrradianceGroup = 64;
 
@@ -210,6 +210,7 @@ void SimulationRenderer::updateGeometry(RenderView const& view)
         _geometryBuffers,
         {
             .visibleWorldRect = view.visibleWorldRect,
+            .lightMargin = _rayTracingLayout.globalLightStrength > 0.0f ? _rayTracingLayout.gasGrid.margin : 0.0f,
             .shadowGrid = _rayTracingLayout.shadowGrid,
             .smoothSolidOutlines = view.zoomFactor > MinZoomFactorForSolidOutlines,
             .selectedConnections = _SelectedConnectionRenderStep::isVisible(view),
@@ -704,11 +705,6 @@ void SimulationRenderer::createRasterGraph(ImFont* labelFont)
 
 namespace
 {
-    IntVector2D perObject(_RayTracingResources const&, NumRenderObjects const& numObjects)
-    {
-        return {toInt(numObjects.objects), 1};
-    }
-
     IntVector2D perGasNode(_RayTracingResources const& resources, NumRenderObjects const&)
     {
         return resources.getGasGrid().size;
@@ -751,6 +747,75 @@ namespace
                     .reusedInNextFrame(true)
                     .accesses(accesses)
                     .requiresScene(!shadowGrid)));
+        }
+        return result;
+    }
+
+    // Everything that shines lights its surroundings, see Shaders/RayTracingLightCascadeCS.h
+    std::vector<RenderStep> createGlobalLightSteps(RayTracingResources const& resources)
+    {
+        using enum RayTracingResource;
+        using enum RayTracingAccess;
+
+        auto createStep = [&](std::string const& shader, int gasNodesPerNode, RayTracingAccesses const& accesses) {
+            return _RayTracingComputeStep::create(
+                resources,
+                ComputeStepParameters()
+                    .shader(shader)
+                    .workGroupSize({8, 8})
+                    .dispatchSize([gasNodesPerNode](_RayTracingResources const& resources, NumRenderObjects const&) {
+                        if (resources.getGlobalLightStrength() <= 0.0f) {
+                            return IntVector2D();
+                        }
+                        auto const& size = resources.getGasGrid().size;
+                        return IntVector2D{(size.x + gasNodesPerNode - 1) / gasNodesPerNode, (size.y + gasNodesPerNode - 1) / gasNodesPerNode};
+                    })
+                    .reusedInStillPicture(true)
+                    .reusedInNextFrame(true)
+                    .accesses(accesses));
+        };
+        std::vector<RenderStep> result{
+            createStep(std::string(Shaders::RayTracingLightFieldCS), 1, {{LightFieldAccumulation, Read}, {GasImage, Read}, {LightFieldImage, ReadWrite}})};
+        for (auto level : std::views::iota(1, RayTracingLayout::LightFieldLevels)) {
+            result.emplace_back(createStep(
+                std::format("#define LIGHT_FIELD\n#define OCCLUSION_LEVEL {}\n{}", level, Shaders::RayTracingOcclusionCS),
+                1 << level,
+                {{LightFieldImage, ReadWrite}}));
+        }
+        for (auto cascade : std::views::iota(0, RayTracingLayout::LightCascades) | std::views::reverse) {
+            auto isLast = cascade == RayTracingLayout::LightCascades - 1;
+            RayTracingAccesses accesses{{LightFieldImage, Read}};
+            if (cascade == 0) {
+                accesses.emplace_back(GasIrradiance, ReadWrite);
+            } else {
+                accesses.emplace_back(cascade % 2 == 0 ? LightCascadeImage0 : LightCascadeImage1, ReadWrite);
+            }
+            if (!isLast) {
+                accesses.emplace_back(cascade % 2 == 0 ? LightCascadeImage1 : LightCascadeImage0, Read);
+            }
+            auto definitions = std::format(
+                "#define LIGHT_CASCADE {}\n#define CASCADE_IMAGE lightCascadeImage{}\n#define NEXT_CASCADE lightCascadeSampler{}\n{}",
+                cascade,
+                cascade % 2,
+                (cascade + 1) % 2,
+                isLast ? "#define LAST_CASCADE\n" : "");
+            auto step = _RayTracingComputeStep::create(
+                resources,
+                ComputeStepParameters()
+                    .shader(definitions + std::string(Shaders::RayTracingLightCascadeCS))
+                    .workGroupSize({8, 8})
+                    .dispatchSize([cascade](_RayTracingResources const& resources, NumRenderObjects const&) {
+                        if (resources.getGlobalLightStrength() <= 0.0f) {
+                            return IntVector2D();
+                        }
+                        auto const& size = resources.getGasGrid().size;
+                        auto scale = 1 << cascade;
+                        return IntVector2D{(size.x + scale - 1) / scale * scale, (size.y + scale - 1) / scale * scale};
+                    })
+                    .reusedInStillPicture(true)
+                    .reusedInNextFrame(true)
+                    .accesses(accesses));
+            result.emplace_back(step);
         }
         return result;
     }
@@ -853,15 +918,18 @@ namespace
                         .workGroupSize({64, 1})
                         .dispatchSize([](auto const&, NumRenderObjects const& numObjects) { return IntVector2D{toInt(numObjects.fluidParticles), 1}; })
                         .reusedInStillPicture(true)
-                        .accesses({{GasAccumulation, Clear}})),
+                        .accesses({{GasAccumulation, Clear}, {LightFieldAccumulation, Clear}})),
                 _RayTracingComputeStep::create(
                     resources,
                     ComputeStepParameters()
-                        .shader(std::string(Shaders::RayTracingGasLightsCS))
+                        .shader(std::string(Shaders::RayTracingLightSplatCS))
                         .workGroupSize({64, 1})
-                        .dispatchSize(perObject)
+                        .dispatchSize([](_RayTracingResources const& resources, NumRenderObjects const& numObjects) {
+                            return resources.getGlobalLightStrength() > 0.0f ? IntVector2D{toInt(numObjects.objects), 1} : IntVector2D();
+                        })
                         .reusedInStillPicture(true)
-                        .accesses({{GasAccumulation, ReadWrite}, {GasLightClusters, Clear}})),
+                        .reusedInNextFrame(true)
+                        .accesses({{LightFieldAccumulation, ReadWrite}})),
                 _RayTracingComputeStep::create(
                     resources,
                     ComputeStepParameters()
@@ -899,27 +967,15 @@ namespace
             });
         std::ranges::move(createOcclusionPyramidSteps(resources, true), std::back_inserter(steps));
         std::ranges::move(createOcclusionPyramidSteps(resources, false), std::back_inserter(steps));
+        std::ranges::move(createGlobalLightSteps(resources), std::back_inserter(steps));
         steps.insert(
             steps.end(),
             {
-                // The light of the cells reaches the gas through the gas and the cells in it, the light of the radiation sources through the gas
-                // and the objects. Both are computed on grids of their own, the threads of a work group row share a node.
+                // The threads of a work group row share a node
                 _RayTracingComputeStep::create(
                     resources,
                     ComputeStepParameters()
                         .shader(std::string(Shaders::RayTracingGasIrradianceCS))
-                        .workGroupSize(irradianceWorkGroupSize)
-                        .dispatchSize([threadsPerIrradianceNode](_RayTracingResources const& resources, auto const&) {
-                            auto const& size = resources.getGasGrid().irradianceSize;
-                            return IntVector2D{size.x * threadsPerIrradianceNode, size.y};
-                        })
-                        .reusedInStillPicture(true)
-                        .reusedInNextFrame(true)
-                        .accesses({{GasLightClusters, Read}, {GasImage, Read}, {GasIrradiance, ReadWrite}})),
-                _RayTracingComputeStep::create(
-                    resources,
-                    ComputeStepParameters()
-                        .shader(std::format("#define SOURCE_LIGHT\n{}", Shaders::RayTracingGasIrradianceCS))
                         .workGroupSize(irradianceWorkGroupSize)
                         .dispatchSize([threadsPerIrradianceNode](_RayTracingResources const& resources, auto const&) {
                             auto const& size = resources.getGasGrid().sourceLightSize;

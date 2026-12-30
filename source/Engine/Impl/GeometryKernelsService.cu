@@ -117,7 +117,7 @@ void GeometryKernelsService::extractObjectData(
     auto const& visibleWorldRect = request.visibleWorldRect;
     float2 const visibleTopLeft{visibleWorldRect.topLeft.x, visibleWorldRect.topLeft.y};
     float2 const visibleBottomRight{visibleWorldRect.bottomRight.x, visibleWorldRect.bottomRight.y};
-    GeometryExtractionContext const context{visibleTopLeft, visibleBottomRight, computeCullingMargin(settings)};
+    GeometryExtractionContext const context{visibleTopLeft, visibleBottomRight, std::max(computeCullingMargin(settings), request.lightMargin)};
 
     CHECK_FOR_DEVICE_ERRORS(cudaMemset(_counters, 0, sizeof(NumRenderObjects)));
 
