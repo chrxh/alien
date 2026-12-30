@@ -131,7 +131,7 @@ The version for Windows and Linux offers big worlds, full speed and AI agents th
 | **Perfect for**             | big worlds and long experiments | exploring smaller worlds |
 | **Installation**            | installer for Windows, [source code](#building-from-the-sources) for Linux | not needed |
 | **Graphics card**           | with CUDA support (GTX 16, RTX 20 or newer) | almost any modern one |
-| **Performance**             | 2× to 3× on the same graphics card | 1× |
+| **Performance**             | 1.5× to 2× on the same graphics card | 1× |
 | **Size of the worlds**      | uses the whole graphics memory | limited by the browser |
 | **Work with AI agents** | ✅ | – |
 
