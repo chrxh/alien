@@ -31,7 +31,7 @@ namespace
     auto constexpr GasGridAlignment = 1 << (RayTracingLayout::LightCascades - 1);
 
     // The global light has the strength 1 at this value of the parameter
-    auto constexpr DefaultIllumination = 0.5f;
+    auto constexpr ReferenceIllumination = 0.5f;
 
     // The smooth sampling of the source light grid reaches this number of nodes beyond a position
     auto constexpr IrradianceSamplingReach = 2.0f;
@@ -220,7 +220,7 @@ namespace
 RayTracingLayout RayTracingLayout::calc(RenderView const& view, SimulationParameters const& parameters, IntVector2D const& worldSize)
 {
     RayTracingLayout result;
-    result.globalLightStrength = parameters.illumination.value / DefaultIllumination;
+    result.globalLightStrength = parameters.illumination.value / ReferenceIllumination;
     result.gasGrid = calcGasGrid(view, result.globalLightStrength);
     if (result.isEmpty()) {
         return result;
