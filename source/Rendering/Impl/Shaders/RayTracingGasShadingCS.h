@@ -6,9 +6,10 @@ namespace Shaders
 {
     // Shows the fluids as a glowing nebula. Each fluid contributes as much light as its soft disk in the rasterized view and the clouds take
     // the outline of the rasterized fluids, so that brightness and shapes match the rasterized view at every zoom level. Thin gas glows in
-    // saturated colors, dense gas towards warm white, and the edges of the clouds glow brighter. The gas also scatters the colored light of
-    // the cells and the light of the radiation sources around it, see Shaders/RayTracingGasIrradianceCS.h. A faint haze everywhere scatters
-    // the light of the radiation sources, so that it appears as columns of light and shadow in empty space.
+    // saturated colors, dense gas towards warm white, and the edges of the clouds glow brighter. The gas also scatters the light of
+    // everything that shines around it, see Shaders/RayTracingLightCascadeCS.h, and the light of the radiation sources, see
+    // Shaders/RayTracingGasIrradianceCS.h. A faint haze everywhere scatters this light as well, so that it appears as a glow around the lamps
+    // and as columns of light and shadow in empty space.
     std::string_view const RayTracingGasShadingCS = R"(
 // Light of a fluid in the rasterized view: a soft disk of radius 7.5 with a peak of 0.15
 const float RasterDiskIntegral = 7.95;
@@ -25,9 +26,12 @@ const float NebulaCoreEnd = 8.0;
 const float NebulaEdgeGlow = 1.5;
 
 const float GasScattering = 0.6;
-const float CellLightTint = 0.5;
-const float CellLightLimit = 0.3;
+const float LightTint = 0.5;
+const float GasLightLimit = 0.25;
 const float HazeScattering = 0.45;
+const float GlobalHazeScattering = 1.0;
+const float GlobalHazeContrast = 1.5;
+const float GlobalHazeLimit = 0.7;
 
 // Light is limited softly, so that weak light stays unchanged
 vec3 limitLight(vec3 light, float limit)
@@ -36,9 +40,16 @@ vec3 limitLight(vec3 light, float limit)
     return light / sqrt(1.0 + level * level);
 }
 
+// Weak light vanishes in the haze and strong light is limited, so that the surroundings of a lamp stand out from the dark
+vec3 getHazeLight(vec3 globalLight)
+{
+    float level = maxComponent(globalLight);
+    return globalLight * (GlobalHazeScattering * level / ((level + GlobalHazeContrast) * (1.0 + GlobalHazeScattering * level / GlobalHazeLimit)));
+}
+
 float getThickness(vec2 position)
 {
-    vec4 clouds = sampleGasLayerSmooth(position, GasLayer_Clouds);
+    vec4 clouds = sampleGasSmooth(position);
     return RasterDiskIntegral * max(clouds.r + clouds.g + clouds.b, 0.0);
 }
 
@@ -53,12 +64,12 @@ vec2 getThicknessGradient(vec2 position)
     return vec2(right - left, lower - upper) / (2.0 * offset);
 }
 
-vec3 shadeGas(vec2 position, vec3 background, vec3 sourceLight)
+vec3 shadeGas(vec2 position, vec3 background, vec3 sourceLight, vec3 globalLight)
 {
     if (isInWorld(position)) {
-        background += sourceLight * HazeScattering;
+        background += sourceLight * HazeScattering + getHazeLight(globalLight);
     }
-    vec4 clouds = sampleGasLayerSmooth(position, GasLayer_Clouds);
+    vec4 clouds = sampleGasSmooth(position);
     float density = max(clouds.a, 0.0);
     if (density < 1e-4) {
         return background;
@@ -84,11 +95,10 @@ vec3 shadeGas(vec2 position, vec3 background, vec3 sourceLight)
     vec3 nebula = brightness * nebulaColor * (1.0 + NebulaEdgeGlow * edge);
 
     // The light of many cells, for example along chains of cells, would outshine the gas, hence it is limited. The simulation parameter
-    // fluid illumination scales the light in the gas.
+    // fluid reflectivity scales the light in the gas.
     float scattering = 1.0 - exp(-GasScattering * density);
-    vec3 tint = mix(vec3(1.0), hue, CellLightTint) * scattering;
-    vec3 cellLight = limitLight(sampleGasIrradiance(position) * tint, CellLightLimit);
-    return background + nebula + frame.gasLighting.z * (cellLight + sourceLight * tint);
+    vec3 tint = mix(vec3(1.0), hue, LightTint) * scattering;
+    return background + nebula + frame.lighting.y * (limitLight(globalLight * tint, GasLightLimit) + sourceLight * tint);
 }
 )";
 }

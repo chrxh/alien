@@ -4,19 +4,13 @@
 
 namespace Shaders
 {
-    // Computes the light of the cells at the nodes of the irradiance grid, or with SOURCE_LIGHT defined in front of the source the light of the
-    // radiation sources at the nodes of the source light grid, see Rendering/Impl/RayTracingLayout.cpp. Each light cluster shines from the
-    // center of its light, which fades with the distance and is weakened by the gas and the cells in the gas grid on the way, so that dense
-    // gas and creatures cast shadows. Zoomed out, the light of the cells spreads over a larger falloff distance near its source, while it stays
-    // the same farther away. The radiation sources shine from their areas, and their light passes the exact objects along rays close to the
-    // nodes and the occlusion pyramid of the objects farther away, so that it forms columns of light and soft shadows. The threads of a work
-    // group row share a node and split its light clusters and gas samples, see SimulationRenderer.cpp, while all threads of the work group trace
-    // the rays of its nodes together, see traceBatchRays. Without ray queries, each node has one thread, and the occlusion pyramid holds the
-    // objects along the whole rays, which makes the shadows softer close to the objects.
+    // Computes the light of the radiation sources at the nodes of the source light grid, see Rendering/Impl/RayTracingLayout.cpp. The sources
+    // shine from their areas, and their light passes the exact objects along rays close to the nodes and the occlusion pyramid of the objects
+    // farther away, so that it forms columns of light and soft shadows. The threads of a work group row share a node and split its gas samples,
+    // see SimulationRenderer.cpp, while all threads of the work group trace the rays of its nodes together, see traceBatchRays. Without ray
+    // queries, each node has one thread, and the occlusion pyramid holds the objects along the whole rays, which makes the shadows softer close
+    // to the objects.
     std::string_view const RayTracingGasIrradianceCS = R"(
-const int ShadowSteps = 8;
-const float CellExtinction = 1.0;
-
 // The light of a radiation source is limited, so that it approaches the brightness of the source at its area, while weak light stays
 // visible. Each source is limited by itself, so a brighter source never darkens the light of another one. The shadows keep their share of
 // the light, so that the columns of light remain at every strength.
@@ -43,26 +37,6 @@ const uint NodeThreads = gl_WorkGroupSize.x;
 uint getNodeThread()
 {
     return gl_LocalInvocationID.x;
-}
-
-float getExtinction(vec2 position)
-{
-    return GasExtinction * sampleGasLayer(position, GasLayer_Clouds).a + CellExtinction * sampleGasLayer(position, GasLayer_Cells).x;
-}
-
-// The path ends one cluster before the light, so that the cells around a light do not shadow it
-float getTransmittance(vec2 position, vec2 direction, float distance)
-{
-    float pathLength = distance - frame.gasLight.x;
-    if (pathLength <= 0.0) {
-        return 1.0;
-    }
-    float stepLength = pathLength / float(ShadowSteps);
-    float opticalDepth = 0.0;
-    for (int i = 0; i < ShadowSteps; ++i) {
-        opticalDepth += getExtinction(position + direction * (stepLength * (float(i) + 0.5)));
-    }
-    return exp(-opticalDepth * stepLength);
 }
 
 // Narrows the part of a path inside the slab between two bounds of a coordinate, which changes along the path with the given rate
@@ -124,7 +98,7 @@ float getGasTransmittance(vec2 position, vec2 direction, float pathLength)
         float stepLength = (exit - enter) / float(numSteps);
         float density = 0.0;
         for (int i = int(getNodeThread()); i < numSteps; i += int(NodeThreads)) {
-            density += sampleGasLayer(position + direction * (enter + stepLength * (float(i) + 0.5)), GasLayer_Clouds).a;
+            density += sampleGas(position + direction * (enter + stepLength * (float(i) + 0.5))).a;
         }
         opticalDepth += GasExtinction * density * stepLength;
     }
@@ -480,40 +454,6 @@ vec3 getObjectTransmittance(vec2 origin, vec2 direction, float pathLength, vec2 
 }
 )"
                                                        R"(
-struct ClusterLight
-{
-    vec3 color;
-    vec2 toLight;
-    float distance;
-};
-
-ClusterLight getClusterLight(vec2 position, ivec2 cluster)
-{
-    ClusterLight result = ClusterLight(vec3(0.0), vec2(0.0), 0.0);
-    uint entry = uint(cluster.y * frame.gasLightGrid.x + cluster.x) * GasLightClusterStride;
-    float lightLuminance = float(gasLightClusters[entry + 2u]);
-    if (lightLuminance > 0.0) {
-        vec2 lightOffset = vec2(float(gasLightClusters[entry]), float(gasLightClusters[entry + 1u])) / lightLuminance - GasLightOffsetShift;
-        result.toLight = frame.gasLighting.xy + (vec2(cluster) + lightOffset) * frame.gasLight.x - position;
-        result.distance = length(result.toLight);
-        result.color = vec3(float(gasLightClusters[entry + 3u]), float(gasLightClusters[entry + 4u]), float(gasLightClusters[entry + 5u])) / GasFixedPointScale;
-    }
-    return result;
-}
-
-vec3 getCellLight(vec2 position, ivec2 cluster)
-{
-    float range = frame.gasLight.y;
-    float falloffDistance = frame.gasLight.w;
-    ClusterLight light = getClusterLight(position, cluster);
-    if (light.distance >= range || luminance(light.color) <= 0.0) {
-        return vec3(0.0);
-    }
-    float falloff = LightFalloffDistance * LightFalloffDistance / (falloffDistance * falloffDistance + light.distance * light.distance)
-        * (1.0 - smoothstep(range * 0.6, range, light.distance));
-    return light.color * falloff * getTransmittance(position, light.toLight / max(light.distance, 1e-4), light.distance);
-}
-
 // The light comes from the shining part of the area next to the position, which spreads across the direction to the area. The rays run from
 // points across the width of the node to points across the shining part, closer points count more. They stand for beams that lead from
 // the parts of the node to the parts of the shining part side by side, so that thin shadows are averaged over the node instead of being cut
@@ -623,31 +563,14 @@ void setRayValue(uint slot, vec3 value)
 }
 #endif
 
-#ifdef SOURCE_LIGHT
-float getGridNodeDistance()
-{
-    return getSourceLightNodeDistance();
-}
-
 ivec2 getGridSize()
 {
     return frame.numSourceLights.zw;
 }
-#else
-float getGridNodeDistance()
-{
-    return frame.gasLight.z;
-}
-
-ivec2 getGridSize()
-{
-    return frame.gasLightGrid.zw;
-}
-#endif
 
 vec2 getNodePosition(ivec2 node)
 {
-    return frame.gasGrid.xy + vec2(node) * getGridNodeDistance();
+    return frame.gasGrid.xy + vec2(node) * getSourceLightNodeDistance();
 }
 
 // The pixels sample the nodes within a few nodes around them, and the anti-aliasing within a frame reads pixels up to four pixels away, see
@@ -667,7 +590,7 @@ bool isSampled(ivec2 node)
         lower = max(lower, vec2(-gasReach));
         upper = min(upper, frame.world.xy + gasReach);
     }
-    float samplingReach = 3.0 * getGridNodeDistance() + 5.0 / frame.view.z;
+    float samplingReach = 3.0 * getSourceLightNodeDistance() + 5.0 / frame.view.z;
     vec2 position = getNodePosition(node);
     return all(greaterThanEqual(position, lower - samplingReach)) && all(lessThanEqual(position, upper + samplingReach));
 }
@@ -828,17 +751,6 @@ vec3 getBatchLight(uint nodeInGroup)
 }
 #endif
 
-// The bounds of the loops stay inside the grid, because loops that skipped the clusters outside returned no light at all on an NVIDIA GPU
-// with driver 610.88 once the range grew
-void getClusterBounds(vec2 position, float range, out ivec2 lowerCluster, out ivec2 upperCluster)
-{
-    ivec2 center = ivec2(floor((position - frame.gasLighting.xy) / frame.gasLight.x));
-    int clusterRange = int(ceil(range / frame.gasLight.x)) + 1;
-    lowerCluster = max(center - clusterRange, ivec2(0));
-    upperCluster = min(center + clusterRange, frame.gasLightGrid.xy - 1);
-}
-
-#ifdef SOURCE_LIGHT
 #ifdef HARDWARE_RAY_TRACING
 void main()
 {
@@ -894,35 +806,6 @@ void main()
         sourceIrradiance = vec4(collectBatchSources(0u, getNodePosition(node)), 1.0);
     }
     imageStore(gasIrradianceImage, node + ivec2(GasIrradianceImageSize, 0), sourceIrradiance);
-}
-#endif
-#else
-// The light of a cluster comes from the objects within one cluster around it
-void main()
-{
-    ivec2 node = ivec2(gl_WorkGroupID.x, gl_GlobalInvocationID.y);
-    if (any(greaterThanEqual(node, getGridSize()))) {
-        return;
-    }
-    bool sampled = isSampled(node);
-    vec3 irradiance = vec3(0.0);
-    if (sampled) {
-        vec2 position = getNodePosition(node);
-        ivec2 lowerCluster;
-        ivec2 upperCluster;
-        getClusterBounds(position, frame.gasLight.y, lowerCluster, upperCluster);
-        ivec2 numClusters = upperCluster - lowerCluster + 1;
-        int clusterCount = all(greaterThan(numClusters, ivec2(0))) ? numClusters.x * numClusters.y : 0;
-        for (int index = int(getNodeThread()); index < clusterCount; index += int(NodeThreads)) {
-            irradiance += getCellLight(position, lowerCluster + ivec2(index % numClusters.x, index / numClusters.x));
-        }
-#ifdef HARDWARE_RAY_TRACING
-        irradiance = subgroupClusteredAdd(irradiance, NodeThreads);
-#endif
-    }
-    if (getNodeThread() == 0u) {
-        imageStore(gasIrradianceImage, node, sampled ? vec4(irradiance, 1.0) : vec4(0.0));
-    }
 }
 #endif
 )";

@@ -88,8 +88,17 @@ RayTracingMergeStep _RayTracingMergeStep::create(RayTracingResources const& reso
 void _RayTracingMergeStep::execute(ExecutionParameters parameters)
 {
     auto& image = _resources->getOutput();
-    VulkanBarriers().add(image, ImageUsage::ShaderRead).record(parameters._renderInfo.commandBuffer);
+    auto& irradianceImage = _resources->getIrradianceImage();
+    VulkanBarriers().add(image, ImageUsage::ShaderRead).add(irradianceImage, ImageUsage::ShaderRead).record(parameters._renderInfo.commandBuffer);
     _shader->setTexture("rayTracingTexture", image);
+
+    auto const& view = parameters._view;
+    auto const& gasGrid = _resources->getGasGrid();
+    _shader->setTexture("globalLightTexture", irradianceImage);
+    _shader->setVec2("globalLightStart", (view.visibleWorldRect.topLeft - gasGrid.origin) / gasGrid.nodeDistance + RealVector2D{0.5f, 0.5f});
+    _shader->setVec2("globalLightExtent", toRealVector2D(view.viewSize) / (view.zoomFactor * gasGrid.nodeDistance));
+    _shader->setVec2("globalLightTextureSize", toRealVector2D(irradianceImage.size));
+    _shader->setFloat("globalLightStrength", _resources->getGlobalLightStrength());
     _PostProcessingRenderStep::execute(parameters);
 
     _resources->finishFrame();

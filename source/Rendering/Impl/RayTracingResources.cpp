@@ -37,16 +37,17 @@ namespace
     auto constexpr DetailZoomStart = 8.0f;
     auto constexpr DetailZoomEnd = 20.0f;
 
-    // Layouts of the sums at the nodes of the gas grid and in the light clusters, the sizes here and of the grids are declared for the shaders as
-    // well, see createPipeline. The occlusion of the extracted objects has sums of its own at the nodes of the gas grid, see
-    // Shaders/RayTracingCommonCS.h.
-    auto constexpr GasAccumulationStride = 5;
-    auto constexpr GasLayers = 2;
-    auto constexpr GasLightClusterStride = 6;
+    // Layouts of the sums at the nodes of the gas grid, the sizes here and of the grids are declared for the shaders as well, see
+    // createPipeline. The light field and the occlusion of the extracted objects have sums of their own, see Shaders/RayTracingCommonCS.h.
+    auto constexpr GasAccumulationStride = 4;
+    auto constexpr LightFieldStride = 4;
     auto constexpr OcclusionStride = 3;
 
-    // Factor of the cell light in the gas at the highest fluid illumination
-    auto constexpr MaxFluidIllumination = 4.0f;
+    // The irradiance image holds several grids side by side, see Shaders/RayTracingCommonCS.h
+    auto constexpr IrradianceRegions = 3;
+
+    // Factor of the light in the gas at the highest fluid reflectivity
+    auto constexpr MaxFluidReflectivity = 4.0f;
 
     auto constexpr MaxShadowGridBlurRadius = 16;
 
@@ -95,7 +96,7 @@ namespace
         Binding_GasIntermediate,
         Binding_GasImage,
         Binding_EnergyParticleTexture,
-        Binding_GasLightClusters,
+        Binding_LightFieldAccumulation,
         Binding_GasIrradiance,
         Binding_GasIrradianceSampler,
         Binding_ShadowGridNodes,
@@ -108,6 +109,12 @@ namespace
         Binding_SceneGridCounters,
         Binding_SceneGridStarts,
         Binding_SceneGridEntries,
+        Binding_LightFieldImage,
+        Binding_LightFieldSampler,
+        Binding_LightCascadeImage0,
+        Binding_LightCascadeSampler0,
+        Binding_LightCascadeImage1,
+        Binding_LightCascadeSampler1,
         Binding_Count
     };
 
@@ -139,6 +146,9 @@ namespace
         case Binding_GasIrradiance:
         case Binding_ShadowGridImage:
         case Binding_OcclusionImage:
+        case Binding_LightFieldImage:
+        case Binding_LightCascadeImage0:
+        case Binding_LightCascadeImage1:
             return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         case Binding_PreviousAntiAliased:
         case Binding_GroundTexture:
@@ -148,6 +158,9 @@ namespace
         case Binding_GasIrradianceSampler:
         case Binding_ShadowGridSampler:
         case Binding_OcclusionSampler:
+        case Binding_LightFieldSampler:
+        case Binding_LightCascadeSampler0:
+        case Binding_LightCascadeSampler1:
             return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         default:
             return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -171,9 +184,7 @@ namespace
         float parameters[4];
         float gasGrid[4];
         int32_t gasSize[4];
-        float gasLight[4];
-        int32_t gasLightGrid[4];
-        float gasLighting[4];
+        float lighting[4];
         float world[4];
         float shadowGrid[4];
         int32_t shadowGridSize[4];
@@ -201,17 +212,16 @@ _RayTracingResources::~_RayTracingResources()
          {&_frameConstants,
           &_gasAccumulation,
           &_gasIntermediate,
-          &_gasLightClusters,
+          &_lightFieldAccumulation,
           &_occlusionAccumulation,
           &_sceneGridCounters,
           &_sceneGridStarts,
           &_sceneGridEntries}) {
         context.destroyBufferLater(*buffer);
     }
-    context.destroyImageLater(_gasImage);
-    context.destroyImageLater(_gasIrradiance);
-    context.destroyImageLater(_shadowGridImage);
-    context.destroyImageLater(_occlusionImage);
+    for (auto image : getGridImages()) {
+        context.destroyImageLater(*image);
+    }
     context.destroyLater([device = context.getDevice(), pipelineLayout = _pipelineLayout, descriptorSetLayout = _descriptorSetLayout] {
         vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
         vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
@@ -285,10 +295,7 @@ bool _RayTracingResources::isAntiAliasingNeeded() const
 void _RayTracingResources::resetImageStates()
 {
     auto images = _view.getImages();
-    images.emplace_back(&_gasImage);
-    images.emplace_back(&_gasIrradiance);
-    images.emplace_back(&_shadowGridImage);
-    images.emplace_back(&_occlusionImage);
+    std::ranges::copy(getGridImages(), std::back_inserter(images));
     for (auto image : images) {
         image->layout = VK_IMAGE_LAYOUT_UNDEFINED;
         image->lastStages = VK_PIPELINE_STAGE_2_NONE;
@@ -316,13 +323,12 @@ RayTracingComputePipeline _RayTracingResources::createPipeline(std::string const
         "const float SolidRadius = {:.6f};\n"
         "const float StrandHalfWidth = {:.6f};\n"
         "const int GasImageSize = {};\n"
-        "const int GasLayers = {};\n"
         "const uint GasAccumulationStride = {}u;\n"
-        "const uint GasLightClusterStride = {}u;\n"
+        "const uint LightFieldStride = {}u;\n"
+        "const int LightFieldLevels = {};\n"
         "const uint OcclusionStride = {}u;\n"
         "const int OcclusionLevels = {};\n"
         "const int GasIrradianceImageSize = {};\n"
-        "const float LightFalloffDistance = {:.6f};\n"
         "const float SourceLightSpread = {:.6f};\n"
         "const int ShadowGridImageSize = {};\n"
         "const float ShadowGridFixedPointScale = {:.6f};\n"
@@ -337,13 +343,12 @@ RayTracingComputePipeline _RayTracingResources::createPipeline(std::string const
         RayTracedObjectSizes::SolidRadius,
         RayTracedObjectSizes::StrandHalfWidth,
         RayTracingLayout::MaxGasNodes,
-        GasLayers,
         GasAccumulationStride,
-        GasLightClusterStride,
+        LightFieldStride,
+        RayTracingLayout::LightFieldLevels,
         OcclusionStride,
         RayTracingLayout::OcclusionLevels,
         RayTracingLayout::GasIrradianceImageSize,
-        RayTracingLayout::LightFalloffDistance,
         RayTracingLayout::SourceLightSpread,
         RayTracingLayout::MaxShadowGridNodes,
         ShadowGridNodeData::FixedPointScale,
@@ -571,13 +576,12 @@ void _RayTracingResources::destroyViewResources(ViewResources& resources, bool i
 void _RayTracingResources::createFrameResources()
 {
     auto& context = VulkanContext::get();
-    for (auto buffer : {&_gasAccumulation, &_gasIntermediate, &_gasLightClusters, &_occlusionAccumulation, &_sceneGridCounters, &_sceneGridStarts}) {
+    for (auto buffer : {&_gasAccumulation, &_gasIntermediate, &_lightFieldAccumulation, &_occlusionAccumulation, &_sceneGridCounters, &_sceneGridStarts}) {
         context.destroyBufferLater(*buffer);
     }
-    context.destroyImageLater(_gasImage);
-    context.destroyImageLater(_gasIrradiance);
-    context.destroyImageLater(_shadowGridImage);
-    context.destroyImageLater(_occlusionImage);
+    for (auto image : getGridImages()) {
+        context.destroyImageLater(*image);
+    }
     auto maxGasNodes = RayTracingLayout::MaxGasNodes;
     auto numNodes = static_cast<VkDeviceSize>(maxGasNodes) * maxGasNodes;
     auto clearableUsage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -586,15 +590,17 @@ void _RayTracingResources::createFrameResources()
     // The blurs of the gas grid and of the shadow grid pass their intermediate results through the same buffer
     auto maxShadowGridNodes = RayTracingLayout::MaxShadowGridNodes;
     auto numShadowGridNodes = static_cast<VkDeviceSize>(maxShadowGridNodes) * maxShadowGridNodes;
-    auto numIntermediateEntries = std::max(numNodes * GasLayers, numShadowGridNodes);
+    auto numIntermediateEntries = std::max(numNodes, numShadowGridNodes);
     _gasIntermediate = context.createBuffer(numIntermediateEntries * 4 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VulkanMemory::DeviceLocal);
 
-    auto maxLightClusters = RayTracingLayout::MaxLightClusters;
-    auto numClusters = static_cast<VkDeviceSize>(maxLightClusters) * maxLightClusters;
-    _gasLightClusters = context.createBuffer(numClusters * GasLightClusterStride * sizeof(uint32_t), clearableUsage, VulkanMemory::DeviceLocal);
-    _gasImage = context.createImage({GasLayers * maxGasNodes, maxGasNodes}, VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    _lightFieldAccumulation = context.createBuffer(numNodes * LightFieldStride * sizeof(uint32_t), clearableUsage, VulkanMemory::DeviceLocal);
+    _gasImage = context.createImage({maxGasNodes, maxGasNodes}, VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    _lightFieldImage = context.createImage(getPyramidImageSize(maxGasNodes), VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    for (auto& image : _lightCascadeImages) {
+        image = context.createImage({maxGasNodes, maxGasNodes}, VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    }
     auto irradianceImageSize = RayTracingLayout::GasIrradianceImageSize;
-    _gasIrradiance = context.createImage({2 * irradianceImageSize, irradianceImageSize}, VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
+    _gasIrradiance = context.createImage({IrradianceRegions * irradianceImageSize, irradianceImageSize}, VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
     _shadowGridImage = context.createImage(getPyramidImageSize(maxShadowGridNodes), VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
     _occlusionAccumulation = context.createBuffer(numNodes * OcclusionStride * sizeof(uint32_t), clearableUsage, VulkanMemory::DeviceLocal);
     _occlusionImage = context.createImage(getPyramidImageSize(maxGasNodes), VK_FORMAT_R16G16B16A16_SFLOAT, ViewImageUsage);
@@ -660,6 +666,11 @@ float _RayTracingResources::getBackgroundScale()
     return 1.0f / SimulationRenderer::getBloomSceneWeight();
 }
 
+float _RayTracingResources::getGlobalLightStrength() const
+{
+    return _layout.globalLightStrength;
+}
+
 bool _RayTracingResources::isSourceLightActive(SimulationParameters const& parameters)
 {
     for (auto index : std::views::iota(0, parameters.numSources)) {
@@ -709,10 +720,8 @@ void _RayTracingResources::updateFrameConstants(
             {getBackgroundScale(), _stillPicture ? 0.0f : 1.0f, 1.0f / toFloat(_numAveragedFrames + 1), SimulationRenderer::getSolidDetailVisibility(view)},
         .gasGrid = {gasGrid.origin.x, gasGrid.origin.y, gasGrid.nodeDistance, gasGrid.cloudSpreadInNodes},
         .gasSize = {gasGrid.size.x, gasGrid.size.y, gasGrid.blurRadius, static_cast<int32_t>(numObjects.fluidParticles)},
-        .gasLight = {gasGrid.lightClusterSize, gasGrid.lightRange, gasGrid.irradianceNodeDistance, gasGrid.lightFalloffDistance},
-        .gasLightGrid = {gasGrid.numLightClusters.x, gasGrid.numLightClusters.y, gasGrid.irradianceSize.x, gasGrid.irradianceSize.y},
-        .gasLighting =
-            {gasGrid.lightClusterOrigin.x, gasGrid.lightClusterOrigin.y, MaxFluidIllumination * parameters.fluidIllumination.value, gasGrid.sourceLightNodeDistance},
+        .lighting =
+            {_layout.globalLightStrength, MaxFluidReflectivity * parameters.fluidReflectivity.value, gasGrid.sourceLightNodeDistance, gasGrid.margin},
         .world =
             {toFloat(worldSize.x),
              toFloat(worldSize.y),
@@ -783,7 +792,7 @@ void _RayTracingResources::writeDescriptorSet(VulkanGeometryBuffers const& geome
         .storageBuffer(Binding_GasIntermediate, _gasIntermediate.buffer)
         .storageImage(Binding_GasImage, _gasImage.view)
         .sampledImage(Binding_EnergyParticleTexture, textures.at(1)->color.view, ShaderReadOnly)
-        .storageBuffer(Binding_GasLightClusters, _gasLightClusters.buffer)
+        .storageBuffer(Binding_LightFieldAccumulation, _lightFieldAccumulation.buffer)
         .storageImage(Binding_GasIrradiance, _gasIrradiance.view)
         .sampledImage(Binding_GasIrradianceSampler, _gasIrradiance.view, General)
         .storageBuffer(Binding_ShadowGridNodes, geometryBuffers->getBuffer(GeometryBufferType_ShadowGrid))
@@ -791,7 +800,13 @@ void _RayTracingResources::writeDescriptorSet(VulkanGeometryBuffers const& geome
         .sampledImage(Binding_ShadowGridSampler, _shadowGridImage.view, General)
         .storageBuffer(Binding_OcclusionAccumulation, _occlusionAccumulation.buffer)
         .storageImage(Binding_OcclusionImage, _occlusionImage.view)
-        .sampledImage(Binding_OcclusionSampler, _occlusionImage.view, General);
+        .sampledImage(Binding_OcclusionSampler, _occlusionImage.view, General)
+        .storageImage(Binding_LightFieldImage, _lightFieldImage.view)
+        .sampledImage(Binding_LightFieldSampler, _lightFieldImage.view, General)
+        .storageImage(Binding_LightCascadeImage0, _lightCascadeImages.at(0).view)
+        .sampledImage(Binding_LightCascadeSampler0, _lightCascadeImages.at(0).view, General)
+        .storageImage(Binding_LightCascadeImage1, _lightCascadeImages.at(1).view)
+        .sampledImage(Binding_LightCascadeSampler1, _lightCascadeImages.at(1).view, General);
     if (_hardwareRayTracing) {
         writer.accelerationStructure(Binding_Scene, _scene.topLevel).storageBuffer(Binding_ShadowCasters, _scene.shadowCasters.buffer);
     } else {
@@ -800,6 +815,24 @@ void _RayTracingResources::writeDescriptorSet(VulkanGeometryBuffers const& geome
             .storageBuffer(Binding_SceneGridEntries, _sceneGridEntries.buffer);
     }
     writer.write(_descriptorSet);
+}
+
+std::vector<VulkanImage*> _RayTracingResources::getGridImages()
+{
+    return {
+        &_gasImage,
+        &_gasIrradiance,
+        &_shadowGridImage,
+        &_occlusionImage,
+        &_lightFieldImage,
+        &_lightCascadeImages.at(0),
+        &_lightCascadeImages.at(1),
+    };
+}
+
+VulkanImage& _RayTracingResources::getIrradianceImage()
+{
+    return _gasIrradiance;
 }
 
 VulkanBuffer& _RayTracingResources::getBuffer(RayTracingResource resource)
@@ -819,8 +852,8 @@ VulkanBuffer& _RayTracingResources::getBuffer(RayTracingResource resource)
         return _gasAccumulation;
     case RayTracingResource::GasIntermediate:
         return _gasIntermediate;
-    case RayTracingResource::GasLightClusters:
-        return _gasLightClusters;
+    case RayTracingResource::LightFieldAccumulation:
+        return _lightFieldAccumulation;
     case RayTracingResource::OcclusionAccumulation:
         return _occlusionAccumulation;
     case RayTracingResource::SceneGridCounters:
@@ -845,6 +878,12 @@ VulkanImage* _RayTracingResources::getImage(RayTracingResource resource)
         return &_shadowGridImage;
     case RayTracingResource::OcclusionImage:
         return &_occlusionImage;
+    case RayTracingResource::LightFieldImage:
+        return &_lightFieldImage;
+    case RayTracingResource::LightCascadeImage0:
+        return &_lightCascadeImages.at(0);
+    case RayTracingResource::LightCascadeImage1:
+        return &_lightCascadeImages.at(1);
     case RayTracingResource::SceneColor:
         return &_view.sceneColor;
     case RayTracingResource::AntiAliased:
@@ -861,8 +900,8 @@ VkDeviceSize _RayTracingResources::getUsedSize(RayTracingResource resource) cons
     switch (resource) {
     case RayTracingResource::GasAccumulation:
         return static_cast<VkDeviceSize>(_layout.gasGrid.size.x) * _layout.gasGrid.size.y * GasAccumulationStride * sizeof(uint32_t);
-    case RayTracingResource::GasLightClusters:
-        return static_cast<VkDeviceSize>(_layout.gasGrid.numLightClusters.x) * _layout.gasGrid.numLightClusters.y * GasLightClusterStride * sizeof(uint32_t);
+    case RayTracingResource::LightFieldAccumulation:
+        return static_cast<VkDeviceSize>(_layout.gasGrid.size.x) * _layout.gasGrid.size.y * LightFieldStride * sizeof(uint32_t);
     case RayTracingResource::OcclusionAccumulation:
         return static_cast<VkDeviceSize>(_layout.gasGrid.size.x) * _layout.gasGrid.size.y * OcclusionStride * sizeof(uint32_t);
     case RayTracingResource::SceneGridCounters:

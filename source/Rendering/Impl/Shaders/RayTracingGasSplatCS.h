@@ -10,6 +10,8 @@ namespace Shaders
 // Glowing fluids appear brighter as in the rasterized view
 const float GlowBrightening = 3.0;
 
+const float EnergyParticleEmission = 1.0;
+
 void main()
 {
     uint index = gl_GlobalInvocationID.x;
@@ -17,15 +19,16 @@ void main()
         return;
     }
     FluidParticle particle = fluidParticles[index];
+    vec2 position = vec2(particle.pos[0], particle.pos[1]);
+    vec3 particleColor = vec3(particle.color[0], particle.color[1], particle.color[2]);
     if (!isFluid(particle)) {
+        addToLightField(position, EnergyParticleEmission * particleColor, 0.0);
         return;
     }
-    vec2 position = vec2(particle.pos[0], particle.pos[1]);
     vec2 node = (position - frame.gasGrid.xy) / frame.gasGrid.z;
     ivec2 base = ivec2(floor(node));
     vec2 fraction = node - vec2(base);
     float glow = clamp(particle.glow, 0.0, 1.0);
-    vec3 particleColor = vec3(particle.color[0], particle.color[1], particle.color[2]);
     vec3 color = particleColor * (1.0 + GlowBrightening * glow);
     for (int i = 0; i < 4; ++i) {
         ivec2 offset = ivec2(i & 1, i >> 1);

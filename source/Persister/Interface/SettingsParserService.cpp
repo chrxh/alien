@@ -194,13 +194,17 @@ namespace
     auto const GeneralNode = std::string("General");
     auto const SimulationParametersNode = std::string("Simulation parameters");
 
-    // Older files contain the parameter "Ray tracing" under its former name
-    void convertHardwareRayTracing(boost::property_tree::ptree& tree)
+    // Older files contain some parameters under their former names
+    void convertFormerParameterNames(boost::property_tree::ptree& tree)
     {
-        auto visualizationNode = SimulationParametersNode + ".Visualization";
-        if (auto value = tree.get_optional<std::string>(visualizationNode + ".Hardware ray tracing.Base.Value")) {
-            tree.put(visualizationNode + ".Ray tracing.Base.Value", *value);
-        }
+        auto convertName = [&](std::string const& formerName, std::string const& name) {
+            auto visualizationNode = SimulationParametersNode + ".Visualization.";
+            if (auto value = tree.get_optional<std::string>(visualizationNode + formerName + ".Base.Value")) {
+                tree.put(visualizationNode + name + ".Base.Value", *value);
+            }
+        };
+        convertName("Hardware ray tracing", "Ray tracing");
+        convertName("Fluid illumination", "Fluid reflectivity");
     }
 }
 
@@ -215,7 +219,7 @@ boost::property_tree::ptree SettingsParserService::encodeSimulationParameters(Si
 
 SimulationParameters SettingsParserService::decodeSimulationParameters(boost::property_tree::ptree tree)
 {
-    convertHardwareRayTracing(tree);
+    convertFormerParameterNames(tree);
     SimulationParameters result;
     encodeDecodeSimulationParameters(tree, result, SimulationParametersNode, ParserTask::Decode);
     LocationEditService::get().assignLocationIds(result);

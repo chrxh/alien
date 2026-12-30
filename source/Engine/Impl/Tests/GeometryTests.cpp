@@ -101,6 +101,9 @@ TEST_F(GeometryTests, copyBuffers_cullsObjectsOutsideVisibleRect)
     ASSERT_EQ(1u, cellData.size());
     EXPECT_FLOAT_EQ(5.0f, cellData.at(0).pos[0]);
     EXPECT_FLOAT_EQ(5.0f, cellData.at(0).pos[1]);
+
+    _simulationFacade->tryCopyBuffersFromCudaToRenderer(geometryBuffers, {.visibleWorldRect = visibleWorldRect, .lightMargin = 495.0f});
+    EXPECT_EQ(2u, geometryBuffers->getNumObjects().objects);
 }
 
 TEST_F(GeometryTests, copyBuffers_borderlessRenderingKeepsObjectsOnAllSidesOfVisibleRect)

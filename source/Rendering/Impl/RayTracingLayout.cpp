@@ -21,23 +21,26 @@ namespace
     auto constexpr CloudSpread = 2.6f;
     auto constexpr MinCloudSpreadInPixels = 2.0f;
 
-    // Zoomed out, the falloff distance of the light of the cells grows continuously, so that it covers a minimum number of nodes of the
-    // irradiance grid and moving cells do not flicker. The range of the lights and the size of the clusters, which collect the light, grow
-    // with it. The irradiance grid has twice the node distance of the gas grid as long as it resolves the falloff, otherwise the node distance
-    // of the gas grid. The light of the radiation sources, whose rays cost far more than the light of the cells, keeps twice the node distance
-    // of the gas grid, so that zoomed out it is not traced at four times the number of nodes.
-    auto constexpr MinLightFalloffInIrradianceNodes = 1.5f;
-    auto constexpr LightRangeInFalloffDistances = 4.0f;
-    auto constexpr LightClusterSizeInFalloffDistances = 0.8f;
+    // Objects this far outside the view still shine into it. Wider margins would make the grid coarser at many zoom levels.
+    auto constexpr MinGasGridMargin = 20.0f;
+    auto constexpr MaxGasGridMargin = 40.0f;
+    auto constexpr GasGridMarginInExtents = 0.35f;
 
-    // The smooth sampling of the irradiance grid reaches this number of nodes beyond a position
+    // The coarsest nodes of the light cascades and of the light field are aligned to the world as well, so that the light stays stable while the
+    // view moves
+    auto constexpr GasGridAlignment = 1 << (RayTracingLayout::LightCascades - 1);
+
+    // The global light has the strength 1 at this value of the parameter
+    auto constexpr ReferenceLightEmission = 0.5f;
+
+    // The smooth sampling of the source light grid reaches this number of nodes beyond a position
     auto constexpr IrradianceSamplingReach = 2.0f;
 
     // The shadow grid is coarser than the gas grid, since the shadows of distant objects are soft. Its node distance is a power of two multiple
     // of the minimum.
     auto constexpr MinShadowGridNodeDistance = 1.0f;
 
-    RayTracingLayout::GasGrid calcGasGrid(RenderView const& view)
+    RayTracingLayout::GasGrid calcGasGrid(RenderView const& view, float globalLightStrength)
     {
         auto pixelSize = 1.0f / view.zoomFactor;
         auto cloudSpread = std::max(CloudSpread, MinCloudSpreadInPixels * pixelSize);
@@ -47,36 +50,23 @@ namespace
             return {};
         }
 
-        // The node distance of the gas grid is less than twice the extent of the view with the margins divided by the number of nodes. The
-        // falloff distance covers the minimum number of irradiance nodes at any such node distance, so it does not change in steps with the
-        // node distance.
-        auto maxNodes = toFloat(RayTracingLayout::MaxGasNodes - 2);
-        auto falloffPerNodeDistance = 2.0f * MinLightFalloffInIrradianceNodes;
-        auto lightFalloffDistance = std::max(
-            {RayTracingLayout::LightFalloffDistance,
-             falloffPerNodeDistance * visibleExtent / (maxNodes - 2.0f * LightRangeInFalloffDistances * falloffPerNodeDistance),
-             falloffPerNodeDistance * (visibleExtent + 6.0f * cloudSpread) / maxNodes});
-        auto margin = std::max(3.0f * cloudSpread, LightRangeInFalloffDistances * lightFalloffDistance);
+        auto maxNodes = toFloat(RayTracingLayout::MaxGasNodes - GasGridAlignment - 1);
+        auto lightMargin =
+            globalLightStrength > 0.0f ? std::clamp(GasGridMarginInExtents * visibleExtent, MinGasGridMargin, MaxGasGridMargin) : MinGasGridMargin;
+        auto margin = std::max(3.0f * cloudSpread, lightMargin);
         auto nodeDistance = MinGasNodeDistance;
         while ((visibleExtent + 2.0f * margin) / nodeDistance > maxNodes) {
             nodeDistance *= 2.0f;
         }
-        auto irradianceNodeDistance = MinLightFalloffInIrradianceNodes * 2.0f * nodeDistance <= lightFalloffDistance ? 2.0f * nodeDistance : nodeDistance;
 
         auto topLeft = visibleRect.topLeft - RealVector2D{margin, margin};
         auto bottomRight = visibleRect.bottomRight + RealVector2D{margin, margin};
-        RealVector2D origin{std::floor(topLeft.x / nodeDistance) * nodeDistance, std::floor(topLeft.y / nodeDistance) * nodeDistance};
+        auto alignment = GasGridAlignment * nodeDistance;
+        RealVector2D origin{std::floor(topLeft.x / alignment) * alignment, std::floor(topLeft.y / alignment) * alignment};
         IntVector2D size{
             std::min(toInt(std::ceil((bottomRight.x - origin.x) / nodeDistance)) + 1, RayTracingLayout::MaxGasNodes),
             std::min(toInt(std::ceil((bottomRight.y - origin.y) / nodeDistance)) + 1, RayTracingLayout::MaxGasNodes)};
 
-        // The light clusters are aligned to the world, so that moving the view does not change how the light of the cells is collected
-        auto lightClusterSize = LightClusterSizeInFalloffDistances * lightFalloffDistance;
-        RealVector2D lightClusterOrigin{std::floor(origin.x / lightClusterSize) * lightClusterSize, std::floor(origin.y / lightClusterSize) * lightClusterSize};
-        auto getNumLightClusters = [&](float gridOrigin, int numNodes, float clusterOrigin) {
-            auto gridEnd = gridOrigin + toFloat(numNodes - 1) * nodeDistance;
-            return std::min(toInt(std::ceil((gridEnd - clusterOrigin) / lightClusterSize)) + 1, RayTracingLayout::MaxLightClusters);
-        };
         auto sourceLightNodeDistance = 2.0f * nodeDistance;
         auto getNumGridNodes = [&](int numNodes, float gridNodeDistance) {
             return std::min(toInt(std::ceil(toFloat(numNodes - 1) * nodeDistance / gridNodeDistance)) + 1, RayTracingLayout::GasIrradianceImageSize);
@@ -86,14 +76,8 @@ namespace
             .nodeDistance = nodeDistance,
             .size = size,
             .blurRadius = std::min(toInt(std::ceil(3.0f * cloudSpread / nodeDistance)), MaxGasBlurRadius),
+            .margin = margin,
             .cloudSpreadInNodes = cloudSpread / nodeDistance,
-            .lightFalloffDistance = lightFalloffDistance,
-            .lightRange = LightRangeInFalloffDistances * lightFalloffDistance,
-            .lightClusterOrigin = lightClusterOrigin,
-            .lightClusterSize = lightClusterSize,
-            .numLightClusters = {getNumLightClusters(origin.x, size.x, lightClusterOrigin.x), getNumLightClusters(origin.y, size.y, lightClusterOrigin.y)},
-            .irradianceNodeDistance = irradianceNodeDistance,
-            .irradianceSize = {getNumGridNodes(size.x, irradianceNodeDistance), getNumGridNodes(size.y, irradianceNodeDistance)},
             .sourceLightNodeDistance = sourceLightNodeDistance,
             .sourceLightSize = {getNumGridNodes(size.x, sourceLightNodeDistance), getNumGridNodes(size.y, sourceLightNodeDistance)},
         };
@@ -236,7 +220,8 @@ namespace
 RayTracingLayout RayTracingLayout::calc(RenderView const& view, SimulationParameters const& parameters, IntVector2D const& worldSize)
 {
     RayTracingLayout result;
-    result.gasGrid = calcGasGrid(view);
+    result.globalLightStrength = parameters.lightEmission.value / ReferenceLightEmission;
+    result.gasGrid = calcGasGrid(view, result.globalLightStrength);
     if (result.isEmpty()) {
         return result;
     }

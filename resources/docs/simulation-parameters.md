@@ -63,7 +63,8 @@ Featured worlds often use layers. *Evolution/Presets/Hanging Garden/Base*, for e
 | Object coloring | Customization | How objects are colored: *Energy* (gray), *Customization* (the customization color), *Lineage + Customization* (the customization color with its hue shifted slightly per lineage), *Lineage* (one color per lineage) or *Creature* (one color per creature). The last three options only affect cells of creatures. Other objects keep their customization color. In all options, the brightness follows the energy. Per color: each object uses the setting of its customization color. |
 | Glow | 0.3 | Strength of the bloom effect. |
 | Ray tracing | on | Renders the simulation with ray tracing, which uses the ray tracing hardware of the GPU if there is one. If off, the simulation is rasterized, which needs less GPU time. |
-| Fluid illumination | 0.25 | With ray tracing: how strongly the cells and the radiation sources light the surrounding fluids. At 0, the fluids are not lit. At 1, they are lit most strongly. |
+| Light emission | 0.15 | With ray tracing: how strongly the fluids, the energy particles and the cells light their surroundings. Cells with much energy shine most strongly. At 0, there is no such light. |
+| Fluid reflectivity | 0.25 | With ray tracing: how strongly the fluids reflect the light of the objects and radiation sources around them. At 0, they only show their own light. At 1, they are lit most strongly. |
 | Borderless rendering | off | Repeats the world like tiles in the view instead of showing black space around it. |
 | Grid lines | off | Draws a grid that adapts to the zoom level. |
 | Mark reference domain | on | Draws a frame around the world. |

@@ -50,7 +50,7 @@ The group contains these parameters:
   - *Lineage* and *Creature* give every lineage or every creature its own color. Like *Lineage + Customization*, they only affect the cells of creatures. Other objects keep their palette color.
 - **Glow** controls the bloom effect that makes bright objects shine.
 - **Ray tracing** renders the world with [ray tracing](#ray-tracing).
-- With ray tracing, **Fluid illumination** sets how strongly the cells and the radiation sources light the fluids.
+- With ray tracing, **Light emission** sets how strongly everything that shines lights its surroundings. **Fluid reflectivity** sets how strongly the fluids reflect this light and the light of the radiation sources.
 - **Borderless rendering** repeats the world like tiles, which is useful for seamless patterns.
 - **Grid lines** draws a grid, which also appears in pictures and videos. **Mark reference domain** draws a frame around the world, but only on the screen.
 
@@ -133,7 +133,7 @@ ALIEN uses the ray tracing hardware of the GPU if there is one. Without it, the 
 For pictures and videos, these points matter most:
 
 - On a dark background, the tissue glows as in a fluorescence microscope. On a bright background, it absorbs light as in a brightfield microscope and looks slightly embossed.
-- **Fluid illumination** sets how strongly the cells and the radiation sources light the fluids.
+- Everything that shines lights its surroundings, see [Light and shadow](#light-and-shadow). **Light emission** sets the strength of this light.
 - Radiation sources shine with a light of their own, see [Light of radiation sources](#light-of-radiation-sources).
 - The image has no noise, even in motion, and does not change while the simulation is paused. **Save picture** averages several frames for smoother edges.
 
@@ -153,11 +153,17 @@ Predators visibly feed on their prey. Small morsels in the color of the prey dri
 
 ### Fluids
 
-Fluids appear as a glowing nebula, while energy particles keep their normal look. Thin gas glows in saturated colors, dense gas shines towards warm white, and the edges of the clouds glow brighter. The cells light the nebula around them in their colors, as strongly as the **Fluid illumination** parameter allows. Their light fades with distance, and dense gas and creatures cast shadows. The glow of active neurons stays in the cells, so the nebula does not flicker. Glowing fluid particles shine as sparks.
+Fluids appear as a glowing nebula, while energy particles keep their normal look. Thin gas glows in saturated colors, dense gas shines towards warm white, and the edges of the clouds glow brighter. Glowing fluid particles shine as sparks. The nebula reflects the light around it as strongly as the **Fluid reflectivity** parameter allows.
+
+### Light and shadow
+
+The fluids, the energy particles and the cells shine in their colors and light everything around them. Cells with much energy shine most strongly and stand out like lamps. The light appears as a soft glow in empty space and brightens the sides of creatures and rocks that face it. Rocks, dense fluids and creatures block it and cast soft shadows. The light fades with distance.
+
+**Light emission** sets the strength of this light. At 0, nothing lights its surroundings except the radiation sources. A dark **Background color** shows the light best. The glow of active neurons stays in the cells, so the surroundings do not flicker.
 
 ### Light of radiation sources
 
-The radiation sources shine from their areas. Their light illuminates the objects around them and lights the fluids as strongly as **Fluid illumination** allows. It also appears as columns of light in a faint haze. The objects in its path cast shadows. Cells and free cells tint the light that passes through them in their own colors, while solids and dense fluids only darken it. The shadows become softer the farther they fall. Within the area of a source, the light comes from all sides and casts no shadows.
+The radiation sources shine from their areas. Their light illuminates the objects around them and lights the fluids as strongly as **Fluid reflectivity** allows. It also appears as columns of light in a faint haze. The objects in its path cast shadows. Cells and free cells tint the light that passes through them in their own colors, while solids and dense fluids only darken it. The shadows become softer the farther they fall. Within the area of a source, the light comes from all sides and casts no shadows.
 
 The **Light color**, **Light brightness** and **Light range** parameters of each radiation source set in which color, how bright and how far it shines. Its **Shadow strength** sets how much of the light the objects and fluids in its path block. At 0, the light penetrates them completely and they cast no shadows.
 

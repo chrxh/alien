@@ -50,9 +50,11 @@ add_library(Shaders INTERFACE
     RayTracingCommonCS.h
     RayTracingGasBlurCS.h
     RayTracingGasIrradianceCS.h
-    RayTracingGasLightsCS.h
     RayTracingGasShadingCS.h
     RayTracingGasSplatCS.h
+    RayTracingLightCascadeCS.h
+    RayTracingLightFieldCS.h
+    RayTracingLightSplatCS.h
     RayTracingMergeFS.h
     RayTracingOcclusionCS.h
     RayTracingPrepareCS.h

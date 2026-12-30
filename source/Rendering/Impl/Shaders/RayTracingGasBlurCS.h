@@ -13,16 +13,19 @@ const ivec2 BlurDirection = ivec2(0, 1);
 const ivec2 BlurDirection = ivec2(1, 0);
 #endif
 
-float readAccumulation(uint entry)
+vec4 readInput(ivec2 node)
 {
-    return float(gasAccumulation[entry]) / GasFixedPointScale;
-}
-
-void readHorizontalInput(ivec2 node, out vec4 layers[GasLayers])
-{
+#ifdef VERTICAL
+    return gasIntermediate[getGasNodeIndex(node)];
+#else
     uint entry = getGasNodeIndex(node) * GasAccumulationStride;
-    layers[GasLayer_Clouds] = vec4(readAccumulation(entry + 1u), readAccumulation(entry + 2u), readAccumulation(entry + 3u), readAccumulation(entry));
-    layers[GasLayer_Cells] = vec4(readAccumulation(entry + 4u), 0.0, 0.0, 0.0);
+    return vec4(
+               float(gasAccumulation[entry + 1u]),
+               float(gasAccumulation[entry + 2u]),
+               float(gasAccumulation[entry + 3u]),
+               float(gasAccumulation[entry]))
+        / GasFixedPointScale;
+#endif
 }
 
 void main()
@@ -32,7 +35,7 @@ void main()
         return;
     }
     float sigma = max(frame.gasGrid.w, 1e-3);
-    vec4 sums[GasLayers] = vec4[GasLayers](vec4(0.0), vec4(0.0));
+    vec4 sum = vec4(0.0);
     float weightSum = 0.0;
     int radius = frame.gasSize.z;
     for (int offset = -radius; offset <= radius; ++offset) {
@@ -42,29 +45,12 @@ void main()
         if (any(lessThan(source, ivec2(0))) || any(greaterThanEqual(source, frame.gasSize.xy))) {
             continue;
         }
-        vec4 layers[GasLayers];
-#ifdef VERTICAL
-        uint entry = getGasNodeIndex(source) * uint(GasLayers);
-        for (int layer = 0; layer < GasLayers; ++layer) {
-            layers[layer] = gasIntermediate[entry + uint(layer)];
-        }
-#else
-        readHorizontalInput(source, layers);
-#endif
-        for (int layer = 0; layer < GasLayers; ++layer) {
-            sums[layer] += weight * layers[layer];
-        }
+        sum += weight * readInput(source);
     }
 #ifdef VERTICAL
-    float area = frame.gasGrid.z * frame.gasGrid.z;
-    for (int layer = 0; layer < GasLayers; ++layer) {
-        imageStore(gasImage, node + ivec2(layer * GasImageSize, 0), sums[layer] / (weightSum * area));
-    }
+    imageStore(gasImage, node, sum / (weightSum * frame.gasGrid.z * frame.gasGrid.z));
 #else
-    uint entry = getGasNodeIndex(node) * uint(GasLayers);
-    for (int layer = 0; layer < GasLayers; ++layer) {
-        gasIntermediate[entry + uint(layer)] = sums[layer] / weightSum;
-    }
+    gasIntermediate[getGasNodeIndex(node)] = sum / weightSum;
 #endif
 }
 )";
