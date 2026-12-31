@@ -473,6 +473,17 @@ __global__ void cudaCalcFlattenedSelectionCenter(SimulationData data, float2 ref
     }
 }
 
+namespace
+{
+    // The selection may only contain a part of the body
+    __inline__ __device__ void invalidateRigidFrame(Object* object)
+    {
+        if (object->type == ObjectType_RigidSolid) {
+            object->typeData.rigidSolid.invalidateFrame();
+        }
+    }
+}
+
 __global__ void cudaRotateSelection(SimulationData data, float2 refPos, float2 center, float angleDelta, bool includeClusters)
 {
     __shared__ Math::Matrix rotationMatrix;
@@ -489,6 +500,7 @@ __global__ void cudaRotateSelection(SimulationData data, float2 refPos, float2 c
                 auto relPos = object->tempValue2.as_float2 - center;
                 object->pos = Math::applyMatrix(relPos, rotationMatrix) + center;
                 data.world.correctPosition(object->pos);
+                invalidateRigidFrame(object);
             }
         }
     }
@@ -569,6 +581,7 @@ __global__ void cudaIncrementPosForSelection(SimulationData data, float2 posDelt
         if (isSelected(object, includeClusters)) {
             object->pos = object->pos + posDelta;
             data.world.correctPosition(object->pos);
+            invalidateRigidFrame(object);
         }
     }
 

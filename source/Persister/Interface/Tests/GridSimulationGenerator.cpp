@@ -87,7 +87,7 @@ TEST(GridSimulationGenerator, DISABLED_createSolidGrid)
                 if (!objectByPos.contains(position) && !removedPositions.contains(position)) {
                     auto const& [x, y] = position;
                     auto isStatic = (isGridLine(x) && isGridLine(y)) || openingBorderPositions.contains(position);
-                    objectByPos.emplace(position, ObjectDesc().pos({toFloat(x), toFloat(y)}).type(SolidDesc()).isStatic(isStatic));
+                    objectByPos.emplace(position, ObjectDesc().pos({toFloat(x), toFloat(y)}).type(ElasticSolidDesc()).isStatic(isStatic));
                 }
             }
         }

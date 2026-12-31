@@ -55,7 +55,7 @@ __inline__ __device__ void ObjectProcessor::fillGrids(SimulationData& data)
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto object = data.entities.objects.at(index);
         data.objectGrid.set(index, object);
-        if (object->type == ObjectType_Solid) {
+        if (object->isSolid()) {
             data.solidGrid.set(object);
         }
         if (object->type == ObjectType_FreeCell) {
@@ -158,6 +158,15 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
         auto objectIsSticky = object->isSticky();
 
         auto isObjectFluid = objectType == ObjectType_Fluid;
+
+        // Bitsets: a fluid calculates the forces for both objects, the contacts of rigid bodies are resolved in RigidBodyProcessor
+        auto ignoredTypes = isObjectFluid ? 0 : 1 << ObjectType_Fluid;
+        auto typesWithoutForces = 1 << ObjectType_RigidSolid;
+        if (objectType == ObjectType_RigidSolid) {
+            ignoredTypes |= 1 << ObjectType_RigidSolid;
+            typesWithoutForces = ~0;
+        }
+
         auto smoothingLength = isObjectFluid ? smoothingLength_base * 2.0f : smoothingLength_base;  // Use larger smoothing length for fluids
 
         auto cellFusionVelocity =
@@ -193,6 +202,11 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
         // For simplicity pressure = density, optimization: using the density from last time step
         auto pressurePerSquaredDensity = objectDensity / max(NEAR_ZERO, objectDensity * objectDensity);
 
+        auto canFuse = [&](LightObject const& other) {
+            return Math::length(objectVel - other.vel) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
+                && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic;
+        };
+
         auto records = data.objectGrid.getRecords();
         for (int scanIndex = toInt(warp.thread_rank()); scanIndex < scanLength * scanLength; scanIndex += warp.size()) {
             int2 scanPos = calcScanPos(scanOrigin, scanIndex, scanLength, invScanLength);
@@ -209,8 +223,8 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                 auto other = records[otherObjectIndex];  // One vectorized load instead of a global access per field
                 otherIndex = other.nextObjectIndex;
                 auto isOtherFluid = other.type == ObjectType_Fluid;
-                if (!isObjectFluid && isOtherFluid) {
-                    continue;  // The fluid calculates the forces for both
+                if ((ignoredTypes >> other.type) & 1) {
+                    continue;
                 }
                 auto posDelta = objectPos - other.pos;
 
@@ -239,6 +253,13 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                             atomicAdd(&forces[otherObjectIndex].x, -F_boundary.x);
                             atomicAdd(&forces[otherObjectIndex].y, -F_boundary.y);
                         }
+                    }
+                    continue;
+                }
+
+                if ((typesWithoutForces >> other.type) & 1) {
+                    if (!other.isStatic() && canFuse(other)) {
+                        ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
                     }
                     continue;
                 }
@@ -289,8 +310,7 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                         }
 
                         // Fusion
-                        if (Math::length(velDelta) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
-                            && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic) {
+                        if (canFuse(other)) {
                             ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
                         }
                     }
@@ -381,7 +401,8 @@ __inline__ __device__ void ObjectProcessor::checkAndApplyForces(SimulationData& 
         }
 
         auto force = forces[index];
-        if (Math::length(force) > ParameterCalculator::calcParameter(cudaSimulationParameters.maxForce, data, object->pos, object->color)) {
+        if (object->type != ObjectType_RigidSolid
+            && Math::length(force) > ParameterCalculator::calcParameter(cudaSimulationParameters.maxForce, data, object->pos, object->color)) {
             if (data.primaryNumberGen.random() < cudaSimulationParameters.maxForceDecayProbability) {
                 ObjectConnectionProcessor::scheduleDeleteAllConnections(data, object);
             }
@@ -417,6 +438,10 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
         data.world.correctDirection(prevDisplacement);
         auto cellStiffnessSquared = object->stiffness * object->stiffness;
 
+        // Rigid bodies keep their shape without forces
+        auto isRigid = object->type == ObjectType_RigidSolid;
+        auto isPrevConnectionRigid = isRigid && prevConnectedObject->type == ObjectType_RigidSolid;
+
         auto numConnections = object->numConnections;
         auto prevAngle = CalcAngularForces ? Math::angleOfVector(prevDisplacement) : 0.0f;
         auto prevForceIndex = CalcAngularForces ? prevConnectedObject->tempValue1.as_uint32_float.uint32Part : 0u;
@@ -427,8 +452,10 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             auto displacement = connectedObject->pos - object->pos;
             data.world.correctDirection(displacement);
 
+            auto isConnectionRigid = isRigid && connectedObject->type == ObjectType_RigidSolid;
+
             auto actualDistance = Math::length(displacement);
-            if (tearOverstretchedConnections && connectedObject > object) {
+            if (tearOverstretchedConnections && connectedObject > object && !isConnectionRigid) {
                 auto maxDistance =
                     min(cudaSimulationParameters.maxBindingDistance.value[object->color],
                         cudaSimulationParameters.maxBindingDistance.value[connectedObject->color]);
@@ -439,7 +466,9 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             auto bondDistance = object->connections[i].distance;
             auto deviation = actualDistance - bondDistance;
             auto direction = actualDistance > NEAR_ZERO ? displacement / actualDistance : float2{1.0f, 0.0f};
-            force = force + direction * deviation * (cellStiffnessSquared + connectedObjectStiffnessSquared) / 6;
+            if (!isConnectionRigid) {
+                force = force + direction * deviation * (cellStiffnessSquared + connectedObjectStiffnessSquared) / 6;
+            }
             if constexpr (CalcAngularForces) {
                 auto referenceAngleFromPrevious = object->connections[i].angleFromPrevious;
 
@@ -456,7 +485,9 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
                     r1 *= -1.0f;
                     r2 *= -1.0f;
                 }
-                auto g = 5e-4f * abs(Math::getNormalizedAngle(theta - referenceAngleFromPrevious, -180.0f)) * cellStiffnessSquared;
+                auto g = isConnectionRigid && isPrevConnectionRigid
+                    ? 0.0f
+                    : 5e-4f * abs(Math::getNormalizedAngle(theta - referenceAngleFromPrevious, -180.0f)) * cellStiffnessSquared;
                 auto strength1 = g / max(Math::lengthSquared(r1), 0.1f);
                 auto strength2 = g / max(Math::lengthSquared(r2), 0.1f);
                 auto force2 = r1 * strength1;
@@ -472,6 +503,7 @@ __inline__ __device__ void ObjectProcessor::calcConnectionForces(SimulationData&
             }
 
             prevDisplacement = displacement;
+            isPrevConnectionRigid = isConnectionRigid;
         }
         if constexpr (CalcAngularForces) {
             atomicAdd(&forces[index].x, force.x);
@@ -491,6 +523,11 @@ __inline__ __device__ void ObjectProcessor::verletPositionUpdate(SimulationData&
 
     for (int index = partition.startIndex; index <= partition.endIndex; index += partition.step) {
         auto& object = objects.at(index);
+        if (object->type == ObjectType_RigidSolid) {
+            previousForces[index] = forces[index];
+            forces[index] = {0, 0};
+            continue;  // Is moved with its body in RigidBodyProcessor
+        }
         if (object->isStatic()) {
             object->pos += object->vel * cudaSimulationParameters.timestepSize.value;
             data.world.correctPosition(object->pos);
@@ -583,7 +620,7 @@ __inline__ __device__ void ObjectProcessor::radiation(SimulationData& data)
         if (object->isStatic()) {
             continue;
         }
-        if (object->type == ObjectType_Solid || object->type == ObjectType_Fluid) {
+        if (object->isSolid() || object->type == ObjectType_Fluid) {
             continue;
         }
         if (data.primaryNumberGen.randomForAllThreads() < cudaSimulationParameters.radiationProbability) {

@@ -128,6 +128,20 @@ TEST_F(JsonSerializationTests, patch)
     EXPECT_TRUE(expectedObject == object);
 }
 
+TEST_F(JsonSerializationTests, elasticSolid_oldName)
+{
+    auto json = SerializerService::get().serializeToJson(ObjectDesc().type(ElasticSolidDesc().energy(50.0f)));
+    EXPECT_TRUE(json.at("type").as_object().contains("elasticSolid"));
+
+    ObjectDesc object;
+    SerializerService::get().deserializeFromJson(object, boost::json::parse(R"({"type": {"solid": {"energy": 70}}})"));
+    ASSERT_EQ(ObjectType_ElasticSolid, object.getObjectType());
+    EXPECT_EQ(70.0f, object.getElasticSolidRef()._energy);
+
+    SerializerService::get().deserializeFromJson(object, boost::json::parse(R"({"color": 5, "type": {"solid": {}}})"), true);
+    EXPECT_EQ(70.0f, object.getElasticSolidRef()._energy);
+}
+
 TEST_F(JsonSerializationTests, unknownField)
 {
     auto message = getErrorMessage(boost::json::parse(R"({"genes": [{"nodes": [{"colour": 2}]}]})"));

@@ -464,11 +464,18 @@ struct NeuralActivityDesc
     std::vector<float> _memory;
 };
 
-struct SolidDesc
+struct ElasticSolidDesc
 {
-    auto operator<=>(SolidDesc const&) const = default;
+    auto operator<=>(ElasticSolidDesc const&) const = default;
 
-    MEMBER(SolidDesc, float, energy, 100.0f);
+    MEMBER(ElasticSolidDesc, float, energy, 100.0f);
+};
+
+struct RigidSolidDesc
+{
+    auto operator<=>(RigidSolidDesc const&) const = default;
+
+    MEMBER(RigidSolidDesc, float, energy, 100.0f);
 };
 
 struct FluidDesc
@@ -535,7 +542,7 @@ struct CellDesc
     CellType getCellType() const;
 };
 
-using ObjectTypeDesc = std::variant<SolidDesc, FluidDesc, FreeCellDesc, CellDesc>;
+using ObjectTypeDesc = std::variant<ElasticSolidDesc, FluidDesc, FreeCellDesc, CellDesc, RigidSolidDesc>;
 
 struct ObjectDesc
 {
@@ -555,14 +562,16 @@ struct ObjectDesc
 
     ObjectType getObjectType() const;
 
-    SolidDesc& getSolidRef();
-    SolidDesc const& getSolidRef() const;
+    ElasticSolidDesc& getElasticSolidRef();
+    ElasticSolidDesc const& getElasticSolidRef() const;
     FluidDesc& getFluidRef();
     FluidDesc const& getFluidRef() const;
     FreeCellDesc& getFreeCellRef();
     FreeCellDesc const& getFreeCellRef() const;
     CellDesc& getCellRef();
     CellDesc const& getCellRef() const;
+    RigidSolidDesc& getRigidSolidRef();
+    RigidSolidDesc const& getRigidSolidRef() const;
 
     bool isConnectedTo(uint64_t id) const;
     float getAngleSpan(uint64_t connectedObjectId1, uint64_t connectedObjectId2) const;

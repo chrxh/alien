@@ -13,6 +13,7 @@
 #include "ObjectProcessor.cuh"
 #include "PointerArrayCompactor.cuh"
 #include "ReconnectorProcessor.cuh"
+#include "RigidBodyProcessor.cuh"
 #include "SensorProcessor.cuh"
 #include "SimulationKernels.cuh"
 #include "SpawningPointProcessor.cuh"
@@ -28,6 +29,7 @@ namespace
         execFunc(data.structuralOperations, SimulationData::calcMaxStructuralOperations(numObjects));
         execFunc(data.objectsWithConnectionsToDelete, toInt(data.entities.objects.getCapacity()));
         execFunc(data.changingCells, toInt(data.entities.objects.getCapacity()));
+        execFunc(data.rigidSolids, numObjects);
         for (auto& cellTypeOperations : data.cellTypeOperations) {
             execFunc(cellTypeOperations, numObjects);
         }
@@ -52,6 +54,9 @@ namespace
             array.setMemory(reinterpret_cast<T*>(memory), size);
             memory += Heap::calcNumBytes<T>(size);
         });
+
+        auto numSharedBytes = sizeof(AttackerTarget) * data.attackerTargets.getSize();
+        data.softContacts.setMemory(reinterpret_cast<SoftContact*>(&data.attackerTargets.at(0)), toInt(numSharedBytes / sizeof(SoftContact)));
     }
 }
 
@@ -111,6 +116,66 @@ __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData dat
 
     EnergyProcessor::splitHighEnergyParticles(data);
     SpawningPointProcessor::move(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_collectObjects(SimulationData data)
+{
+    RigidBodyProcessor::collectObjects(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_mergeConnectedObjects(SimulationData data)
+{
+    RigidBodyProcessor::mergeConnectedObjects(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_countObjects(SimulationData data)
+{
+    RigidBodyProcessor::countObjects(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_accumulateCenters(SimulationData data)
+{
+    RigidBodyProcessor::accumulateCenters(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_accumulatePositions(SimulationData data)
+{
+    RigidBodyProcessor::accumulatePositions(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_accumulateRotations(SimulationData data)
+{
+    RigidBodyProcessor::accumulateRotations(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_calcMotions(SimulationData data)
+{
+    RigidBodyProcessor::calcMotions(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_findContacts(SimulationData data)
+{
+    RigidBodyProcessor::findContacts(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_activateContacts(SimulationData data)
+{
+    RigidBodyProcessor::activateContacts(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_calcImpulses(SimulationData data)
+{
+    RigidBodyProcessor::calcImpulses(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_applyImpulses(SimulationData data)
+{
+    RigidBodyProcessor::applyImpulses(data);
+}
+
+__global__ void cudaNextTimestep_rigidBodies_moveObjects(SimulationData data)
+{
+    RigidBodyProcessor::moveObjects(data);
 }
 
 __global__ void cudaNextTimestep_physics_calcDistanceForces(SimulationData data, bool tearOverstretchedConnections)

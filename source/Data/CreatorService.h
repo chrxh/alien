@@ -13,10 +13,12 @@
 using CreationMaterial = int;
 enum CreationMaterial_
 {
-    CreationMaterial_Solid,
+    CreationMaterial_ElasticSolid,
     CreationMaterial_Fluid,
     CreationMaterial_FreeCell,
-    CreationMaterial_EnergyParticle
+    CreationMaterial_EnergyParticle,
+    CreationMaterial_RigidSolid,
+    CreationMaterial_Count
 };
 
 class CreatorService
@@ -26,7 +28,7 @@ class CreatorService
 public:
     struct ObjectProperties
     {
-        MEMBER(ObjectProperties, CreationMaterial, material, CreationMaterial_Solid);
+        MEMBER(ObjectProperties, CreationMaterial, material, CreationMaterial_ElasticSolid);
         MEMBER(ObjectProperties, int, color, 0);
         MEMBER(ObjectProperties, float, energy, 100.0f);
         MEMBER(ObjectProperties, float, stiffness, 1.0f);

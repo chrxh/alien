@@ -770,7 +770,7 @@ SensorProcessor::findSolidInSegment(SimulationData& data, float2 const& origin, 
         auto index = data.objectGrid.getFirstIndex(gridPos);
         for (int level = 0; level < 10 && index >= 0; ++level) {
             auto const& record = records[index];
-            if (record.type == ObjectType_Solid) {
+            if (record.isSolid()) {
                 auto delta = record.self->pos - start;
                 data.world.correctDirection(delta);
                 auto distanceToRay = calcDistanceToRay(delta);

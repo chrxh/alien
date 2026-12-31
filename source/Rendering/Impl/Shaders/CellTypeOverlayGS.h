@@ -25,10 +25,11 @@ uniform float radius;
 uniform float renderScale;
 
 // Object type constants (matching ObjectType_ enum)
-const int ObjectType_Solid = 0;
+const int ObjectType_ElasticSolid = 0;
 const int ObjectType_Fluid = 1;
 const int ObjectType_FreeCell = 2;
 const int ObjectType_Cell = 3;
+const int ObjectType_RigidSolid = 4;
 
 // Number of cell types (matching CellType_Count)
 const int CellType_Count = 14;
@@ -50,19 +51,22 @@ void main()
     int cellType = vCellType[0];
     
     // Determine texture row based on object type:
-    // - ObjectType_Cell: use cell type (rows 0-12)
-    // - ObjectType_Solid: row 13 ("Solid")
-    // - ObjectType_Fluid: row 14 ("Fluid")
-    // - ObjectType_FreeCell: row 15 ("Free Cell")
+    // - ObjectType_Cell: use cell type (rows 0-13)
+    // - ObjectType_ElasticSolid: row 14 ("Elastic")
+    // - ObjectType_Fluid: row 15 ("Fluid")
+    // - ObjectType_FreeCell: row 16 ("Free Cell")
+    // - ObjectType_RigidSolid: row 17 ("Rigid")
     int textureRow;
     if (objectType == ObjectType_Cell) {
         textureRow = cellType;
-    } else if (objectType == ObjectType_Solid) {
-        textureRow = CellType_Count;  // Row 13
+    } else if (objectType == ObjectType_ElasticSolid) {
+        textureRow = CellType_Count;  // Row 14
     } else if (objectType == ObjectType_Fluid) {
-        textureRow = CellType_Count + 1;  // Row 14
+        textureRow = CellType_Count + 1;  // Row 15
+    } else if (objectType == ObjectType_FreeCell) {
+        textureRow = CellType_Count + 2;  // Row 16
     } else {
-        textureRow = CellType_Count + 2;  // Row 15 (ObjectType_FreeCell)
+        textureRow = CellType_Count + 3;  // Row 17 (ObjectType_RigidSolid)
     }
     
     // Calculate size in NDC coordinates
@@ -78,7 +82,7 @@ void main()
     center.y = center.y - (radius * 0.25) / viewportSize.y;
     
     // Calculate texture coordinates for this row
-    // Texture atlas has 16 rows (13 cell types + 3 object types), each row is 20 pixels of texture height
+    // Texture atlas has 18 rows (14 cell types + 4 object types), each row is 20 pixels of texture height
     float texRowHeight = 20.0 / 512.0;
     float texMinY = float(textureRow) * texRowHeight;
     float texMaxY = float(textureRow + 1) * texRowHeight - 1.0 / 512.0;

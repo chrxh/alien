@@ -71,8 +71,8 @@ TEST_F(ReconnectorTests, solidMode_connectToSolid)
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectSolidDesc());
 
     // Add two connected solid cells within range
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
 
     _simulationFacade->setSimulationData(data);
@@ -126,8 +126,8 @@ TEST_F(ReconnectorTests, solidMode_outOfRange)
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectSolidDesc());
 
     // Add two connected solid cells outside range
-    data._objects.emplace_back(ObjectDesc().id(10).pos({100.0f - range - 0.1f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({100.0f - range - 1.1f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({100.0f - range - 0.1f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({100.0f - range - 1.1f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
 
     _simulationFacade->setSimulationData(data);
@@ -166,7 +166,7 @@ TEST_F(ReconnectorTests, freeCellMode_ignoreNonFreeCell)
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectFreeCellDesc());
 
     // Add solid cell (non-free) within range
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);  // Wait for generator to trigger
@@ -495,8 +495,8 @@ TEST_F(ReconnectorTests, removeConnections_removeSolidConnection)
     auto data = createReconnectorWithNegativeSignal({100.0f, 100.0f}, ReconnectCreatureDesc());
 
     // Add two connected solid cells; the first is connected to the reconnector
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
     data.addConnection(1, 10);
 
@@ -599,8 +599,8 @@ TEST_F(ReconnectorTests, noTrigger_noAction)
     data.addConnection(1, 2);
 
     // Add two connected solid cells within range
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
 
     _simulationFacade->setSimulationData(data);
@@ -617,8 +617,8 @@ TEST_F(ReconnectorTests, connectsToClosest)
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectSolidDesc());
 
     // Add two connected solid cells, one closer than the other
-    data._objects.emplace_back(ObjectDesc().id(10).pos({98.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({99.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
 
     _simulationFacade->setSimulationData(data);
@@ -636,8 +636,8 @@ TEST_F(ReconnectorTests, skipAlreadyConnected)
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectSolidDesc());
 
     // Add two connected solid cells within range and already connected to reconnector
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
     data.addConnection(1, 10);
 
@@ -656,8 +656,8 @@ TEST_F(ReconnectorTests, skipAlreadyConnected)
 TEST_F(ReconnectorTests, energyConservation)
 {
     auto data = createReconnectorWithPositiveSignal({100.0f, 100.0f}, ReconnectSolidDesc());
-    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({99.0f, 100.0f}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(11).pos({98.0f, 100.0f}).type(ElasticSolidDesc()));
     data.addConnection(10, 11);
 
     auto originalEnergy = getEnergy(data);
@@ -690,8 +690,8 @@ TEST_F(ReconnectorTests, rayNotBlockedByDifferentCreatureConnections)
     data.addConnection(1, 4);
 
     // Add target creature below (ray to target is blocked by connection 3-4)
-    data._objects.emplace_back(ObjectDesc().id(10).pos({100.0f, 100.0f - (range - 1.0f)}).type(SolidDesc()));
-    data._objects.emplace_back(ObjectDesc().id(12).pos({100.0f, 100.0f - range}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(10).pos({100.0f, 100.0f - (range - 1.0f)}).type(ElasticSolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(12).pos({100.0f, 100.0f - range}).type(ElasticSolidDesc()));
     data.addConnection(10, 12);
 
     _simulationFacade->setSimulationData(data);

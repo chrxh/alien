@@ -103,8 +103,10 @@ void MassEditService::randomizeEnergies(ContentDesc& description, float minEnerg
                 object.getCellRef()._usableEnergy = energy;
             } else if (type == ObjectType_FreeCell) {
                 object.getFreeCellRef()._energy = energy;
-            } else if (type == ObjectType_Solid) {
-                object.getSolidRef()._energy = energy;
+            } else if (type == ObjectType_ElasticSolid) {
+                object.getElasticSolidRef()._energy = energy;
+            } else if (type == ObjectType_RigidSolid) {
+                object.getRigidSolidRef()._energy = energy;
             } else if (type == ObjectType_Fluid) {
                 object.getFluidRef()._energy = energy;
             }

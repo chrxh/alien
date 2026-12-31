@@ -398,7 +398,12 @@ struct NeuralActivityTO
     float memory[MEMORY_NEURONS_PER_CELL];
 };
 
-struct SolidTO
+struct ElasticSolidTO
+{
+    float energy;
+};
+
+struct RigidSolidTO
 {
     float energy;
 };
@@ -457,10 +462,11 @@ struct CellTO
 
 union ObjectTypeDataTO
 {
-    SolidTO solid;
+    ElasticSolidTO elasticSolid;
     FluidTO fluid;
     FreeCellTO freeCell;
     CellTO cell;
+    RigidSolidTO rigidSolid;
 };
 
 struct ObjectTO

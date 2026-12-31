@@ -130,7 +130,7 @@ These parameters exist for layers only.
 | Viscosity | 0.1 | Strength of the viscosity. Larger values make motion smoother. |
 | Friction | 0.001 | Fraction of the velocity lost per time step. Can be overridden by layers. |
 | Inner friction | 0.6 | Slows down the motion of connected objects towards or away from each other. It is hidden in the parameter window and only appears when you filter for its name, for example with *friction*. |
-| Rigidity of solids | 0 | Makes connected solids move more like rigid bodies. Can be overridden by layers. |
+| Rigidity of solids | 0 | Makes connected elastic solids move more like rigid bodies. Can be overridden by layers. |
 
 ## Physics: Thresholds
 

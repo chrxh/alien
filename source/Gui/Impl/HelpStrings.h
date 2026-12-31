@@ -13,10 +13,11 @@ namespace Const
     std::string const CreatorPencilRadiusTooltip = "The radius of the pencil in number of objects.";
 
     std::string const CreatorMaterialTooltip = "Material of the objects to be created.\n" ICON_FA_CHEVRON_RIGHT
-                                               " Solid: inorganic rigid particles that are connected to form a solid body.\n" ICON_FA_CHEVRON_RIGHT
+                                               " Elastic solid: inorganic particles that are connected to form an elastic body.\n" ICON_FA_CHEVRON_RIGHT
                                                " Fluid: inorganic freely flowing particles without connections.\n" ICON_FA_CHEVRON_RIGHT
                                                " Free cells: organic substance without a genome. It can serve as food.\n" ICON_FA_CHEVRON_RIGHT
-                                               " Energy particles: energy that can be absorbed by cells.";
+                                               " Energy particles: energy that can be absorbed by cells.\n" ICON_FA_CHEVRON_RIGHT
+                                               " Rigid solid: connected particles form a body that never deforms or breaks. One static particle is its axle.";
 
     std::string const CreatorRectangleWidthTooltip = "The number of objects in the horizontal direction.";
 

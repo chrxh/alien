@@ -98,7 +98,7 @@ If channel #0 is negative and the last scan found something, the sensor does not
 | Mode | Detects |
 | --- | --- |
 | Detect energy | Concentrations of energy particles with at least the **Min density**. |
-| Detect solid | Solid objects. |
+| Detect solid | Elastic and rigid solids. |
 | Detect free cell | Concentrations of free cells with at least the **Min density**, optionally restricted to colors. |
 | Detect creature | Cells of other creatures, optionally restricted by size, color and lineage. |
 
@@ -284,7 +284,7 @@ A reconnector creates connections to other objects or removes them. Creatures ca
 
 | Mode | Connects to |
 | --- | --- |
-| Solid | Solid objects. |
+| Solid | Elastic and rigid solids. |
 | Free cell | Free cells, optionally restricted to colors. |
 | Creature | Cells of other creatures, optionally restricted by size, color and lineage. |
 

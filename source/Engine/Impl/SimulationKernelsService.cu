@@ -44,6 +44,9 @@ void SimulationKernelsService::shutdown()
 
 namespace
 {
+    // More iterations carry forces through longer chains of touching bodies in one timestep
+    auto constexpr NumRigidContactIterations = 10;
+
     // Without graphs the kernels are launched one by one, which identifies the one that crashes. WebGPU does not offer graphs.
     bool shouldUseGraphs()
     {
@@ -85,6 +88,31 @@ namespace
         }
     }
 
+    // Few threads, so that each of them sums up several objects before it adds them to the sums of the bodies
+    LaunchConfig calcRigidBodySumsLaunchConfig(int numBlocks)
+    {
+        return LaunchConfig{std::max(1, numBlocks / 64), 32};
+    }
+
+    void launchRigidBodyKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
+    {
+        auto sumsLaunchConfig = calcRigidBodySumsLaunchConfig(numBlocks);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_collectObjects), LaunchConfig{numBlocks, 32}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_mergeConnectedObjects), LaunchConfig{numBlocks, 32}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_countObjects), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateCenters), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulatePositions), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateRotations), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_calcMotions), LaunchConfig{numBlocks, 32}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_findContacts), LaunchConfig{numBlocks, 32}, stream, data);
+        for (int i = 0; i < NumRigidContactIterations; ++i) {
+            launchKernel(KERNEL(cudaNextTimestep_rigidBodies_activateContacts), LaunchConfig{numBlocks, 32}, stream, data);
+            launchKernel(KERNEL(cudaNextTimestep_rigidBodies_calcImpulses), LaunchConfig{numBlocks, 32}, stream, data);
+            launchKernel(KERNEL(cudaNextTimestep_rigidBodies_applyImpulses), LaunchConfig{numBlocks, 32}, stream, data);
+        }
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_moveObjects), LaunchConfig{numBlocks, 32}, stream, data);
+    }
+
     void launchConstructorKernels(cudaStream_t stream, int numBlocks, SimulationData const& data, SimulationStatistics const& statistics, bool isPreview)
     {
         launchKernel(KERNEL(cudaNextTimestep_constructor_prepare), LaunchConfig{numBlocks, 8}, stream, data, isPreview);
@@ -113,14 +141,19 @@ namespace
     }
 }
 
-CudaGraphConfig
-SimulationKernelsService::buildGraphConfig(SettingsForSimulation const& settings, int numBlocks, uint64_t timestep, bool forceCellFunctionExecution) const
+CudaGraphConfig SimulationKernelsService::buildGraphConfig(
+    SettingsForSimulation const& settings,
+    int numBlocks,
+    bool hasRigidSolids,
+    uint64_t timestep,
+    bool forceCellFunctionExecution) const
 {
     CudaGraphConfig config;
     config.timestepMod3 = toInt(timestep % 3);
     config.executeCellFunction = forceCellFunctionExecution ? true : timestep % TIMESTEPS_PER_CELL_FUNCTION == 0;
     config.hasLayers = settings.simulationParameters.numLayers > 0;
     config.rigidityEnabled = isRigidityUpdateEnabled(settings);
+    config.hasRigidSolids = hasRigidSolids;
     config.numBlocks = numBlocks;
     return config;
 }
@@ -151,6 +184,9 @@ void SimulationKernelsService::launchTimestepKernels(
     launchKernel(KERNEL(cudaNextTimestep_physics_moveEnergyParticlesNearSolids), calcNearSolidParticlesLaunchConfig(numBlocks), _stream, data);
     launchConnectionForcesKernel(_stream, numBlocks, data, calcAngularForces, false);
     launchKernel(KERNEL(cudaNextTimestep_physics_verletPositionUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
+    if (config.hasRigidSolids) {
+        launchRigidBodyKernels(_stream, numBlocks, data);
+    }
     launchConnectionForcesKernel(_stream, numBlocks, data, calcAngularForces, true);
     launchKernel(KERNEL(cudaNextTimestep_physics_verletVelocityUpdate), LaunchConfig{numBlocks, 16}, _stream, data);
 
@@ -247,13 +283,14 @@ cudaGraphExec_t SimulationKernelsService::captureTimestepGraph(
 void SimulationKernelsService::launchTimestep(
     SettingsForSimulation const& settings,
     int numBlocks,
+    bool hasRigidSolids,
     SimulationData const& data,
     SimulationStatistics const& statistics,
     uint64_t timestep,
     bool forceCellFunctionExecution)
 {
     // Build configuration key for graph caching
-    auto config = buildGraphConfig(settings, numBlocks, timestep, forceCellFunctionExecution);
+    auto config = buildGraphConfig(settings, numBlocks, hasRigidSolids, timestep, forceCellFunctionExecution);
 
     if (!shouldUseGraphs()) {
         KernelTracer::get().setTimestep(timestep);

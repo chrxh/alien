@@ -19,6 +19,7 @@ struct CudaGraphConfig
     bool executeCellFunction;  // Cell type functions need to be executed
     bool hasLayers;            // settings.simulationParameters.numLayers > 0
     bool rigidityEnabled;      // isRigidityUpdateEnabled(settings)
+    bool hasRigidSolids;       // The motion of rigid bodies needs to be calculated
     int numBlocks;             // Follows the number of entities, at most settings.kernelLaunchSettings.numBlocks
 
     bool operator==(CudaGraphConfig const& other) const = default;
@@ -49,6 +50,7 @@ public:
     void launchTimestep(
         SettingsForSimulation const& settings,
         int numBlocks,
+        bool hasRigidSolids,
         SimulationData const& simulationData,
         SimulationStatistics const& statistics,
         uint64_t timestep,
@@ -69,7 +71,8 @@ private:
 
     bool isRigidityUpdateEnabled(SettingsForSimulation const& settings) const;
 
-    CudaGraphConfig buildGraphConfig(SettingsForSimulation const& settings, int numBlocks, uint64_t timestep, bool forceCellFunctionExecution) const;
+    CudaGraphConfig
+    buildGraphConfig(SettingsForSimulation const& settings, int numBlocks, bool hasRigidSolids, uint64_t timestep, bool forceCellFunctionExecution) const;
 
     cudaGraphExec_t captureTimestepGraph(
         CudaGraphConfig const& config,

@@ -369,11 +369,16 @@ ObjectDesc DescConverterService::createObjectDesc(TOs const& to, int objectIndex
     result._sticky = objectTO.isSticky();
     result._color = objectTO.color;
 
-    // Handle object type: Solid, Fluid, FreeCell, or Cell
-    if (objectTO.type == ObjectType_Solid) {
-        SolidDesc solidDesc;
-        solidDesc._energy = objectTO.typeData.solid.energy;
-        result._type = solidDesc;
+    // Handle object type: ElasticSolid, RigidSolid, Fluid, FreeCell, or Cell
+    if (objectTO.type == ObjectType_ElasticSolid) {
+        ElasticSolidDesc elasticSolidDesc;
+        elasticSolidDesc._energy = objectTO.typeData.elasticSolid.energy;
+        result._type = elasticSolidDesc;
+
+    } else if (objectTO.type == ObjectType_RigidSolid) {
+        RigidSolidDesc rigidSolidDesc;
+        rigidSolidDesc._energy = objectTO.typeData.rigidSolid.energy;
+        result._type = rigidSolidDesc;
 
     } else if (objectTO.type == ObjectType_Fluid) {
         FluidDesc fluidDesc;
@@ -1403,10 +1408,13 @@ void DescConverterService::convertObjectToTO(
     // Set object type
     objectTO.type = objectDesc.getObjectType();
 
-    // Handle Solid, Fluid, and FreeCell object types
-    if (objectTO.type == ObjectType_Solid) {
-        SolidDesc const& solidDesc = objectDesc.getSolidRef();
-        objectTO.typeData.solid.energy = solidDesc._energy;
+    // Handle ElasticSolid, RigidSolid, Fluid, and FreeCell object types
+    if (objectTO.type == ObjectType_ElasticSolid) {
+        ElasticSolidDesc const& elasticSolidDesc = objectDesc.getElasticSolidRef();
+        objectTO.typeData.elasticSolid.energy = elasticSolidDesc._energy;
+    } else if (objectTO.type == ObjectType_RigidSolid) {
+        RigidSolidDesc const& rigidSolidDesc = objectDesc.getRigidSolidRef();
+        objectTO.typeData.rigidSolid.energy = rigidSolidDesc._energy;
     } else if (objectTO.type == ObjectType_Fluid) {
         FluidDesc const& fluidDesc = objectDesc.getFluidRef();
         objectTO.typeData.fluid.energy = fluidDesc._energy;

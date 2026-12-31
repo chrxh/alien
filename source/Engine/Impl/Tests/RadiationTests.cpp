@@ -53,7 +53,7 @@ TEST_F(RadiationTests, fixedCells_shouldNotRadiate)
 TEST_F(RadiationTests, solid_shouldNotRadiate)
 {
     ContentDesc data;
-    data._objects.emplace_back(ObjectDesc().id(1).pos({100.0f, 100.0f}).vel({0.0f, 0.0f}).color(0).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(1).pos({100.0f, 100.0f}).vel({0.0f, 0.0f}).color(0).type(ElasticSolidDesc()));
 
     _simulationFacade->setSimulationData(data);
 
@@ -68,7 +68,7 @@ TEST_F(RadiationTests, solid_shouldNotRadiate)
     // Verify the solid cell is still present
     EXPECT_EQ(1, actualData._objects.size());
     auto const& object = actualData._objects.at(0);
-    EXPECT_EQ(ObjectType_Solid, object.getObjectType());
+    EXPECT_EQ(ObjectType_ElasticSolid, object.getObjectType());
 }
 
 TEST_F(RadiationTests, baseCells_shouldRadiate)

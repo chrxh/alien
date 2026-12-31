@@ -154,8 +154,7 @@ namespace
         } else if (object->type == ObjectType_Fluid) {
             luminance = object->typeData.fluid.energy / 300.0f;
         } else {
-            // Solid - use energy for luminance if available
-            luminance = object->typeData.solid.energy / 300.0f;
+            luminance = object->getEnergy() / 300.0f;
         }
 
         auto white = luminance / 10.0f;
@@ -363,8 +362,10 @@ cudaExtractObjectData(SimulationData data, ObjectVertexData* objectData, uint64_
             digestion = toFloat(object->typeData.freeCell.eventCounter) / toFloat(AttackedEventDuration);
         }
 
-        // Pack cellType (bits 0-7), objectType (bits 8-15), and isIsolatedOrTail (bit 16) into state field
-        objectData[idx].state = cellType | (object->type << 8) | (isIsolatedOrTail << 16);
+        // Pack cellType (bits 0-7), objectType (bits 8-15), isIsolatedOrTail (bit 16) and isRigid (bit 17) into state field
+        auto renderedType = object->isSolid() ? ObjectType_ElasticSolid : object->type;
+        auto isRigid = object->type == ObjectType_RigidSolid ? 1 : 0;
+        objectData[idx].state = cellType | (renderedType << 8) | (isIsolatedOrTail << 16) | (isRigid << 17);
         objectData[idx].highlightIntensity = highlightIntensity;
         objectData[idx].activity = activity;
         objectData[idx].digestion = digestion;
@@ -379,7 +380,7 @@ namespace
     // Isolated particles, the ends of chains and the particles with the maximum number of connections, which lie inside, keep their positions
     __device__ __inline__ bool isMovableOnOutline(Object* object)
     {
-        return object->type == ObjectType_Solid && object->numConnections >= 2 && object->numConnections < MAX_OBJECT_CONNECTIONS;
+        return object->isSolid() && object->numConnections >= 2 && object->numConnections < MAX_OBJECT_CONNECTIONS;
     }
 
     // The passes of the smoothing alternate between the positions in the vertex data and temporary positions of the particles that may move
@@ -501,7 +502,7 @@ namespace
         if (!getSolidOutline(data, object, positions, outline) || outline.bend == 0) {
             return pos;
         }
-        if (outline.previous->type != ObjectType_Solid || outline.next->type != ObjectType_Solid) {
+        if (!outline.previous->isSolid() || !outline.next->isSolid()) {
             return pos;
         }
         SolidOutline neighborOutline;
@@ -1099,7 +1100,7 @@ namespace
     __device__ __inline__ float getShadowArea(Object* object)
     {
         auto radius = RayTracedObjectSizes::CellRadius;
-        if (object->type == ObjectType_Solid) {
+        if (object->isSolid()) {
             radius = RayTracedObjectSizes::SolidRadius;
         } else if (object->type == ObjectType_FreeCell) {
             radius = RayTracedObjectSizes::FreeCellRadius;
@@ -1116,7 +1117,7 @@ namespace
             return result;
         }
         auto area = getShadowArea(object);
-        if (object->type == ObjectType_Solid) {
+        if (object->isSolid()) {
             result.solidArea = area;
             return result;
         }

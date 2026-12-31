@@ -24,7 +24,8 @@ enum class EntityAttribute
     ParticleEnergy,
 
     // Solid, fluid and free cell
-    SolidEnergy,
+    ElasticSolidEnergy,
+    RigidSolidEnergy,
     FluidEnergy,
     FluidGlow,
     FreeCellEnergy,

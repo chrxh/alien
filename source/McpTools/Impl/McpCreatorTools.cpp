@@ -29,17 +29,19 @@ namespace
     auto constexpr MinPencilRadius = 1.0f;
     auto constexpr MaxPencilRadius = 8.0f;
 
-    auto const MaterialNames = std::vector<std::string>{"solid", "fluid", "free_cell", "energy_particle"};
+    auto const MaterialNames = std::vector<std::string>{"elastic_solid", "fluid", "free_cell", "energy_particle", "rigid_solid"};
 
     boost::json::object withObjectProperties(boost::json::object properties)
     {
         properties["material"] = McpSchema::enumeration(
-            "solid: elastic soft body material, fluid: liquid-like material, free_cell: cells that do not belong to creatures, energy_particle: free "
-            "energy. Default: solid",
+            "elastic_solid: connected objects form an elastic body, fluid: liquid-like material, free_cell: cells that do not belong to creatures, "
+            "energy_particle: free "
+            "energy, rigid_solid: connected objects form a body that never deforms or breaks, one static object in it is its axle, with several static "
+            "objects the body keeps its velocity and angular velocity. Default: elastic_solid",
             MaterialNames);
         properties["color"] = McpSchema::integer("Color index, see get_simulation_info. Default: 0", 0, MAX_COLORS - 1);
         properties["energy"] = McpSchema::number("Energy per object. Default: 100", 0);
-        properties["stiffness"] = McpSchema::number("Rigidity of solid objects and free cells. Default: 1", 0, 1);
+        properties["stiffness"] = McpSchema::number("Rigidity of elastic solids and free cells. Default: 1", 0, 1);
         properties["glow"] = McpSchema::number("Glow of fluid objects. Default: 0", 0, 1);
         properties["is_static"] = McpSchema::boolean("Static objects do not move. Default: false");
         properties["sticky"] = McpSchema::boolean("Sticky objects attach to other objects on contact. Default: false");
@@ -157,8 +159,9 @@ std::vector<McpTool> McpCreatorTools::getTools(McpToolContext& context)
         },
         McpTool{
             .name = "create_pattern_from_image",
-            .description = "Converts an image file (e.g. PNG) on this computer into a network of solid objects. Each bright pixel becomes an object whose "
-                           "color is the closest color of the palette.",
+            .description =
+                "Converts an image file (e.g. PNG) on this computer into a network of elastic solid objects. Each bright pixel becomes an object whose "
+                "color is the closest color of the palette.",
             .inputSchema = McpSchema::object(withCenter({{"file_path", McpSchema::string("Absolute path of the image file")}}), {"file_path"}),
             .handler = [this](boost::json::object const& arguments) { return createPatternFromImage(arguments); },
         },
@@ -290,10 +293,13 @@ McpToolResult McpCreatorTools::createPatternFromImage(boost::json::object const&
 
 CreatorService::ObjectProperties McpCreatorTools::getObjectProperties(boost::json::object const& arguments) const
 {
-    auto materialName = McpArguments::getOptionalString(arguments, "material").value_or("solid");
+    auto materialName = McpArguments::getOptionalString(arguments, "material").value_or("elastic_solid");
+    if (materialName == "solid") {  // Old name
+        materialName = "elastic_solid";
+    }
     auto material = std::ranges::find(MaterialNames, materialName);
     if (material == MaterialNames.end()) {
-        throw std::invalid_argument("'material' must be one of solid, fluid, free_cell, energy_particle.");
+        throw std::invalid_argument("'material' must be one of elastic_solid, fluid, free_cell, energy_particle, rigid_solid.");
     }
     return CreatorService::ObjectProperties()
         .material(toInt(std::distance(MaterialNames.begin(), material)))
@@ -363,8 +369,10 @@ McpToolResult McpCreatorTools::addToSimulation(ContentDesc&& content, CreatorSer
             return "free cell";
         case CreationMaterial_EnergyParticle:
             return "energy particle";
+        case CreationMaterial_RigidSolid:
+            return "rigid solid object";
         default:
-            return "solid object";
+            return "elastic solid object";
         }
     }();
     return {

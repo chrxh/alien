@@ -483,7 +483,7 @@ ParametersSpec const& SimulationParameters::getSpec()
                         .name("Rigidity of solids")
                         .reference(FloatSpec().member(&SimulationParameters::rigidity).min(0.0f).max(1.0f).format("%.2f"))
                         .description(
-                            "A higher value will cause connected objects in solids to move more uniformly as a rigid body."),
+                            "A higher value will cause connected objects in elastic solids to move more uniformly as a rigid body."),
                 }),
             ParameterGroupSpec()
                 .name("Physics: Thresholds")

@@ -195,6 +195,7 @@ private:
     std::atomic<bool> _frameSinceLastBatch = false;
 
     bool _memoryExhausted = false;  // The arrays could not be enlarged
+    bool _hasRigidSolids = false;   // Rigid solids are only created by uploads, stays set until the simulation is replaced
 
     std::deque<std::shared_ptr<PendingBatch>> _pendingBatches;
     std::chrono::steady_clock::time_point _lastBatchTimepoint;

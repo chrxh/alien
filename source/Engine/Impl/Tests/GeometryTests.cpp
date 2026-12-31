@@ -363,16 +363,16 @@ TEST_F(GeometryTests, copyBuffers_smoothsStepInSolidOutline)
     // Two rows of solids with a single solid on top, where the outline steps out and back in
     auto constexpr RowDistance = 0.866f;
     auto data = ContentDesc().objects({
-        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({102.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(4).pos({103.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(5).pos({104.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(6).pos({100.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(7).pos({101.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(8).pos({102.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(9).pos({103.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(10).pos({102.0f, 100.0f - 2 * RowDistance}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({102.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(4).pos({103.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(5).pos({104.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(6).pos({100.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(7).pos({101.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(8).pos({102.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(9).pos({103.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(10).pos({102.0f, 100.0f - 2 * RowDistance}).type(ElasticSolidDesc()),
     });
     for (auto const& [id1, id2] : std::vector<std::pair<uint64_t, uint64_t>>{
              {1, 2}, {2, 3}, {3, 4}, {4, 5}, {6, 7}, {7, 8}, {8, 9}, {6, 1}, {6, 2}, {7, 2}, {7, 3}, {8, 3}, {8, 4}, {9, 4}, {9, 5}, {10, 7}, {10, 8}}) {
@@ -400,16 +400,16 @@ TEST_F(GeometryTests, copyBuffers_keepsDistantSolidCloseToItsPosition)
     auto constexpr RowDistance = 0.866f;
     auto constexpr DistantSolidPos = RealVector2D{102.0f, 100.0f - RowDistance - 2.5f};
     auto data = ContentDesc().objects({
-        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({102.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(4).pos({103.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(5).pos({104.0f, 100.0f}).type(SolidDesc()),
-        ObjectDesc().id(6).pos({100.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(7).pos({101.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(8).pos({102.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(9).pos({103.5f, 100.0f - RowDistance}).type(SolidDesc()),
-        ObjectDesc().id(10).pos(DistantSolidPos).type(SolidDesc()),
+        ObjectDesc().id(1).pos({100.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({101.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({102.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(4).pos({103.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(5).pos({104.0f, 100.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(6).pos({100.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(7).pos({101.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(8).pos({102.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(9).pos({103.5f, 100.0f - RowDistance}).type(ElasticSolidDesc()),
+        ObjectDesc().id(10).pos(DistantSolidPos).type(ElasticSolidDesc()),
     });
     for (auto const& [id1, id2] : std::vector<std::pair<uint64_t, uint64_t>>{
              {1, 2}, {2, 3}, {3, 4}, {4, 5}, {6, 7}, {7, 8}, {8, 9}, {6, 1}, {6, 2}, {7, 2}, {7, 3}, {8, 3}, {8, 4}, {9, 4}, {9, 5}, {10, 7}, {10, 8}}) {
@@ -430,10 +430,10 @@ TEST_F(GeometryTests, copyBuffers_keepsDistantSolidCloseToItsPosition)
 TEST_F(GeometryTests, copyBuffers_keepsOutlineOfRoundSolid)
 {
     // Hexagon of solids around a central solid
-    auto data = ContentDesc().objects({ObjectDesc().id(1).pos({100.0f, 100.0f}).type(SolidDesc())});
+    auto data = ContentDesc().objects({ObjectDesc().id(1).pos({100.0f, 100.0f}).type(ElasticSolidDesc())});
     for (auto const& index : std::views::iota(0, 6)) {
         auto angle = toFloat(index) * Const::Pi / 3;
-        data._objects.emplace_back(ObjectDesc().id(index + 2).pos({100.0f + std::cos(angle), 100.0f + std::sin(angle)}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(index + 2).pos({100.0f + std::cos(angle), 100.0f + std::sin(angle)}).type(ElasticSolidDesc()));
     }
     for (auto const& index : std::views::iota(0, 6)) {
         data.addConnection(1, index + 2);
@@ -781,7 +781,7 @@ TEST_F(GeometryTests, copyBuffers_shadowGridCollectsPeriodicCopies)
 
 TEST_F(GeometryTests, copyBuffers_shadowGridCoversSolids)
 {
-    auto data = ContentDesc().objects({ObjectDesc().id(1).pos({50.0f, 50.0f}).type(SolidDesc())});
+    auto data = ContentDesc().objects({ObjectDesc().id(1).pos({50.0f, 50.0f}).type(ElasticSolidDesc())});
     _simulationFacade->setSimulationData(data);
     auto geometryBuffers = _HostGeometryBuffers::create();
     RealRect visibleWorldRect{{0, 0}, {10, 10}};

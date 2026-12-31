@@ -9,7 +9,7 @@ This chapter describes the files ALIEN works with, how to open and save simulati
 | *.sim* | A complete simulation: all objects, energy particles, creatures and genomes, the simulation parameters, the statistics history, the time step and the position of the view. |
 | *.genome* | A single genome, as created in the genome editor. |
 | *.settings.json* | A set of simulation parameters including layers and radiation sources. It can be loaded into any simulation. |
-| *.png* | A picture created with **Simulation > Save picture**. **Tools > Image converter** (Alt+Y) turns a PNG image into a pattern of solid objects. |
+| *.png* | A picture created with **Simulation > Save picture**. **Tools > Image converter** (Alt+Y) turns a PNG image into a pattern of elastic solids. |
 | *.mp4* | A video recorded with **Tools > Recorder**. |
 | *.flight.json* | The waypoints and settings of a camera flight, as created in **Tools > Recorder**. |
 

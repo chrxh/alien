@@ -66,7 +66,7 @@ To watch fast events, switch on **Slow down** and choose a speed with the slider
 
 Everything in the world consists of small round particles. They form these kinds of matter:
 
-- **Solids** are particles connected into elastic bodies such as rocks and walls.
+- **Solids** are particles connected into bodies: elastic ones such as rocks and walls, or rigid ones such as gears.
 - **Fluids** flow like liquids or gases and can glow.
 - **Energy particles** are small blue dots of free energy that drift through the world. Cells absorb them on contact.
 - **Free cells** are organic matter without a genome. Creatures feed on them.

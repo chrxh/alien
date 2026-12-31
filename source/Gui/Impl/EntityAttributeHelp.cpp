@@ -30,10 +30,12 @@ namespace
          "If enabled, the object can spontaneously form new connections on contact. It is sufficient if one of the two objects is sticky."},
         {EntityAttribute::ObjectType,
          "Type of the object."
-         "\n" ICON_FA_CHEVRON_RIGHT " Solid: inorganic rigid particle. It blocks the scan rays of sensor cells."
+         "\n" ICON_FA_CHEVRON_RIGHT " Elastic solid: inorganic particle. Connected particles form an elastic body. It blocks the scan rays of sensor cells."
          "\n" ICON_FA_CHEVRON_RIGHT " Fluid: inorganic freely flowing particle without connections."
          "\n" ICON_FA_CHEVRON_RIGHT " Free cell: organic substance without a genome. It can serve as food."
-         "\n" ICON_FA_CHEVRON_RIGHT " Cell: cell of a creature with genome, neural network and cell type."},
+         "\n" ICON_FA_CHEVRON_RIGHT " Cell: cell of a creature with genome, neural network and cell type."
+         "\n" ICON_FA_CHEVRON_RIGHT " Rigid solid: like an elastic solid, but connected particles form a body that never deforms or breaks. The body rotates "
+         "around a single static particle. With several static particles it keeps its velocity and rotation."},
         {EntityAttribute::ConnectedId, "Id of the object that is attached by this connection."},
         {EntityAttribute::ConnectionDistance, "Reference distance of the connection. A deviation of the actual distance generates restoring forces."},
         {EntityAttribute::ConnectionRefAngle, "Reference angle between this connection and the previous one. A deviation generates restoring forces."},
@@ -43,7 +45,8 @@ namespace
         {EntityAttribute::ParticleEnergy, "Energy of the particle. Cells can absorb it."},
 
         // Solid, fluid and free cell
-        {EntityAttribute::SolidEnergy, "Energy stored in the solid particle."},
+        {EntityAttribute::ElasticSolidEnergy, "Energy stored in the elastic solid particle."},
+        {EntityAttribute::RigidSolidEnergy, "Energy stored in the rigid solid particle."},
         {EntityAttribute::FluidEnergy, "Energy stored in the fluid particle."},
         {EntityAttribute::FluidGlow, "Additional brightness of the fluid particle during rendering."},
         {EntityAttribute::FreeCellEnergy,
@@ -246,7 +249,7 @@ namespace
         {EntityAttribute::SensorMode,
          "Selects what the sensor scans for."
          "\n" ICON_FA_CHEVRON_RIGHT " Detect energy: searches for accumulations of energy particles."
-         "\n" ICON_FA_CHEVRON_RIGHT " Detect solid: searches for solid particles."
+         "\n" ICON_FA_CHEVRON_RIGHT " Detect solid: searches for particles of elastic and rigid solids."
          "\n" ICON_FA_CHEVRON_RIGHT " Detect free cell: searches for accumulations of free cells."
          "\n" ICON_FA_CHEVRON_RIGHT " Detect creature: searches for cells of other creatures."},
         {EntityAttribute::SensorEnergyMinDensity, "Minimum density of energy particles that is required for a match. The value lies between 0 and 1."},
@@ -312,7 +315,7 @@ namespace
         {EntityAttribute::ReconnectorMode,
          "Selects the objects with which connections are established. A positive value in channel #0 creates a connection, a negative one removes all "
          "connections to objects that do not belong to the own creature."
-         "\n" ICON_FA_CHEVRON_RIGHT " Solid: connections with solid particles."
+         "\n" ICON_FA_CHEVRON_RIGHT " Solid: connections with particles of elastic and rigid solids."
          "\n" ICON_FA_CHEVRON_RIGHT " Free cell: connections with free cells."
          "\n" ICON_FA_CHEVRON_RIGHT " Creature: connections with cells of other creatures."},
         {EntityAttribute::ReconnectorRestrictToColors, "Connections are only established with objects of the selected customization colors."},

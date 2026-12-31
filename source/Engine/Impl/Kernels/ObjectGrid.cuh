@@ -114,7 +114,7 @@ public:
                     break;
                 }
                 auto const& record = records[index];
-                if (record.type == ObjectType_Solid && Math::lengthSquared(_world.getCorrectedDirection(record.pos - pos)) <= radius * radius) {
+                if (record.isSolid() && Math::lengthSquared(_world.getCorrectedDirection(record.pos - pos)) <= radius * radius) {
                     execFunc(record);
                 }
                 index = record.nextObjectIndex;

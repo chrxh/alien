@@ -73,7 +73,7 @@ void CreatorWidget::processMaterialWidgets(CreatorParameters& parameters)
         AlienGui::SwitcherParameters()
             .name("Material")
             .textWidth(RightColumnWidth)
-            .values({"Solid", "Fluid", "Free cells", "Energy particles"})
+            .values({"Elastic solid", "Fluid", "Free cells", "Energy particles", "Rigid solid"})
             .tooltip(Const::CreatorMaterialTooltip),
         &parameters.material);
     AlienGui::InputFloat(
@@ -89,7 +89,7 @@ void CreatorWidget::processMaterialWidgets(CreatorParameters& parameters)
                 .tooltip(EntityAttributeHelp::get(EntityAttribute::FluidGlow)),
             &parameters.glow);
     }
-    if (parameters.material != CreationMaterial_EnergyParticle && parameters.material != CreationMaterial_Fluid) {
+    if (parameters.material == CreationMaterial_ElasticSolid || parameters.material == CreationMaterial_FreeCell) {
         AlienGui::SliderFloat(
             AlienGui::SliderFloatParameters()
                 .name("Stiffness")

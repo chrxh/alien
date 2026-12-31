@@ -118,9 +118,9 @@ TEST_F(EditTests, getSelectionShallowData_invalidPositionsNotSelected)
     auto constexpr InvalidValue = std::numeric_limits<float>::quiet_NaN();
     auto data = ContentDesc()
                     .addObjects({
-                        ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-                        ObjectDesc().id(2).pos({InvalidValue, InvalidValue}).type(SolidDesc()),
-                        ObjectDesc().id(3).pos({InvalidValue, InvalidValue}).type(SolidDesc()),
+                        ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+                        ObjectDesc().id(2).pos({InvalidValue, InvalidValue}).type(ElasticSolidDesc()),
+                        ObjectDesc().id(3).pos({InvalidValue, InvalidValue}).type(ElasticSolidDesc()),
                     })
                     .energies({
                         EnergyDesc().id(4).pos({InvalidValue, InvalidValue}).energy(10.0f),
@@ -144,8 +144,8 @@ TEST_F(EditTests, getSelectionShallowData_selectMixed)
 {
     auto data = ContentDesc()
                     .addObjects({
-                        ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-                        ObjectDesc().id(2).pos({51, 50}).type(SolidDesc()),
+                        ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+                        ObjectDesc().id(2).pos({51, 50}).type(ElasticSolidDesc()),
                     })
                     .energies({
                         EnergyDesc().id(3).pos({52, 50}).energy(10.0f),
@@ -356,11 +356,11 @@ TEST_F(EditTests, getSelectionShallowData_bounds)
 TEST_F(EditTests, getSelectionShallowData_boundsOfSelectionLargerThanHalfWorld)
 {
     auto data = ContentDesc().addObjects({
-        ObjectDesc().id(1).pos({50, 20}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({50, 35}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({50, 50}).type(SolidDesc()),
-        ObjectDesc().id(4).pos({50, 65}).type(SolidDesc()),
-        ObjectDesc().id(5).pos({50, 80}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({50, 20}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({50, 35}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({50, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(4).pos({50, 65}).type(ElasticSolidDesc()),
+        ObjectDesc().id(5).pos({50, 80}).type(ElasticSolidDesc()),
     });
     _simulationFacade->setSimulationData(data);
 
@@ -382,7 +382,7 @@ namespace
     {
         ContentDesc result;
         for (auto i : std::views::iota(0, WrappingChainLength)) {
-            result.addObjects({ObjectDesc().id(i + 1).pos({toFloat(i), 20.0f + toFloat(i) * WrappingChainSlope}).type(SolidDesc())});
+            result.addObjects({ObjectDesc().id(i + 1).pos({toFloat(i), 20.0f + toFloat(i) * WrappingChainSlope}).type(ElasticSolidDesc())});
             if (i > 0) {
                 result.addConnection(i, i + 1);
             }
@@ -422,9 +422,9 @@ TEST_F(EditTests, getSelectionShallowData_clusterBoundsOfLongNetwork)
 TEST_F(EditTests, getSelectionShallowData_boundsOfNetworkAtWorldEdge)
 {
     auto data = ContentDesc().addObjects({
-        ObjectDesc().id(1).pos({98, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({99, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({0, 50}).vel({0.1f, 0.2f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({98, 50}).vel({0.1f, 0.2f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({99, 50}).vel({0.1f, 0.2f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({0, 50}).vel({0.1f, 0.2f}).type(ElasticSolidDesc()),
     });
     data.addConnection(1, 2);
     data.addConnection(2, 3);
@@ -468,9 +468,9 @@ namespace
     ContentDesc createTwoConnectedAndOneFreeObject()
     {
         auto result = ContentDesc().addObjects({
-            ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-            ObjectDesc().id(2).pos({51, 50}).type(SolidDesc()),
-            ObjectDesc().id(3).pos({60, 50}).type(SolidDesc()),
+            ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+            ObjectDesc().id(2).pos({51, 50}).type(ElasticSolidDesc()),
+            ObjectDesc().id(3).pos({60, 50}).type(ElasticSolidDesc()),
         });
         result.addConnection(1, 2);
         return result;
@@ -532,8 +532,8 @@ namespace
     ContentDesc createTwoMovingObjects()
     {
         return ContentDesc().addObjects({
-            ObjectDesc().id(1).pos({49, 50}).vel({0.2f, 0.5f}).type(SolidDesc()),
-            ObjectDesc().id(2).pos({51, 50}).vel({0.2f, 0.5f}).type(SolidDesc()),
+            ObjectDesc().id(1).pos({49, 50}).vel({0.2f, 0.5f}).type(ElasticSolidDesc()),
+            ObjectDesc().id(2).pos({51, 50}).vel({0.2f, 0.5f}).type(ElasticSolidDesc()),
         });
     }
 }
@@ -584,9 +584,9 @@ TEST_F(EditTests, shallowUpdateSelectedObjects_setAngularVelocityToZero)
 TEST_F(EditTests, glueSelectedObjects_onlyWithinSelection)
 {
     auto data = ContentDesc().addObjects({
-        ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({51, 50}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({52, 50}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({51, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({52, 50}).type(ElasticSolidDesc()),
     });
     _simulationFacade->setSimulationData(data);
     _simulationFacade->setSelection({49, 49}, {51.5f, 51});
@@ -604,9 +604,9 @@ namespace
     ContentDesc createChainOfThreeObjects()
     {
         auto result = ContentDesc().addObjects({
-            ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-            ObjectDesc().id(2).pos({51, 50}).type(SolidDesc()),
-            ObjectDesc().id(3).pos({52, 50}).type(SolidDesc()),
+            ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+            ObjectDesc().id(2).pos({51, 50}).type(ElasticSolidDesc()),
+            ObjectDesc().id(3).pos({52, 50}).type(ElasticSolidDesc()),
         });
         result.addConnection(1, 2);
         result.addConnection(2, 3);
@@ -675,10 +675,10 @@ TEST_F(EditTests, replaceSelectedObjects)
 TEST_F(EditTests, getSelectedSimulationData_angleOfDroppedConnectionPassedOn)
 {
     auto data = ContentDesc().addObjects({
-        ObjectDesc().id(1).pos({50, 50}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({51, 50}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({52, 50}).type(SolidDesc()),
-        ObjectDesc().id(4).pos({51, 51}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({50, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({51, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({52, 50}).type(ElasticSolidDesc()),
+        ObjectDesc().id(4).pos({51, 51}).type(ElasticSolidDesc()),
     });
     data.addConnection(2, 1);
     data.addConnection(2, 3);

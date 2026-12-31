@@ -51,6 +51,7 @@ struct SimulationData
     UnmanagedArray<StructuralOperation> structuralOperations;
     UnmanagedArray<Object*> objectsWithConnectionsToDelete;
     UnmanagedArray<Object*> changingCells;  // Cells whose state or front angle changes in the timestep
+    UnmanagedArray<Object*> rigidSolids;    // Only filled if the simulation contains rigid solids
     UnmanagedArray<CellTypeOperation> cellTypeOperations[CellType_Count];
     Array<EnergyFlow> energyFlows;                   // Same order as entities.objects
     UnmanagedArray<int> energyParticlesNearSolids;   // Indices into entities.energies
@@ -61,6 +62,7 @@ struct SimulationData
     UnmanagedArray<int> firstSensorDetections;  // Indices into sensorDetections for each hash value
     UnmanagedArray<AttackerTarget> attackerTargets;
     UnmanagedArray<int> firstAttackerTargets;  // Indices into attackerTargets, same number of entries for each attacker
+    UnmanagedArray<SoftContact> softContacts;  // Uses the memory of attackerTargets, which are only needed after the physics
     UnmanagedArray<Object*> remainingObjects;
     UnmanagedArray<Energy*> remainingEnergies;
     UnmanagedArray<SpawningPoint*> remainingSpawningPoints;

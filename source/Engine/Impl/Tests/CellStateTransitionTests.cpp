@@ -42,8 +42,8 @@ public:
 
     ObjectTypeDesc getObjectTypeDesc(ObjectType objectType)
     {
-        if (objectType == ObjectType_Solid) {
-            return SolidDesc();
+        if (objectType == ObjectType_ElasticSolid) {
+            return ElasticSolidDesc();
         } else if (objectType == ObjectType_Fluid) {
             return FluidDesc();
         } else if (objectType == ObjectType_FreeCell) {
@@ -302,7 +302,7 @@ TEST_P(CellStateTransitionTests_AllStates, solid_cell)
 
     auto data = ContentDesc()
                     .addObjects({
-                        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(SolidDesc()),
+                        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(ElasticSolidDesc()),
                     })
                     .addCreature({
                         ObjectDesc().id(2).pos({11.0f, 10.0f}).type(CellDesc().cellState(cellState)),

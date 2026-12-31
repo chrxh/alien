@@ -35,10 +35,11 @@ namespace TelemetryInputs
 using ObjectType = int;
 enum ObjectType_
 {
-    ObjectType_Solid,
+    ObjectType_ElasticSolid,
     ObjectType_Fluid,
     ObjectType_FreeCell,
     ObjectType_Cell,
+    ObjectType_RigidSolid,
     ObjectType_Count,
 };
 
@@ -80,7 +81,7 @@ namespace Const
         "Communicator",
         "Void"};
 
-    std::vector<std::string> const ObjectTypeStrings = {"Solid", "Fluid", "Free Cell", "Cell"};
+    std::vector<std::string> const ObjectTypeStrings = {"Elastic Solid", "Fluid", "Free Cell", "Cell", "Rigid Solid"};
 }
 
 

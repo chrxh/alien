@@ -13,7 +13,7 @@
 
 struct CreatorParameters
 {
-    CreationMaterial material = CreationMaterial_Solid;
+    CreationMaterial material = CreationMaterial_ElasticSolid;
     float energy = 100.0f;
     float stiffness = 1.0f;
     float glow = 0.0f;
@@ -86,7 +86,7 @@ private:
     struct PreviewKey
     {
         EditTool tool = EditTool_Select;
-        CreationMaterial material = CreationMaterial_Solid;
+        CreationMaterial material = CreationMaterial_ElasticSolid;
         int rectHorizontalObjects = 0;
         int rectVerticalObjects = 0;
         int layers = 0;
