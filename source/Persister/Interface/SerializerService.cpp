@@ -1048,7 +1048,7 @@ namespace
     auto constexpr Id_SpawningPoint_Vel = SerializationKey(15, "vel");
     auto constexpr Id_SpawningPoint_Color = SerializationKey(16, "color");
 
-    auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
+    auto constexpr Id_ElasticSolid_Energy = SerializationKey(0, "energy");
 
     auto constexpr Id_RigidSolid_Energy = SerializationKey(0, "energy");
 
@@ -1239,7 +1239,7 @@ namespace
     auto constexpr Id_Desc_SpawningPoints = SerializationKey(4, "spawningPoints");
 
     // Serialized type ids
-    auto constexpr Id_ObjectType_Solid = SerializationKey(0, "solid");
+    auto constexpr Id_ObjectType_ElasticSolid = SerializationKey(0, "elasticSolid", "solid");
     auto constexpr Id_ObjectType_Fluid = SerializationKey(1, "fluid");
     auto constexpr Id_ObjectType_FreeCell = SerializationKey(2, "freeCell");
     auto constexpr Id_ObjectType_Cell = SerializationKey(3, "cell");
@@ -1774,14 +1774,14 @@ namespace cereal
     SPLIT_SERIALIZATION(VoidDesc)
 
     template <class Archive>
-    void loadSave(SerializationTask task, Archive& ar, SolidDesc& data)
+    void loadSave(SerializationTask task, Archive& ar, ElasticSolidDesc& data)
     {
-        SolidDesc defaultObject;
+        ElasticSolidDesc defaultObject;
         auto scope = getSerializationScope(task, ar);
-        scope.addMember(Id_Solid_Energy, data._energy, defaultObject._energy);
+        scope.addMember(Id_ElasticSolid_Energy, data._energy, defaultObject._energy);
     }
-    REGISTER_SERIALIZED_TYPE(SolidDesc, Id_ObjectType_Solid)
-    SPLIT_SERIALIZATION(SolidDesc)
+    REGISTER_SERIALIZED_TYPE(ElasticSolidDesc, Id_ObjectType_ElasticSolid)
+    SPLIT_SERIALIZATION(ElasticSolidDesc)
 
     template <class Archive>
     void loadSave(SerializationTask task, Archive& ar, RigidSolidDesc& data)

@@ -484,7 +484,7 @@ struct Creature
     }
 };
 
-struct Solid
+struct ElasticSolid
 {
     float energy;
 
@@ -718,7 +718,7 @@ struct Cell
 
 union ObjectTypeData
 {
-    Solid solid;
+    ElasticSolid elasticSolid;
     Fluid fluid;
     FreeCell freeCell;
     Cell cell;
@@ -760,7 +760,7 @@ struct alignas(32) Object
     __device__ __inline__ void setDetached(bool value) { flags = value ? (flags | 2) : (flags & ~2); }
     __device__ __inline__ void setSticky(bool value) { flags = value ? (flags | 4) : (flags & ~4); }
 
-    __device__ __inline__ bool isSolid() const { return type == ObjectType_Solid || type == ObjectType_RigidSolid; }
+    __device__ __inline__ bool isSolid() const { return type == ObjectType_ElasticSolid || type == ObjectType_RigidSolid; }
 
     ObjectTypeData typeData;
 
@@ -794,8 +794,8 @@ struct alignas(32) Object
             return typeData.cell.getEnergy();
         } else if (type == ObjectType_FreeCell) {
             return typeData.freeCell.energy;
-        } else if (type == ObjectType_Solid) {
-            return typeData.solid.energy;
+        } else if (type == ObjectType_ElasticSolid) {
+            return typeData.elasticSolid.energy;
         } else if (type == ObjectType_RigidSolid) {
             return typeData.rigidSolid.energy;
         } else if (type == ObjectType_Fluid) {
@@ -917,7 +917,7 @@ struct __align__(8) LightObject
     __device__ __inline__ int detached() const { return (flags >> 1) & 1; }
     __device__ __inline__ bool isSticky() const { return flags & 4; }
 
-    __device__ __inline__ bool isSolid() const { return type == ObjectType_Solid || type == ObjectType_RigidSolid; }
+    __device__ __inline__ bool isSolid() const { return type == ObjectType_ElasticSolid || type == ObjectType_RigidSolid; }
 
     __device__ __inline__ void initFrom(Object* object)
     {

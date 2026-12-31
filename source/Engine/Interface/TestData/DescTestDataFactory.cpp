@@ -10,7 +10,7 @@
 std::vector<DescTestDataFactory::ObjectParameter> DescTestDataFactory::getAllObjectParameters() const
 {
     return {
-        ObjectParameter{ObjectType_Solid},
+        ObjectParameter{ObjectType_ElasticSolid},
         ObjectParameter{ObjectType_RigidSolid},
         ObjectParameter{ObjectType_Fluid},
         ObjectParameter{ObjectType_FreeCell},
@@ -49,8 +49,8 @@ std::vector<DescTestDataFactory::ObjectParameter> DescTestDataFactory::getAllObj
 ObjectDesc DescTestDataFactory::createNonDefaultObjectDesc(ObjectParameter objectParameter) const
 {
     switch (objectParameter.objectType) {
-    case ObjectType_Solid:
-        return ObjectDesc().pos({0.5f, 0.8f}).vel({-0.3f, 0.7f}).color(3).isStatic(true).type(SolidDesc().energy(42.0f));
+    case ObjectType_ElasticSolid:
+        return ObjectDesc().pos({0.5f, 0.8f}).vel({-0.3f, 0.7f}).color(3).isStatic(true).type(ElasticSolidDesc().energy(42.0f));
     case ObjectType_RigidSolid:
         return ObjectDesc().pos({0.5f, 0.8f}).vel({-0.3f, 0.7f}).color(3).isStatic(true).type(RigidSolidDesc().energy(42.0f));
     case ObjectType_Fluid:

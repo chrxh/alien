@@ -22,12 +22,14 @@ uniform float zoom;
 uniform float radius;
 uniform vec2 viewportSize;
 
+const int ObjectType_RigidSolid = 4;
+
 void main()
 {
     vColor = aColor;
-    // Unpack cellType (bits 0-7) and objectType (bits 8-15)
+    // Unpack cellType (bits 0-7), objectType (bits 8-15) and isRigid (bit 17)
     vCellType = aState & 0xFF;
-    vObjectType = (aState >> 8) & 0xFF;
+    vObjectType = ((aState >> 17) & 1) == 1 ? ObjectType_RigidSolid : (aState >> 8) & 0xFF;
     vWorldPos = aPos.xy;
     
     // Transform world position to normalized device coordinates

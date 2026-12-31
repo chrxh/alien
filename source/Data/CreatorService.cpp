@@ -362,7 +362,7 @@ ContentDesc CreatorService::createPatternFromImage(RgbImage const& image, RealVe
                                                  .pos({toFloat(x) + xOffset, toFloat(y)})
                                                  .color(getMatchedColor(color, customizationColors))
                                                  .isStatic(false)
-                                                 .type(SolidDesc()));
+                                                 .type(ElasticSolidDesc()));
             }
         }
     }
@@ -449,6 +449,6 @@ ObjectTypeDesc CreatorService::getObjectTypeDesc(ObjectProperties const& propert
     case CreationMaterial_RigidSolid:
         return RigidSolidDesc().energy(properties._energy);
     default:
-        return SolidDesc().energy(properties._energy);
+        return ElasticSolidDesc().energy(properties._energy);
     }
 }

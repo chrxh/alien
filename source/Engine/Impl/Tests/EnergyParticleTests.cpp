@@ -272,10 +272,11 @@ TEST_F(EnergyParticleTests, noParticleAbsorptionForStaticFreeCells)
 
 TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenSolids_fromLeft)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(SolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(2);
@@ -291,10 +292,11 @@ TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenSolids_fromLeft)
 
 TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenSolids_fromRight)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(SolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({101.5f, 100.0f}).vel({-1.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({101.5f, 100.0f}).vel({-1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(2);
@@ -312,8 +314,8 @@ TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenStaticSolids)
 {
     auto data = ContentDesc()
                     .addObjects(
-                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).isStatic(true).type(SolidDesc()),
-                         ObjectDesc().id(2).pos({100.0f, 101.5f}).isStatic(true).type(SolidDesc())})
+                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).isStatic(true).type(ElasticSolidDesc()),
+                         ObjectDesc().id(2).pos({100.0f, 101.5f}).isStatic(true).type(ElasticSolidDesc())})
                     .addConnection(1, 2)
                     .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
@@ -329,10 +331,11 @@ TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenStaticSolids)
 
 TEST_F(EnergyParticleTests, particleBouncesOffConnectionAtWorldBoundary_fromLeft)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({0.0f, 98.5f}).type(SolidDesc()), ObjectDesc().id(2).pos({0.0f, 101.5f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({998.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({0.0f, 98.5f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({0.0f, 101.5f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({998.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(2);
@@ -348,10 +351,11 @@ TEST_F(EnergyParticleTests, particleBouncesOffConnectionAtWorldBoundary_fromLeft
 
 TEST_F(EnergyParticleTests, particleBouncesOffConnectionAtWorldBoundary_fromRight)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({0.0f, 98.5f}).type(SolidDesc()), ObjectDesc().id(2).pos({0.0f, 101.5f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({1.5f, 100.0f}).vel({-1.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({0.0f, 98.5f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({0.0f, 101.5f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({1.5f, 100.0f}).vel({-1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(2);
@@ -369,8 +373,8 @@ TEST_F(EnergyParticleTests, particleBouncesOffConnectionBetweenMovingNonStaticSo
 {
     auto data = ContentDesc()
                     .addObjects(
-                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).vel({0.4f, 0.0f}).isStatic(false).type(SolidDesc()),
-                         ObjectDesc().id(2).pos({100.0f, 101.5f}).vel({0.4f, 0.0f}).isStatic(false).type(SolidDesc())})
+                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).vel({0.4f, 0.0f}).isStatic(false).type(ElasticSolidDesc()),
+                         ObjectDesc().id(2).pos({100.0f, 101.5f}).vel({0.4f, 0.0f}).isStatic(false).type(ElasticSolidDesc())})
                     .addConnection(1, 2)
                     .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
@@ -393,8 +397,8 @@ TEST_F(EnergyParticleTests, particleIsPushedByConnectionBetweenMovingNonStaticSo
 {
     auto data = ContentDesc()
                     .addObjects(
-                        {ObjectDesc().id(1).pos({99.8f, 98.5f}).vel({0.4f, 0.0f}).isStatic(false).type(SolidDesc()),
-                         ObjectDesc().id(2).pos({99.8f, 101.5f}).vel({0.4f, 0.0f}).isStatic(false).type(SolidDesc())})
+                        {ObjectDesc().id(1).pos({99.8f, 98.5f}).vel({0.4f, 0.0f}).isStatic(false).type(ElasticSolidDesc()),
+                         ObjectDesc().id(2).pos({99.8f, 101.5f}).vel({0.4f, 0.0f}).isStatic(false).type(ElasticSolidDesc())})
                     .addConnection(1, 2)
                     .energies({EnergyDesc().pos({100.5f, 100.0f}).vel({0.0f, 0.0f}).energy(10.0f)});
 
@@ -410,10 +414,11 @@ TEST_F(EnergyParticleTests, particleIsPushedByConnectionBetweenMovingNonStaticSo
 
 TEST_F(EnergyParticleTests, particleBouncesOffDiagonalConnection)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({99.0f, 99.0f}).type(SolidDesc()), ObjectDesc().id(2).pos({101.0f, 101.0f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({99.0f, 99.0f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({101.0f, 101.0f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(2);
@@ -429,10 +434,11 @@ TEST_F(EnergyParticleTests, particleBouncesOffDiagonalConnection)
 
 TEST_F(EnergyParticleTests, fastParticleDoesNotTunnelThroughConnection)
 {
-    auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(SolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(SolidDesc())})
-                    .addConnection(1, 2)
-                    .energies({EnergyDesc().pos({97.5f, 100.0f}).vel({3.0f, 0.0f}).energy(10.0f)});
+    auto data =
+        ContentDesc()
+            .addObjects({ObjectDesc().id(1).pos({100.0f, 98.5f}).type(ElasticSolidDesc()), ObjectDesc().id(2).pos({100.0f, 101.5f}).type(ElasticSolidDesc())})
+            .addConnection(1, 2)
+            .energies({EnergyDesc().pos({97.5f, 100.0f}).vel({3.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(1);
@@ -447,7 +453,7 @@ TEST_F(EnergyParticleTests, fastParticleDoesNotTunnelThroughConnection)
 TEST_F(EnergyParticleTests, particlePassesUnconnectedSolid)
 {
     auto data = ContentDesc()
-                    .addObjects({ObjectDesc().id(1).pos({100.5f, 100.5f}).type(SolidDesc())})
+                    .addObjects({ObjectDesc().id(1).pos({100.5f, 100.5f}).type(ElasticSolidDesc())})
                     .energies({EnergyDesc().pos({99.5f, 100.5f}).vel({1.0f, 0.0f}).energy(10.0f)});
 
     _simulationFacade->setSimulationData(data);
@@ -485,7 +491,7 @@ TEST_F(EnergyParticleTests, particlePassesConnectionBetweenSolidAndStaticFreeCel
 {
     auto data = ContentDesc()
                     .addObjects(
-                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).isStatic(true).type(SolidDesc()),
+                        {ObjectDesc().id(1).pos({100.0f, 98.5f}).isStatic(true).type(ElasticSolidDesc()),
                          ObjectDesc().id(2).pos({100.0f, 101.5f}).isStatic(true).type(FreeCellDesc())})
                     .addConnection(1, 2)
                     .energies({EnergyDesc().pos({98.5f, 100.0f}).vel({1.0f, 0.0f}).energy(10.0f)});

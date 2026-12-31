@@ -208,7 +208,7 @@ TEST_F(RigidBodyTests, collisionConservesMomentumWithoutPenetration)
 
 TEST_F(RigidBodyTests, softObjectsPushBodyWithoutPenetration)
 {
-    for (auto const& type : std::vector<ObjectTypeDesc>{SolidDesc(), FreeCellDesc()}) {
+    for (auto const& type : std::vector<ObjectTypeDesc>{ElasticSolidDesc(), FreeCellDesc()}) {
         for (auto const& isStatic : {false, true}) {
             auto body = createRectangle({500.0f, 520.0f}, {40, 4});
             for (auto& object : body._objects) {
@@ -231,7 +231,7 @@ TEST_F(RigidBodyTests, softObjectsPushBodyWithoutPenetration)
                 auto relPos = softObject._pos - surfaceStart;
                 EXPECT_LT(surfaceDirection.x * relPos.y - surfaceDirection.y * relPos.x, 0.0f);
             }
-            auto mass = std::holds_alternative<SolidDesc>(type) ? 100.0f : 50.0f;
+            auto mass = std::holds_alternative<ElasticSolidDesc>(type) ? 100.0f : 50.0f;
             EXPECT_EQ(isStatic, calcVelocity(objects).y == 0);
             if (!isStatic) {
                 EXPECT_NEAR(mass * 0.8f, mass * calcVelocity(softObjects).y + 160.0f * calcVelocity(objects).y, mass * 0.8f * 0.1f);
@@ -327,7 +327,7 @@ TEST_F(RigidBodyTests, stickyObjectsAreNotConnectedToStaticBody)
 
 TEST_F(RigidBodyTests, drivenBodyCarriesSoftObjects)
 {
-    for (auto const& type : std::vector<ObjectTypeDesc>{SolidDesc(), FreeCellDesc()}) {
+    for (auto const& type : std::vector<ObjectTypeDesc>{ElasticSolidDesc(), FreeCellDesc()}) {
         auto body = createRectangle({500.0f, 508.0f}, {100, 4});
         for (auto& object : body._objects) {
             object._isStatic = true;
@@ -346,7 +346,7 @@ TEST_F(RigidBodyTests, drivenBodyCarriesSoftObjects)
 
 TEST_F(RigidBodyTests, bodyRotatesAroundSingleStaticObject)
 {
-    for (auto const& projectileType : std::vector<ObjectTypeDesc>{RigidSolidDesc(), SolidDesc(), FreeCellDesc()}) {
+    for (auto const& projectileType : std::vector<ObjectTypeDesc>{RigidSolidDesc(), ElasticSolidDesc(), FreeCellDesc()}) {
         auto wheel = createRectangle({500.0f, 500.0f}, {21, 5});
         auto& axle = wheel._objects.at(10 * 5 + 2);
         axle._isStatic = true;
@@ -369,7 +369,7 @@ TEST_F(RigidBodyTests, longBodyOnAxleIsStoppedByStaticSolid)
     auto bar = createRectangle({500.0f, 500.0f}, {601, 1});
     bar._objects.at(300)._isStatic = true;
     DescEditService::get().accelerate(bar, {0, 0}, 0.05f);
-    auto obstacle = createRectangle({790.0f, 502.0f}, {10, 3}, SolidDesc());
+    auto obstacle = createRectangle({790.0f, 502.0f}, {10, 3}, ElasticSolidDesc());
     for (auto& object : obstacle._objects) {
         object._isStatic = true;
     }
@@ -407,7 +407,7 @@ TEST_F(RigidBodyTests, staticBodyKeepsAngularVelocityAndDrivesOtherBody)
 
 TEST_F(RigidBodyTests, bodyIsStoppedByStaticObjects)
 {
-    for (auto const& type : std::vector<ObjectTypeDesc>{SolidDesc(), FreeCellDesc()}) {
+    for (auto const& type : std::vector<ObjectTypeDesc>{ElasticSolidDesc(), FreeCellDesc()}) {
         auto wall = createRectangle({520.0f, 500.0f}, {3, 40}, type);
         for (auto& object : wall._objects) {
             object._isStatic = true;

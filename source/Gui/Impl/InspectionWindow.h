@@ -37,7 +37,7 @@ private:
     void applyPendingSignalEntries(ExtendedObjectDesc& extendedObject);
 
     void processObjectNode(ObjectDesc& object);
-    void processSolidNode(ObjectDesc& object);
+    void processElasticSolidNode(ObjectDesc& object);
     void processRigidSolidNode(ObjectDesc& object);
     void processFluidNode(ObjectDesc& object);
     void processFreeCellNode(ObjectDesc& object);

@@ -96,7 +96,7 @@ namespace
     __inline__ __device__ void addObjectToStatistics(SimulationStatistics& statistics, ObjectType type, float energy)
     {
         auto warp = cg::coalesced_threads();
-        auto numSolidObjects = __popc(warp.ballot(type == ObjectType_Solid || type == ObjectType_RigidSolid));
+        auto numSolidObjects = __popc(warp.ballot(type == ObjectType_ElasticSolid || type == ObjectType_RigidSolid));
         auto numFluidObjects = __popc(warp.ballot(type == ObjectType_Fluid));
         auto numFreeCellObjects = __popc(warp.ballot(type == ObjectType_FreeCell));
         auto numCellObjects = __popc(warp.ballot(type == ObjectType_Cell));

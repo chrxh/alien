@@ -148,7 +148,7 @@ The switch **Show after startup** at the bottom decides whether the documentatio
 - **New simulation** (Ctrl+N) creates an empty world with a given width and height. **Energy** fills the external energy pool. With **Adopt parameters**, the simulation parameters of the current simulation are kept. The width, the height and **Energy** start with the values of the current simulation, and **Adopt parameters** keeps its last setting, which is on at first. **OK** replaces the current simulation without saving it. The new world contains no matter and no creatures, so it is not a good place to start, see [Getting started](getting-started.md).
 - **Save picture** renders the current view as a PNG file with the width and height you enter. The picture can be much larger than the screen, but the graphics card limits its maximum size.
 - **Mass operations** (Alt+H) randomizes properties such as energy, age or color of many objects at once.
-- **Image converter** (Alt+Y) turns an image file into a pattern of solid objects.
+- **Image converter** (Alt+Y) turns an image file into a pattern of elastic solids.
 - **Display settings** sets full screen mode, resolution, frame rate and the scaling of the user interface.
 - **Network settings** sets the server address. **Count me as active** decides whether ALIEN is counted among the active simulators shown in the **Browser**.
 

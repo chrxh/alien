@@ -16,13 +16,15 @@
 
 struct SerializationKey
 {
-    constexpr SerializationKey(int32_t id, char const* name = nullptr)
+    constexpr SerializationKey(int32_t id, char const* name = nullptr, char const* oldName = nullptr)
         : id(id)
         , name(name)
+        , oldName(oldName)
     {}
 
     int32_t id;
     char const* name;
+    char const* oldName;  // Is still accepted when loading from JSON
 };
 
 namespace cereal
@@ -40,6 +42,7 @@ namespace cereal
     { \
         static constexpr int32_t value = SerializationKey(Key).id; \
         static constexpr char const* name = SerializationKey(Key).name; \
+        static constexpr char const* oldName = SerializationKey(Key).oldName; \
     };
 
     // Attribute values

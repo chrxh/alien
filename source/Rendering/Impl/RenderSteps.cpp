@@ -566,21 +566,23 @@ void _CellTypeOverlayRenderStep::createCellTypeTextureAtlas(ImFont* labelFont)
 {
     // Create a texture atlas containing all cell type strings and object type strings
     // We'll arrange them in a vertical strip, one per row
-    // Rows 0-12: Cell types (Base, Depot, Sensor, etc.)
-    // Row 13: "Solid" (for ObjectType_Solid)
-    // Row 14: "Fluid" (for ObjectType_Fluid)
-    // Row 15: "Free Cell" (for ObjectType_FreeCell)
+    // Rows 0-13: Cell types (Base, Depot, Sensor, etc.)
+    // Row 14: "Elastic" (for ObjectType_ElasticSolid)
+    // Row 15: "Fluid" (for ObjectType_Fluid)
+    // Row 16: "Free Cell" (for ObjectType_FreeCell)
+    // Row 17: "Rigid" (for ObjectType_RigidSolid)
     float fontSize = 16.0f;  // Base font size for rendering
 
-    // Build combined list of labels: cell types + object types (Solid, Fluid, Free Cell)
+    // Build combined list of labels: cell types + object types (Elastic, Fluid, Free Cell, Rigid)
     std::vector<std::string> allLabels;
     for (auto const& cellTypeStr : Const::CellTypeStrings) {
         allLabels.push_back(cellTypeStr);
     }
-    // Add object type labels (only Solid, Fluid, and Free Cell, as Cell uses cell type names)
-    allLabels.push_back(Const::ObjectTypeStrings[ObjectType_Solid]);
+    // Add object type labels (all except Cell, which uses cell type names), the solids have short ones that fit between neighboring objects
+    allLabels.push_back("Elastic");
     allLabels.push_back(Const::ObjectTypeStrings[ObjectType_Fluid]);
     allLabels.push_back(Const::ObjectTypeStrings[ObjectType_FreeCell]);
+    allLabels.push_back("Rigid");
 
     int textureWidth = 512;   // Fixed width
     int textureHeight = 512;  // Fixed height, should be enough for all labels

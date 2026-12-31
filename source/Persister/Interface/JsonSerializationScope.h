@@ -412,7 +412,8 @@ namespace cereal
             auto found = false;
             [&]<size_t... Indices>(std::index_sequence<Indices...>) {
                 auto loadIfMatching = [&]<size_t Index>() {
-                    if (name != SerializedTypeId<std::variant_alternative_t<Index, T>>::name) {
+                    using Alternative = SerializedTypeId<std::variant_alternative_t<Index, T>>;
+                    if (name != Alternative::name && (!Alternative::oldName || name != Alternative::oldName)) {
                         return false;
                     }
                     auto& alternative = patch && value.index() == Index ? std::get<Index>(value) : value.template emplace<Index>();

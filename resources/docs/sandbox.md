@@ -18,18 +18,20 @@ Matter in the world consists of small round particles called **objects**. There 
 
 | Material | Description |
 | --- | --- |
-| **Solid** | Particles that are connected to each other and form elastic bodies such as rocks, walls or machines. Connections break when the force becomes too large. Solids block the view of sensor cells. |
-| **Rigid solid** | Like a solid, but the connected particles form a body that never deforms or breaks, for example a gear, see [Rigid bodies](#rigid-bodies). |
+| **Elastic solid** | Particles that are connected to each other and form elastic bodies such as rocks, walls or machines. Connections break when the force becomes too large. |
+| **Rigid solid** | Like an elastic solid, but the connected particles form a body that never deforms or breaks, for example a gear, see [Rigid bodies](#rigid-bodies). |
 | **Fluid** | Particles without connections that flow like a liquid or a gas. Fluids can glow. |
 | **Free cell** | Organic matter without a genome. Free cells serve as food for creatures and decay when their energy is too low. |
 | **Cell** | The building block of creatures. Cells have a genome, a small neural network and a cell type. They are not drawn by hand but grow from genomes. To add creatures, see [Place a ready-made creature](change-a-creature.md#place-a-ready-made-creature). |
 | **Energy particle** | Free energy that drifts through the world. Cells and free cells absorb energy particles on contact, but solids and fluids do not. |
 
+Elastic solids and rigid solids are both called **solids**. They block the view of sensor cells.
+
 Objects can be linked by **connections**, elastic bonds that break when they are stretched too far or when too much force acts on an object, see [Basic physics](#basic-physics). An object can have up to six connections. Objects that are connected, directly or through other objects, form a **network**, for example a rock or a creature. Many editing tools act on whole networks.
 
 Every object has a few basic properties:
 
-- **Color.** One of ten customization colors. Many simulation parameters can be set per color, so the color also affects how an object behaves. For example, solids of one color can be made more fragile than those of another color.
+- **Color.** One of ten customization colors. Many simulation parameters can be set per color, so the color also affects how an object behaves. For example, elastic solids of one color can be made more fragile than those of another color.
 - **Energy.** The energy of an object also determines its brightness.
 - **Stiffness.** How strongly the object resists the deformation of its connections.
 - **Static.** Static objects are not affected by forces, never age and never decay. They keep their current velocity, so they stay in place only if their velocity is zero. Use them for walls and anchors.
@@ -56,15 +58,15 @@ Choose one of the creation tools in the tool bar:
 | **Object network along a Bezier curve** | Like the line tool, but the points define a smooth curve. |
 | **Polygon-shaped object network** | Like the line tool, but the points define the outline of a filled polygon. |
 
-The option card of each tool sets the **Color**, the **Material** and the **Energy** of the new objects. Depending on the tool and the material, it also shows further settings: the size of the shape, the **Object distance** between neighboring objects, the **Stiffness** of solids and free cells, the **Glow** of fluids and the **Sticky** and **Static** checkboxes. With *Energy particles* as the material, the tools create free energy instead of matter.
+The option card of each tool sets the **Color**, the **Material** and the **Energy** of the new objects. Depending on the tool and the material, it also shows further settings: the size of the shape, the **Object distance** between neighboring objects, the **Stiffness** of elastic solids and free cells, the **Glow** of fluids and the **Sticky** and **Static** checkboxes. With *Energy particles* as the material, the tools create free energy instead of matter.
 
 Gravity comes from layers, so whether new objects fall depends on the world, see [Basic physics](#basic-physics). Building is easier while the simulation is paused, because nothing moves until you press **Space**.
 
-> **Tip:** The **Image converter** (**Alt+Y** or the **Pattern from image** button) turns an image file into a pattern of connected solid objects. Every pixel that is not almost black becomes one object, in the customization color that best matches its hue and saturation. The objects lie one unit apart, so an image of 300 x 200 pixels gives a pattern of about 300 x 200 units with up to 60,000 objects. Use a small image, because a photo with millions of pixels creates millions of objects. The pattern appears in the middle of the view and is selected. This is a quick way to bring logos or drawings into a world.
+> **Tip:** The **Image converter** (**Alt+Y** or the **Pattern from image** button) turns an image file into a pattern of connected elastic solids. Every pixel that is not almost black becomes one object, in the customization color that best matches its hue and saturation. The objects lie one unit apart, so an image of 300 x 200 pixels gives a pattern of about 300 x 200 units with up to 60,000 objects. Use a small image, because a photo with millions of pixels creates millions of objects. The pattern appears in the middle of the view and is selected. This is a quick way to bring logos or drawings into a world.
 
 ## Rigid bodies
 
-Connected **rigid solids** move as one body. The body collides with other rigid bodies, solids, free cells and cells at its surface, so gears can drive each other with their teeth or pull an elastic belt. Fluids act on it with their pressure, so a wheel with blades can scoop them up. The **Static** property of its particles determines how it moves:
+Connected **rigid solids** move as one body. The body collides with other rigid bodies, elastic solids, free cells and cells at its surface, so gears can drive each other with their teeth or pull an elastic belt. Fluids act on it with their pressure, so a wheel with blades can scoop them up. The **Static** property of its particles determines how it moves:
 
 - **No static particle.** The body moves and rotates freely.
 - **One static particle.** This particle is the axle. The body only rotates around it.
@@ -125,9 +127,9 @@ A few simulation parameters determine how matter behaves. They are set in the **
 These parameters shape the behavior of matter:
 
 - **Friction** slows down the motion of objects, but not of energy particles. Without friction, objects keep moving forever.
-- **Maximum force** and **Maximum distance** decide when connections break. If the force on an object exceeds the maximum force, the object loses all its connections with a certain probability per time step. A connection that is stretched beyond the maximum distance breaks. Low values make solids fragile.
-- **Rigidity of solids** makes connected solids move more like rigid bodies.
-- **Pressure**, **Viscosity** and **Smoothing length** control how neighboring objects push each other apart and even out their velocities. They shape the flow of fluids, but they also act when solids, free cells and cells collide.
+- **Maximum force** and **Maximum distance** decide when connections break. If the force on an object exceeds the maximum force, the object loses all its connections with a certain probability per time step. A connection that is stretched beyond the maximum distance breaks. Low values make elastic solids fragile.
+- **Rigidity of solids** makes connected elastic solids move more like rigid bodies.
+- **Pressure**, **Viscosity** and **Smoothing length** control how neighboring objects push each other apart and even out their velocities. They shape the flow of fluids, but they also act when elastic solids, free cells and cells collide.
 - There is no gravity parameter. Gravity, wind and currents come from **layers**, areas of the world with parameters of their own. A layer with a *Linear* force field pushes the objects and energy particles in its area in one direction, but not static objects. *Evolution/Presets/Hanging Garden/Base* creates its gravity this way.
 
 In a world without gravity, you can add it yourself:

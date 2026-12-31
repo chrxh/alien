@@ -91,7 +91,7 @@ TEST_F(StatisticsTests, objectStatistics)
                     .addCreature({ObjectDesc().id(1)}, CreatureDesc().lineageId(42), GenomeDesc())
                     .addObjects(
                         {ObjectDesc().id(2).pos({10.0f, 0.0f}).type(FreeCellDesc().energy(200.0f)),
-                         ObjectDesc().id(3).pos({20.0f, 0.0f}).type(SolidDesc().energy(400.0f))})
+                         ObjectDesc().id(3).pos({20.0f, 0.0f}).type(ElasticSolidDesc().energy(400.0f))})
                     .energies({EnergyDesc().id(4).pos({30.0f, 0.0f}).energy(300.0f)});
 
     _simulationFacade->setSimulationData(data);

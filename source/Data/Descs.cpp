@@ -227,8 +227,8 @@ ObjectDesc ObjectDesc::id(uint64_t id)
 
 ObjectType ObjectDesc::getObjectType() const
 {
-    if (std::holds_alternative<SolidDesc>(_type)) {
-        return ObjectType_Solid;
+    if (std::holds_alternative<ElasticSolidDesc>(_type)) {
+        return ObjectType_ElasticSolid;
     } else if (std::holds_alternative<FluidDesc>(_type)) {
         return ObjectType_Fluid;
     } else if (std::holds_alternative<FreeCellDesc>(_type)) {
@@ -241,14 +241,14 @@ ObjectType ObjectDesc::getObjectType() const
     CHECK(false);
 }
 
-SolidDesc& ObjectDesc::getSolidRef()
+ElasticSolidDesc& ObjectDesc::getElasticSolidRef()
 {
-    return std::get<SolidDesc>(_type);
+    return std::get<ElasticSolidDesc>(_type);
 }
 
-SolidDesc const& ObjectDesc::getSolidRef() const
+ElasticSolidDesc const& ObjectDesc::getElasticSolidRef() const
 {
-    return std::get<SolidDesc>(_type);
+    return std::get<ElasticSolidDesc>(_type);
 }
 
 RigidSolidDesc& ObjectDesc::getRigidSolidRef()

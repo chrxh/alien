@@ -235,7 +235,7 @@ TEST_F(DataTransferTests, spawningPointWithBoundConstructor)
 TEST_F(DataTransferTests, setSimulationData_keepIdsStable)
 {
     auto data = ContentDesc()
-                    .objects({ObjectDesc().id(0).type(SolidDesc()), ObjectDesc().id(1).type(FreeCellDesc())})
+                    .objects({ObjectDesc().id(0).type(ElasticSolidDesc()), ObjectDesc().id(1).type(FreeCellDesc())})
                     .energies({EnergyDesc().id(2), EnergyDesc().id(3)});
     data.addCreature({ObjectDesc().id(5)}, CreatureDesc().id(4), GenomeDesc());
     data.addCreature({ObjectDesc().id(6)}, CreatureDesc().id(5), GenomeDesc());
@@ -473,7 +473,7 @@ TEST_F(DataTransferTests, getInspectedSimulationData)
 TEST_F(DataTransferTests, adaptIdGenerator_objects)
 {
     auto constexpr HighId = 1000000;
-    auto data = ContentDesc().objects({ObjectDesc().id(HighId).type(SolidDesc())});
+    auto data = ContentDesc().objects({ObjectDesc().id(HighId).type(ElasticSolidDesc())});
     _simulationFacade->setSimulationData(data);
 
     NumberGenerator::get().setIds({1});

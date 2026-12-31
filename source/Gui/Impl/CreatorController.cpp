@@ -387,7 +387,7 @@ void CreatorController::validateAndCorrect()
 {
     _parameters.energy = std::max(0.0f, _parameters.energy);
     _parameters.stiffness = std::min(1.0f, std::max(0.0f, _parameters.stiffness));
-    _parameters.material = std::clamp(_parameters.material, static_cast<int>(CreationMaterial_Solid), CreationMaterial_Count - 1);
+    _parameters.material = std::clamp(_parameters.material, static_cast<int>(CreationMaterial_ElasticSolid), CreationMaterial_Count - 1);
     _parameters.objectDistance = std::min(10.0f, std::max(0.5f, _parameters.objectDistance));
     _parameters.rectHorizontalObjects = std::max(1, _parameters.rectHorizontalObjects);
     _parameters.rectVerticalObjects = std::max(1, _parameters.rectVerticalObjects);

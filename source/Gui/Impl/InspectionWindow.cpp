@@ -83,8 +83,8 @@ namespace
     ObjectTypeDesc createObjectTypeDesc(ObjectType type)
     {
         switch (type) {
-        case ObjectType_Solid:
-            return SolidDesc();
+        case ObjectType_ElasticSolid:
+            return ElasticSolidDesc();
         case ObjectType_RigidSolid:
             return RigidSolidDesc();
         case ObjectType_Fluid:
@@ -368,8 +368,8 @@ void _InspectionWindow::processObject(ExtendedObjectDesc& extendedObject)
         table.next();
 
         switch (object.getObjectType()) {
-        case ObjectType_Solid:
-            processSolidNode(object);
+        case ObjectType_ElasticSolid:
+            processElasticSolidNode(object);
             table.next();
             break;
         case ObjectType_RigidSolid:
@@ -741,15 +741,15 @@ void _InspectionWindow::processObjectNode(ObjectDesc& object)
     AlienGui::EndTreeNode();
 }
 
-void _InspectionWindow::processSolidNode(ObjectDesc& object)
+void _InspectionWindow::processElasticSolidNode(ObjectDesc& object)
 {
-    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Solid").rank(AlienGui::TreeNodeRank::High).defaultOpen(false))) {
-        processPropertiesSubNode("Solid", [&] {
-            auto& solid = object.getSolidRef();
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Elastic solid").rank(AlienGui::TreeNodeRank::High).defaultOpen(false))) {
+        processPropertiesSubNode("ElasticSolid", [&] {
+            auto& elasticSolid = object.getElasticSolidRef();
             AlienGui::InputFloat(
                 AlienGui::InputFloatParameters().name("Energy").format("%.2f").textWidth(TextWidth).tooltip(
-                    EntityAttributeHelp::get(EntityAttribute::SolidEnergy)),
-                solid._energy);
+                    EntityAttributeHelp::get(EntityAttribute::ElasticSolidEnergy)),
+                elasticSolid._energy);
         });
     }
     AlienGui::EndTreeNode();

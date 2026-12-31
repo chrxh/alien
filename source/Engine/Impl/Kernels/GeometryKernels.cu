@@ -363,7 +363,7 @@ cudaExtractObjectData(SimulationData data, ObjectVertexData* objectData, uint64_
         }
 
         // Pack cellType (bits 0-7), objectType (bits 8-15), isIsolatedOrTail (bit 16) and isRigid (bit 17) into state field
-        auto renderedType = object->isSolid() ? ObjectType_Solid : object->type;
+        auto renderedType = object->isSolid() ? ObjectType_ElasticSolid : object->type;
         auto isRigid = object->type == ObjectType_RigidSolid ? 1 : 0;
         objectData[idx].state = cellType | (renderedType << 8) | (isIsolatedOrTail << 16) | (isRigid << 17);
         objectData[idx].highlightIntensity = highlightIntensity;

@@ -40,6 +40,8 @@
 
 **Edit mode.** The mode in which the mouse selects, creates and changes objects. It is switched on and off with **Alt+E**.
 
+**Elastic solid.** Particles that are connected to each other and form elastic bodies such as rocks and walls.
+
 **Energy particle.** Free energy that drifts through the world. Cells and free cells absorb it on contact. In a cell it becomes raw energy.
 
 **Energy reserve.** Energy that a constructor cell holds for construction, shown as **Reserved energy** in the inspection window. The constructor spends it before its usable energy. It is filled by the external energy pool and by the constructor that built the cell, if that constructor's **Provide energy** is set to *Transitive cells*.
@@ -90,7 +92,7 @@
 
 **Normal energy.** The reference energy of a cell, 100 by default. Building a cell costs this amount.
 
-**Object.** Any particle of matter: a solid, a rigid solid, a fluid, a free cell or a cell.
+**Object.** Any particle of matter: an elastic solid, a rigid solid, a fluid, a free cell or a cell.
 
 **Offspring.** A creature built by another creature.
 
@@ -122,7 +124,7 @@
 
 **Snapshot.** A simulation saved after it has run for a while, to show what has grown or evolved. In the **Featured** workspace, the folder *Evolution/Results* holds snapshots of the presets, and the scenes in *Artwork* have a *Snapshot* next to their *Initial* world. See [Choose a world](watch-a-world.md#choose-a-world).
 
-**Solid.** Particles that are connected to each other and form elastic bodies such as rocks and walls.
+**Solid.** An elastic solid or a rigid solid.
 
 **Spawning point.** A place marked by a circle that builds creatures again and again from a list of genomes, with energy from the external energy pool. It is created in the genome editor with **Create spawning point** and inspected with **Alt+S** in edit mode. See [Spawning points](energy.md#spawning-points).
 

@@ -72,7 +72,7 @@ protected:
             auto baseId = _nextSolidId;
             _nextSolidId += count;
             for (int i = 0; i < count; ++i) {
-                data._objects.emplace_back(ObjectDesc().id(baseId + i).pos({startPos.x + i, startPos.y}).type(SolidDesc()));
+                data._objects.emplace_back(ObjectDesc().id(baseId + i).pos({startPos.x + i, startPos.y}).type(ElasticSolidDesc()));
             }
             for (int i = 0; i < count - 1; ++i) {
                 data.addConnection(baseId + i, baseId + i + 1);
@@ -107,7 +107,7 @@ TEST_F(SensorTests_NarrowWorld, detectSolid_moreThanOneWorldSizeAway)
         CreatureDesc().id(0));
     data.addConnection(1, 2);
     for (int i = 0; i < 40; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(10 + i).pos({20.0f, 110.0f + i}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(10 + i).pos({20.0f, 110.0f + i}).type(ElasticSolidDesc()));
     }
 
     _simulationFacade->setSimulationData(data);
@@ -549,7 +549,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayBlockedBySolidObjects_solidF
 
     // Add a wall between sensor and target that is wider than the target (to block the ray)
     for (int i = 0; i < 30; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({85.0f + i, 50.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({85.0f + i, 50.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 29; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -582,7 +582,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayBlockedBySolidObjects_solidN
 
     // Add solid cells between sensor and target (to block the ray)
     for (int i = 0; i < 10; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.5f + i, 99.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.5f + i, 99.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 9; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -615,7 +615,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayBlockedBySolidObjects_solidN
 
     // Add solid cells between sensor and target (to block the ray)
     for (int i = 0; i < 10; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.5f + i, 99.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.5f + i, 99.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 9; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -648,7 +648,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayNotBlockedBySolidObjects_beh
 
     // Add solid cells behind sensor and target
     for (int i = 0; i < 10; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.0f + i, 5.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.0f + i, 5.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 9; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -682,7 +682,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayNotBlockedBySolidObjects_dif
 
     // Add solid cells behind sensor and target
     for (int i = 0; i < 10; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.0f + i, 150.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({95.0f + i, 150.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 9; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -717,7 +717,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayNotBlockedBySolidObjects_alo
 
     // Add a wall that runs alongside the line of sight and shares occupancy grid tiles with it
     for (int i = 0; i < 50; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({97.0f, 95.0f - toFloat(i)}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(50 + i).pos({97.0f, 95.0f - toFloat(i)}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 49; ++i) {
         data.addConnection(50 + i, 50 + i + 1);
@@ -748,7 +748,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, rayNotBlockedBySolidObjects_tou
                     .addConnection(1, 2);
 
     // Add a solid cell touching the sensor on the side that faces away from the target
-    data._objects.emplace_back(ObjectDesc().id(50).pos({100.0f, 100.5f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(50).pos({100.0f, 100.5f}).type(ElasticSolidDesc()));
 
     addDetectionTargets(data, GetParam(), {98.0f, 20.0f}, 10);
 
@@ -1140,7 +1140,7 @@ TEST_P(SensorTests_AllDetectionModesExceptSolid, relocation_targetBlocked)
     // Add solid cells between sensor and target to block the ray
     actualData = _simulationFacade->getSimulationData();
     for (int i = 0; i < 30; ++i) {
-        actualData._objects.emplace_back(ObjectDesc().id(5000 + i).pos({85.0f + i, 70.0f}).type(SolidDesc()));
+        actualData._objects.emplace_back(ObjectDesc().id(5000 + i).pos({85.0f + i, 70.0f}).type(ElasticSolidDesc()));
     }
     for (int i = 0; i < 29; ++i) {
         actualData.addConnection(5000 + i, 5000 + i + 1);
@@ -1250,7 +1250,7 @@ TEST_F(SensorTests, detectSolid_wallDistanceAndAngleAreExact)
         CreatureDesc().id(0));
     data.addConnection(1, 2);
     for (int i = 0; i < 81; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({60.0f + toFloat(i), 120.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({60.0f + toFloat(i), 120.0f}).type(ElasticSolidDesc()));
     }
 
     _simulationFacade->setSimulationData(data);
@@ -1281,7 +1281,7 @@ TEST_F(SensorTests, detectSolid_wallBeyondWorldBoundary)
         CreatureDesc().id(0));
     data.addConnection(1, 2);
     for (int i = 0; i < 81; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({460.0f + toFloat(i), 10.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({460.0f + toFloat(i), 10.0f}).type(ElasticSolidDesc()));
     }
 
     _simulationFacade->setSimulationData(data);
@@ -1315,7 +1315,7 @@ TEST_F(SensorTests, detectSolid_gapInWallIsVisible)
         if (x > 95.0f && x < 105.0f) {
             continue;
         }
-        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({x, 120.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({x, 120.0f}).type(ElasticSolidDesc()));
     }
 
     _simulationFacade->setSimulationData(data);
@@ -1343,7 +1343,7 @@ TEST_F(SensorTests, detectSolid_solidCloseToSensor)
         CreatureDesc().id(0));
     data.addConnection(1, 2);
     for (int i = 0; i < 21; ++i) {
-        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({90.0f + toFloat(i), 97.0f}).type(SolidDesc()));
+        data._objects.emplace_back(ObjectDesc().id(1000 + i).pos({90.0f + toFloat(i), 97.0f}).type(ElasticSolidDesc()));
     }
 
     _simulationFacade->setSimulationData(data);
@@ -1370,7 +1370,7 @@ TEST_F(SensorTests, detectSolid_solidTouchingSensor)
         },
         CreatureDesc().id(0));
     data.addConnection(1, 2);
-    data._objects.emplace_back(ObjectDesc().id(1000).pos({100.0f, 99.5f}).type(SolidDesc()));
+    data._objects.emplace_back(ObjectDesc().id(1000).pos({100.0f, 99.5f}).type(ElasticSolidDesc()));
 
     _simulationFacade->setSimulationData(data);
     _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
@@ -1885,7 +1885,7 @@ TEST_F(SensorTests, detectCreature_ignoreSolidObjects)
     // Add solid cells (should be ignored)
     for (int i = 0; i < 10; ++i) {
         for (int j = 0; j < 10; ++j) {
-            data._objects.emplace_back(ObjectDesc().pos({100.0f + toFloat(i), 50.0f + toFloat(j)}).type(SolidDesc()));
+            data._objects.emplace_back(ObjectDesc().pos({100.0f + toFloat(i), 50.0f + toFloat(j)}).type(ElasticSolidDesc()));
         }
     }
 

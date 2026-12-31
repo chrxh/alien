@@ -131,10 +131,10 @@ TEST_F(DescEditServiceTests, reconnectObjects_noCrossingConnections)
 {
     // Arrange: 4 objects in a square where diagonals would cross
     auto desc = ContentDesc().objects({
-        ObjectDesc().pos({0.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({0.0f, 1.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 1.0f}).type(SolidDesc()),
+        ObjectDesc().pos({0.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({0.0f, 1.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 1.0f}).type(ElasticSolidDesc()),
     });
 
     // Act: reconnect with distance that includes diagonals (sqrt(2) ~ 1.414)
@@ -148,15 +148,15 @@ TEST_F(DescEditServiceTests, reconnectObjects_noCrossingConnections_largerGrid)
 {
     // Arrange: 3x3 grid of objects
     auto desc = ContentDesc().objects({
-        ObjectDesc().pos({0.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({2.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({0.0f, 1.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 1.0f}).type(SolidDesc()),
-        ObjectDesc().pos({2.0f, 1.0f}).type(SolidDesc()),
-        ObjectDesc().pos({0.0f, 2.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 2.0f}).type(SolidDesc()),
-        ObjectDesc().pos({2.0f, 2.0f}).type(SolidDesc()),
+        ObjectDesc().pos({0.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({2.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({0.0f, 1.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 1.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({2.0f, 1.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({0.0f, 2.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 2.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({2.0f, 2.0f}).type(ElasticSolidDesc()),
     });
 
     // Act: reconnect with distance that includes diagonals
@@ -170,10 +170,10 @@ TEST_F(DescEditServiceTests, reconnectObjects_adjacentConnectionsStillCreated)
 {
     // Arrange: 4 objects in a square
     auto desc = ContentDesc().objects({
-        ObjectDesc().pos({0.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 0.0f}).type(SolidDesc()),
-        ObjectDesc().pos({0.0f, 1.0f}).type(SolidDesc()),
-        ObjectDesc().pos({1.0f, 1.0f}).type(SolidDesc()),
+        ObjectDesc().pos({0.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 0.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({0.0f, 1.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().pos({1.0f, 1.0f}).type(ElasticSolidDesc()),
     });
 
     // Act: reconnect with distance that only includes adjacent (not diagonals)
@@ -190,7 +190,7 @@ TEST_F(DescEditServiceTests, reconnectObjects_adjacentConnectionsStillCreated)
 
 TEST_F(DescEditServiceTests, scaleContent_unchangedSize_contentUntouched)
 {
-    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(SolidDesc())}).energies({EnergyDesc().id(2).pos({30.0f, 40.0f})});
+    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(ElasticSolidDesc())}).energies({EnergyDesc().id(2).pos({30.0f, 40.0f})});
     auto origDesc = desc;
 
     _service.scaleContent(desc, {100, 100}, {100, 100});
@@ -200,7 +200,7 @@ TEST_F(DescEditServiceTests, scaleContent_unchangedSize_contentUntouched)
 
 TEST_F(DescEditServiceTests, scaleContent_doubledWidth_contentDuplicatedHorizontally)
 {
-    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(SolidDesc())});
+    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(ElasticSolidDesc())});
 
     _service.scaleContent(desc, {100, 100}, {200, 100});
 
@@ -209,7 +209,7 @@ TEST_F(DescEditServiceTests, scaleContent_doubledWidth_contentDuplicatedHorizont
 
 TEST_F(DescEditServiceTests, scaleContent_doubledWidthAndHeight_contentDuplicatedFourTimes)
 {
-    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(SolidDesc())});
+    auto desc = ContentDesc().objects({ObjectDesc().id(1).pos({10.0f, 20.0f}).type(ElasticSolidDesc())});
 
     _service.scaleContent(desc, {100, 100}, {200, 200});
 
@@ -219,10 +219,10 @@ TEST_F(DescEditServiceTests, scaleContent_doubledWidthAndHeight_contentDuplicate
 TEST_F(DescEditServiceTests, scaleContent_reducedSize_protrudingObjectsRemoved)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({80.0f, 10.0f}).type(SolidDesc()),
-        ObjectDesc().id(3).pos({10.0f, 80.0f}).type(SolidDesc()),
-        ObjectDesc().id(4).pos({80.0f, 80.0f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({80.0f, 10.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(3).pos({10.0f, 80.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(4).pos({80.0f, 80.0f}).type(ElasticSolidDesc()),
     });
 
     _service.scaleContent(desc, {100, 100}, {50, 50});
@@ -233,8 +233,8 @@ TEST_F(DescEditServiceTests, scaleContent_reducedSize_protrudingObjectsRemoved)
 TEST_F(DescEditServiceTests, scaleContent_widerAndLowerSize_widthDuplicatedAndHeightClipped)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({10.0f, 80.0f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({10.0f, 80.0f}).type(ElasticSolidDesc()),
     });
 
     _service.scaleContent(desc, {100, 100}, {200, 50});
@@ -245,8 +245,8 @@ TEST_F(DescEditServiceTests, scaleContent_widerAndLowerSize_widthDuplicatedAndHe
 TEST_F(DescEditServiceTests, scaleContent_partiallyCoveredTile_objectsBeyondNewBorderRemoved)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({60.0f, 10.0f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({10.0f, 10.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({60.0f, 10.0f}).type(ElasticSolidDesc()),
     });
 
     _service.scaleContent(desc, {100, 100}, {150, 100});
@@ -431,8 +431,8 @@ TEST_F(DescEditServiceTests, scaleContent_creatureAcrossTorusBorder_reducedSizeK
 TEST_F(DescEditServiceTests, scaleContent_nonCreatureObjectsAcrossTorusBorder_stayConnected)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(1).pos({99.0f, 50.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({0.0f, 50.0f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({99.0f, 50.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({0.0f, 50.0f}).type(ElasticSolidDesc()),
     });
     desc.addConnection(1, 2, RealVector2D{100.0f, 50.0f});
 
@@ -448,7 +448,7 @@ TEST_F(DescEditServiceTests, getObjects_cellsOfCreatures_carryCreatureAndGenome)
     auto desc = ContentDesc()
                     .addCreature({ObjectDesc().id(1)}, CreatureDesc().id(10).generation(3), GenomeDesc().id(100).name("A"))
                     .addCreature({ObjectDesc().id(2), ObjectDesc().id(3)}, CreatureDesc().id(11).generation(5), GenomeDesc().id(101).name("B"));
-    desc.addObjects({ObjectDesc().id(4).type(SolidDesc())});
+    desc.addObjects({ObjectDesc().id(4).type(ElasticSolidDesc())});
     desc._energies.emplace_back(EnergyDesc().id(5));
 
     auto entities = _service.getObjects(desc);
@@ -478,8 +478,8 @@ TEST_F(DescEditServiceTests, getObjects_cellsOfCreatures_carryCreatureAndGenome)
 TEST_F(DescEditServiceTests, scaleContent_allObjectsInsideNewWorld)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(1).pos({99.0f, 50.0f}).type(SolidDesc()),
-        ObjectDesc().id(2).pos({0.0f, 50.0f}).type(SolidDesc()),
+        ObjectDesc().id(1).pos({99.0f, 50.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(2).pos({0.0f, 50.0f}).type(ElasticSolidDesc()),
     });
     desc.addConnection(1, 2, RealVector2D{100.0f, 50.0f});
 
@@ -498,8 +498,8 @@ TEST_F(DescEditServiceTests, scaleContent_idGeneratorBehindExistingIds_duplicate
 {
     auto desc = ContentDesc()
                     .objects({
-                        ObjectDesc().id(0).pos({10.0f, 10.0f}).type(SolidDesc()),
-                        ObjectDesc().id(1).pos({20.0f, 10.0f}).type(SolidDesc()),
+                        ObjectDesc().id(0).pos({10.0f, 10.0f}).type(ElasticSolidDesc()),
+                        ObjectDesc().id(1).pos({20.0f, 10.0f}).type(ElasticSolidDesc()),
                     })
                     .energies({EnergyDesc().id(2).pos({30.0f, 10.0f})});
     NumberGenerator::get().setIds(Ids());
@@ -514,8 +514,8 @@ TEST_F(DescEditServiceTests, scaleContent_idGeneratorBehindExistingIds_duplicate
 TEST_F(DescEditServiceTests, scaleContent_repeatedWidening_duplicatesGetUniqueIds)
 {
     auto desc = ContentDesc().objects({
-        ObjectDesc().id(5).pos({0.5f, 10.0f}).type(SolidDesc()),
-        ObjectDesc().id(6).pos({50.0f, 10.0f}).type(SolidDesc()),
+        ObjectDesc().id(5).pos({0.5f, 10.0f}).type(ElasticSolidDesc()),
+        ObjectDesc().id(6).pos({50.0f, 10.0f}).type(ElasticSolidDesc()),
     });
 
     NumberGenerator::get().setIds(Ids());
