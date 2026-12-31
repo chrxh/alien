@@ -54,6 +54,9 @@ namespace
             array.setMemory(reinterpret_cast<T*>(memory), size);
             memory += Heap::calcNumBytes<T>(size);
         });
+
+        auto numSharedBytes = sizeof(AttackerTarget) * data.attackerTargets.getSize();
+        data.softContacts.setMemory(reinterpret_cast<SoftContact*>(&data.attackerTargets.at(0)), toInt(numSharedBytes / sizeof(SoftContact)));
     }
 }
 

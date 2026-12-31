@@ -159,10 +159,12 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
 
         auto isObjectFluid = objectType == ObjectType_Fluid;
 
-        // Bitset: a fluid calculates the forces for both objects, the contacts between rigid bodies are resolved in RigidBodyProcessor
+        // Bitsets: a fluid calculates the forces for both objects, the contacts of rigid bodies are resolved in RigidBodyProcessor
         auto ignoredTypes = isObjectFluid ? 0 : 1 << ObjectType_Fluid;
+        auto typesWithoutForces = 1 << ObjectType_RigidSolid;
         if (objectType == ObjectType_RigidSolid) {
             ignoredTypes |= 1 << ObjectType_RigidSolid;
+            typesWithoutForces = ~0;
         }
 
         auto smoothingLength = isObjectFluid ? smoothingLength_base * 2.0f : smoothingLength_base;  // Use larger smoothing length for fluids
@@ -199,6 +201,11 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
 
         // For simplicity pressure = density, optimization: using the density from last time step
         auto pressurePerSquaredDensity = objectDensity / max(NEAR_ZERO, objectDensity * objectDensity);
+
+        auto canFuse = [&](LightObject const& other) {
+            return Math::length(objectVel - other.vel) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
+                && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic;
+        };
 
         auto records = data.objectGrid.getRecords();
         for (int scanIndex = toInt(warp.thread_rank()); scanIndex < scanLength * scanLength; scanIndex += warp.size()) {
@@ -250,6 +257,13 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                     continue;
                 }
 
+                if ((typesWithoutForces >> other.type) & 1) {
+                    if (!other.isStatic() && canFuse(other)) {
+                        ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
+                    }
+                    continue;
+                }
+
                 if (other.isStatic()) {
                     if (origDistance < localClosestFixedObjectDistance) {
                         localClosestFixedObjectIndex = otherObjectIndex;
@@ -296,8 +310,7 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
                         }
 
                         // Fusion
-                        if (Math::length(velDelta) >= cellFusionVelocity && objectNumConnections < MAX_OBJECT_CONNECTIONS
-                            && other.numConnections < MAX_OBJECT_CONNECTIONS && (objectIsSticky || other.isSticky()) && !objectIsStatic) {
+                        if (canFuse(other)) {
                             ObjectConnectionProcessor::scheduleAddConnectionPair(data, object, other.self);
                         }
                     }
@@ -325,7 +338,7 @@ __inline__ __device__ void ObjectProcessor::calcFluidForces_reconnectCells_corre
             float2 force = F_pressure * pressureFactor * density + F_other;
 
             // Calc forces only to the closest fixed object
-            if (closestFixedObject_shared != VALUE_NOT_SET_UINT64 && objectType != ObjectType_RigidSolid) {
+            if (closestFixedObject_shared != VALUE_NOT_SET_UINT64) {
                 auto closestFixedObject = objects.at(static_cast<uint32_t>(closestFixedObject_shared));
                 auto closestFixedObjectDistance = __uint_as_float(static_cast<uint32_t>(closestFixedObject_shared >> 32));
                 auto connectedToObject = false;

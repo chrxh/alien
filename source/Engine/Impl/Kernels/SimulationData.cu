@@ -47,6 +47,7 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     firstSensorDetections.init();
     attackerTargets.init();
     firstAttackerTargets.init();
+    softContacts.init();
     remainingObjects.init();
     remainingEnergies.init();
     remainingSpawningPoints.init();
@@ -163,6 +164,7 @@ void SimulationData::free()
     firstSensorDetections.free();
     attackerTargets.free();
     firstAttackerTargets.free();
+    softContacts.free();
     remainingObjects.free();
     remainingEnergies.free();
     remainingSpawningPoints.free();

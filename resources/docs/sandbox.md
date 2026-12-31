@@ -64,7 +64,7 @@ Gravity comes from layers, so whether new objects fall depends on the world, see
 
 ## Rigid bodies
 
-Connected **rigid solids** move as one body. The body pushes other rigid bodies and static solids away, so gears can drive each other with their teeth. The **Static** property of its particles determines how it moves:
+Connected **rigid solids** move as one body. The body collides with other rigid bodies, solids, free cells and cells at its surface, so gears can drive each other with their teeth or pull an elastic belt. Fluids act on it with their pressure, so a wheel with blades can scoop them up. The **Static** property of its particles determines how it moves:
 
 - **No static particle.** The body moves and rotates freely.
 - **One static particle.** This particle is the axle. The body only rotates around it.

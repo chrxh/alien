@@ -119,6 +119,28 @@ protected:
     }
 };
 
+TEST_F(AttackerTests, attackWhileTouchingRigidBody)
+{
+    auto data = createAttacker({100.0f, 100.0f});
+    data.add(createTargetCreature({100.0f, 103.0f}), false);
+    data.getObjectRef(100).getCellRef().rawEnergy(100.0f);
+    ContentDesc wall;
+    for (int i = 0; i < 20; ++i) {
+        wall._objects.emplace_back(ObjectDesc().pos({90.0f + toFloat(i), 99.4f}).isStatic(true).type(RigidSolidDesc()));
+    }
+    DescEditService::get().reconnectObjects(wall, 1.1f);
+    data.add(std::move(wall), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(TIMESTEPS_PER_CELL_FUNCTION);
+
+    auto actualData = _simulationFacade->getSimulationData();
+    auto actualAttacker = actualData.getObjectRef(1);
+    EXPECT_GT(actualAttacker._pos.y, 100.1f);
+    EXPECT_GT(actualAttacker.getCellRef()._neuralActivity._signals[Channels::AttackerSuccess], NEAR_ZERO);
+    EXPECT_LT(actualData.getObjectRef(100).getCellRef()._usableEnergy, 100.0f - NEAR_ZERO);
+}
+
 /**
  * Test: attackerMaxRawEnergyThreshold
  * The attacker should not attack when its rawEnergy exceeds the threshold (2.0f)

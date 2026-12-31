@@ -498,21 +498,29 @@ struct Solid
     uint32_t numCellsInCluster;
 };
 
-// Contact of an object with the surface of another rigid body or of a static solid
+// Contact of an object with the surface of another rigid body or of static objects
 struct RigidContact
 {
     static auto constexpr NoBody = -1;
 
     bool exists;
     bool active;
-    int otherBodyIndex;  // NoBody for static solids
+    int otherBodyIndex;  // NoBody for static objects
     float2 normal;       // Points to the object
     float2 otherRelPos;  // Relative to the pivot of the other body
-    float2 otherVel;     // For static solids
+    float2 otherVel;     // For static objects
     float gap;           // Negative if the bodies penetrate each other
     float impulse;
     float frictionImpulse;
     float correctionImpulse;
+};
+
+// Contacts of an object that belongs to no rigid body with the surfaces of the two closest rigid bodies
+struct SoftContact
+{
+    Object* object;
+    float2 correctionVel;
+    RigidContact contacts[2];  // The closest body comes last, so that its contact takes precedence
 };
 
 // Sums over the objects of a rigid body
@@ -550,7 +558,7 @@ struct RigidBody
     int numObjects;
     int numStaticObjects;
     int numOutdatedObjects;  // Objects whose frame does not fit to the object that represents the body
-    int numActiveContacts;
+    int contactWeight;  // Sum of all active contacts
 
     union
     {

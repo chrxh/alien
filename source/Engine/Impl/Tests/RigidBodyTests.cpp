@@ -206,22 +206,162 @@ TEST_F(RigidBodyTests, collisionConservesMomentumWithoutPenetration)
     }
 }
 
-TEST_F(RigidBodyTests, bodyRotatesAroundSingleStaticObject)
+TEST_F(RigidBodyTests, softObjectsPushBodyWithoutPenetration)
 {
-    auto wheel = createRectangle({500.0f, 500.0f}, {21, 5});
-    auto& axle = wheel._objects.at(10 * 5 + 2);
-    axle._isStatic = true;
-    auto projectile = createRectangle({508.0f, 480.0f}, {4, 4});
-    DescEditService::get().accelerate(projectile, {0, 0.3f}, 0);
-    auto data = ContentDesc().add(ContentDesc(wheel), false).add(ContentDesc(projectile), false);
+    for (auto const& type : std::vector<ObjectTypeDesc>{SolidDesc(), FreeCellDesc()}) {
+        for (auto const& isStatic : {false, true}) {
+            auto body = createRectangle({500.0f, 520.0f}, {40, 4});
+            for (auto& object : body._objects) {
+                object._isStatic = isStatic;
+            }
+            auto softBody = createRectangle({500.0f, 500.0f}, {10, 10}, type);
+            DescEditService::get().accelerate(softBody, {0, 0.8f}, 0);
+            auto data = ContentDesc().add(ContentDesc(body), false).add(ContentDesc(softBody), false);
+
+            _simulationFacade->setSimulationData(data);
+            _simulationFacade->calcTimesteps(100);
+
+            auto actualData = _simulationFacade->getSimulationData();
+            auto objects = getObjects(actualData, body);
+            auto softObjects = getObjects(actualData, softBody);
+            expectSameShape(body, objects);
+            auto surfaceStart = objects.front()._pos;
+            auto surfaceDirection = objects.at(39 * 4)._pos - surfaceStart;
+            for (auto const& softObject : softObjects) {
+                auto relPos = softObject._pos - surfaceStart;
+                EXPECT_LT(surfaceDirection.x * relPos.y - surfaceDirection.y * relPos.x, 0.0f);
+            }
+            auto mass = std::holds_alternative<SolidDesc>(type) ? 100.0f : 50.0f;
+            EXPECT_EQ(isStatic, calcVelocity(objects).y == 0);
+            if (!isStatic) {
+                EXPECT_NEAR(mass * 0.8f, mass * calcVelocity(softObjects).y + 160.0f * calcVelocity(objects).y, mass * 0.8f * 0.1f);
+            }
+        }
+    }
+}
+
+TEST_F(RigidBodyTests, softObjectsStayInsideRing)
+{
+    for (auto const& numObjects : {16, 40}) {
+        auto radius = toFloat(numObjects) / 6.283f;
+        ContentDesc ring;
+        for (int i = 0; i < numObjects; ++i) {
+            auto relPos = Math::unitVectorOfAngle(360.0f * toFloat(i) / toFloat(numObjects)) * radius;
+            ring._objects.emplace_back(ObjectDesc().pos(RealVector2D{500.0f, 500.0f} + relPos).type(RigidSolidDesc()));
+        }
+        DescEditService::get().reconnectObjects(ring, 1.1f);
+        ContentDesc softObject;
+        softObject._objects.emplace_back(ObjectDesc().pos({500.0f, 500.0f}).vel({0.3f, 0.1f}).type(FreeCellDesc()));
+        auto data = ContentDesc().add(ContentDesc(ring), false).add(ContentDesc(softObject), false);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->calcTimesteps(300);
+
+        auto actualData = _simulationFacade->getSimulationData();
+        auto actualSoftObject = getObjects(actualData, softObject).front();
+        EXPECT_LT(Math::length(actualSoftObject._pos - calcCenter(getObjects(actualData, ring))), radius - 0.5f);
+    }
+}
+
+TEST_F(RigidBodyTests, softObjectsBetweenBodiesTransferForces)
+{
+    auto floor = createRectangle({500.0f, 510.0f}, {40, 3});
+    for (auto& object : floor._objects) {
+        object._isStatic = true;
+    }
+    auto softBody = createRectangle({500.0f, 508.0f}, {20, 1}, FreeCellDesc());
+    auto body = createRectangle({500.0f, 501.0f}, {20, 10});
+    DescEditService::get().accelerate(body, {0, 0.2f}, 0);
+    auto data = ContentDesc().add(ContentDesc(floor), false).add(ContentDesc(softBody), false).add(ContentDesc(body), false);
 
     _simulationFacade->setSimulationData(data);
-    _simulationFacade->calcTimesteps(200);
+    for (int i = 0; i < 40; ++i) {
+        _simulationFacade->calcTimesteps(1);
+        auto objects = getObjects(_simulationFacade->getSimulationData(), body);
+        EXPECT_LT(calcCenter(objects).y + 4.5f, 509.0f - 2 * 0.8f + 0.4f);
+    }
+}
 
-    auto objects = getObjects(_simulationFacade->getSimulationData(), wheel);
-    expectSameShape(wheel, objects);
-    EXPECT_TRUE(approxCompare(axle._pos, objects.at(10 * 5 + 2)._pos, 0.001f));
-    EXPECT_GT(calcAngularVelocity(objects), 0.05f);
+TEST_F(RigidBodyTests, softObjectsDoNotWeakenContactsBetweenBodies)
+{
+    auto floor = createRectangle({500.0f, 510.0f}, {60, 3});
+    for (auto& object : floor._objects) {
+        object._isStatic = true;
+    }
+    auto body = createRectangle({500.0f, 505.0f}, {41, 3});
+    auto foot = createRectangle({500.0f, 507.5f}, {1, 2});
+    body.add(ContentDesc(foot), false);
+    DescEditService::get().reconnectObjects(body, 1.1f);
+    auto softBody = createRectangle({500.0f, 502.0f}, {41, 3}, FreeCellDesc());
+    DescEditService::get().accelerate(softBody, {0, 0.8f}, 0);
+    auto data = ContentDesc().add(ContentDesc(floor), false).add(ContentDesc(softBody), false).add(ContentDesc(body), false);
+
+    _simulationFacade->setSimulationData(data);
+    for (int i = 0; i < 20; ++i) {
+        _simulationFacade->calcTimesteps(1);
+        auto actualFoot = getObjects(_simulationFacade->getSimulationData(), foot);
+        EXPECT_LT(actualFoot.back()._pos.y, 509.0f - 0.8f + 0.3f);
+    }
+}
+
+TEST_F(RigidBodyTests, stickyObjectsAreNotConnectedToStaticBody)
+{
+    auto wall = createRectangle({500.0f, 505.0f}, {40, 3});
+    for (auto& object : wall._objects) {
+        object._isStatic = true;
+    }
+    auto softBody = createRectangle({500.0f, 500.0f}, {5, 5}, FreeCellDesc());
+    for (auto& object : softBody._objects) {
+        object._sticky = true;
+    }
+    DescEditService::get().accelerate(softBody, {0, 0.5f}, 0);
+    auto data = ContentDesc().add(ContentDesc(wall), false).add(ContentDesc(softBody), false);
+
+    _simulationFacade->setSimulationData(data);
+    _simulationFacade->calcTimesteps(50);
+
+    for (auto const& [origObject, object] : std::views::zip(wall._objects, getObjects(_simulationFacade->getSimulationData(), wall))) {
+        EXPECT_EQ(origObject._connections.size(), object._connections.size());
+    }
+}
+
+TEST_F(RigidBodyTests, drivenBodyCarriesSoftObjects)
+{
+    for (auto const& type : std::vector<ObjectTypeDesc>{SolidDesc(), FreeCellDesc()}) {
+        auto body = createRectangle({500.0f, 508.0f}, {100, 4});
+        for (auto& object : body._objects) {
+            object._isStatic = true;
+        }
+        DescEditService::get().accelerate(body, {0.2f, 0}, 0);
+        auto softBody = createRectangle({500.0f, 500.0f}, {10, 10}, type);
+        DescEditService::get().accelerate(softBody, {0, 0.2f}, 0);
+        auto data = ContentDesc().add(ContentDesc(body), false).add(ContentDesc(softBody), false);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->calcTimesteps(50);
+
+        EXPECT_GT(calcVelocity(getObjects(_simulationFacade->getSimulationData(), softBody)).x, 0.05f);
+    }
+}
+
+TEST_F(RigidBodyTests, bodyRotatesAroundSingleStaticObject)
+{
+    for (auto const& projectileType : std::vector<ObjectTypeDesc>{RigidSolidDesc(), SolidDesc(), FreeCellDesc()}) {
+        auto wheel = createRectangle({500.0f, 500.0f}, {21, 5});
+        auto& axle = wheel._objects.at(10 * 5 + 2);
+        axle._isStatic = true;
+        auto projectile = createRectangle({508.0f, 480.0f}, {4, 4}, projectileType);
+        DescEditService::get().accelerate(projectile, {0, 0.3f}, 0);
+        auto data = ContentDesc().add(ContentDesc(wheel), false).add(ContentDesc(projectile), false);
+
+        _simulationFacade->setSimulationData(data);
+        _simulationFacade->calcTimesteps(200);
+
+        auto objects = getObjects(_simulationFacade->getSimulationData(), wheel);
+        expectSameShape(wheel, objects);
+        EXPECT_TRUE(approxCompare(axle._pos, objects.at(10 * 5 + 2)._pos, 0.001f));
+        EXPECT_GT(calcAngularVelocity(objects), 0.05f);
+    }
 }
 
 TEST_F(RigidBodyTests, longBodyOnAxleIsStoppedByStaticSolid)

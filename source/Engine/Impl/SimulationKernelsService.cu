@@ -88,14 +88,21 @@ namespace
         }
     }
 
+    // Few threads, so that each of them sums up several objects before it adds them to the sums of the bodies
+    LaunchConfig calcRigidBodySumsLaunchConfig(int numBlocks)
+    {
+        return LaunchConfig{std::max(1, numBlocks / 64), 32};
+    }
+
     void launchRigidBodyKernels(cudaStream_t stream, int numBlocks, SimulationData const& data)
     {
+        auto sumsLaunchConfig = calcRigidBodySumsLaunchConfig(numBlocks);
         launchKernel(KERNEL(cudaNextTimestep_rigidBodies_collectObjects), LaunchConfig{numBlocks, 32}, stream, data);
         launchKernel(KERNEL(cudaNextTimestep_rigidBodies_mergeConnectedObjects), LaunchConfig{numBlocks, 32}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_countObjects), LaunchConfig{numBlocks, 32}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateCenters), LaunchConfig{numBlocks, 32}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulatePositions), LaunchConfig{numBlocks, 32}, stream, data);
-        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateRotations), LaunchConfig{numBlocks, 32}, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_countObjects), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateCenters), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulatePositions), sumsLaunchConfig, stream, data);
+        launchKernel(KERNEL(cudaNextTimestep_rigidBodies_accumulateRotations), sumsLaunchConfig, stream, data);
         launchKernel(KERNEL(cudaNextTimestep_rigidBodies_calcMotions), LaunchConfig{numBlocks, 32}, stream, data);
         launchKernel(KERNEL(cudaNextTimestep_rigidBodies_findContacts), LaunchConfig{numBlocks, 32}, stream, data);
         for (int i = 0; i < NumRigidContactIterations; ++i) {

@@ -62,6 +62,7 @@ struct SimulationData
     UnmanagedArray<int> firstSensorDetections;  // Indices into sensorDetections for each hash value
     UnmanagedArray<AttackerTarget> attackerTargets;
     UnmanagedArray<int> firstAttackerTargets;  // Indices into attackerTargets, same number of entries for each attacker
+    UnmanagedArray<SoftContact> softContacts;  // Uses the memory of attackerTargets, which are only needed after the physics
     UnmanagedArray<Object*> remainingObjects;
     UnmanagedArray<Energy*> remainingEnergies;
     UnmanagedArray<SpawningPoint*> remainingSpawningPoints;
