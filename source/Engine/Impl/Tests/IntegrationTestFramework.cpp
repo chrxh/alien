@@ -78,6 +78,8 @@ double IntegrationTestFramework::getEnergy(ContentDesc const& data) const
             result += object.getFreeCellRef()._energy;
         } else if (object.getObjectType() == ObjectType_Solid) {
             result += object.getSolidRef()._energy;
+        } else if (object.getObjectType() == ObjectType_RigidSolid) {
+            result += object.getRigidSolidRef()._energy;
         } else if (object.getObjectType() == ObjectType_Fluid) {
             result += object.getFluidRef()._energy;
         }

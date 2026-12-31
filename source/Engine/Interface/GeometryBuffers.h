@@ -30,6 +30,7 @@ struct ObjectVertexData
     int state;                 // Bit 0..7 = cell type
                                // Bit 8..15 = object type (ObjectType_Solid, ObjectType_FreeCell, ObjectType_Cell)
                                // Bit 16 = is isolated (zero connections)
+                               // Bit 17 = is a rigid solid
     float highlightIntensity;  // Highlight intensity in [0, 1]
     float activity;            // Positive part of signal #0 in [0, 1] or 1 while the cell is attacked, smoothed over time
     float digestion;           // In [0, 1] while an attacker draws energy from the cell or free cell, smoothed over time for cells

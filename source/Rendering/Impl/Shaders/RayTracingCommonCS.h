@@ -239,6 +239,11 @@ int getObjectType(ObjectVertex object)
     return (object.state >> 8) & 0xff;
 }
 
+bool isRigid(ObjectVertex object)
+{
+    return ((object.state >> 17) & 1) == 1;
+}
+
 // The color of an object scales with its energy, the hue does not
 vec3 getHue(vec3 color)
 {

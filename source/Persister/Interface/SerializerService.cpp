@@ -1050,6 +1050,8 @@ namespace
 
     auto constexpr Id_Solid_Energy = SerializationKey(0, "energy");
 
+    auto constexpr Id_RigidSolid_Energy = SerializationKey(0, "energy");
+
     auto constexpr Id_Fluid_Energy = SerializationKey(0, "energy");
     auto constexpr Id_Fluid_Glow = SerializationKey(1, "glow");
 
@@ -1241,6 +1243,7 @@ namespace
     auto constexpr Id_ObjectType_Fluid = SerializationKey(1, "fluid");
     auto constexpr Id_ObjectType_FreeCell = SerializationKey(2, "freeCell");
     auto constexpr Id_ObjectType_Cell = SerializationKey(3, "cell");
+    auto constexpr Id_ObjectType_RigidSolid = SerializationKey(4, "rigidSolid");
 
     auto constexpr Id_CellType_Base = SerializationKey(0, "base");
     auto constexpr Id_CellType_Depot = SerializationKey(1, "depot");
@@ -1779,6 +1782,16 @@ namespace cereal
     }
     REGISTER_SERIALIZED_TYPE(SolidDesc, Id_ObjectType_Solid)
     SPLIT_SERIALIZATION(SolidDesc)
+
+    template <class Archive>
+    void loadSave(SerializationTask task, Archive& ar, RigidSolidDesc& data)
+    {
+        RigidSolidDesc defaultObject;
+        auto scope = getSerializationScope(task, ar);
+        scope.addMember(Id_RigidSolid_Energy, data._energy, defaultObject._energy);
+    }
+    REGISTER_SERIALIZED_TYPE(RigidSolidDesc, Id_ObjectType_RigidSolid)
+    SPLIT_SERIALIZATION(RigidSolidDesc)
 
     template <class Archive>
     void loadSave(SerializationTask task, Archive& ar, FluidDesc& data)

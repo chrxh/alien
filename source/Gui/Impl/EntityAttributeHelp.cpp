@@ -33,7 +33,9 @@ namespace
          "\n" ICON_FA_CHEVRON_RIGHT " Solid: inorganic rigid particle. It blocks the scan rays of sensor cells."
          "\n" ICON_FA_CHEVRON_RIGHT " Fluid: inorganic freely flowing particle without connections."
          "\n" ICON_FA_CHEVRON_RIGHT " Free cell: organic substance without a genome. It can serve as food."
-         "\n" ICON_FA_CHEVRON_RIGHT " Cell: cell of a creature with genome, neural network and cell type."},
+         "\n" ICON_FA_CHEVRON_RIGHT " Cell: cell of a creature with genome, neural network and cell type."
+         "\n" ICON_FA_CHEVRON_RIGHT " Rigid solid: like a solid, but connected particles form a body that never deforms or breaks. The body rotates around "
+         "a single static particle. With several static particles it keeps its velocity and rotation."},
         {EntityAttribute::ConnectedId, "Id of the object that is attached by this connection."},
         {EntityAttribute::ConnectionDistance, "Reference distance of the connection. A deviation of the actual distance generates restoring forces."},
         {EntityAttribute::ConnectionRefAngle, "Reference angle between this connection and the previous one. A deviation generates restoring forces."},
@@ -44,6 +46,7 @@ namespace
 
         // Solid, fluid and free cell
         {EntityAttribute::SolidEnergy, "Energy stored in the solid particle."},
+        {EntityAttribute::RigidSolidEnergy, "Energy stored in the rigid solid particle."},
         {EntityAttribute::FluidEnergy, "Energy stored in the fluid particle."},
         {EntityAttribute::FluidGlow, "Additional brightness of the fluid particle during rendering."},
         {EntityAttribute::FreeCellEnergy,

@@ -85,6 +85,8 @@ namespace
         switch (type) {
         case ObjectType_Solid:
             return SolidDesc();
+        case ObjectType_RigidSolid:
+            return RigidSolidDesc();
         case ObjectType_Fluid:
             return FluidDesc();
         case ObjectType_FreeCell:
@@ -368,6 +370,10 @@ void _InspectionWindow::processObject(ExtendedObjectDesc& extendedObject)
         switch (object.getObjectType()) {
         case ObjectType_Solid:
             processSolidNode(object);
+            table.next();
+            break;
+        case ObjectType_RigidSolid:
+            processRigidSolidNode(object);
             table.next();
             break;
         case ObjectType_Fluid:
@@ -744,6 +750,20 @@ void _InspectionWindow::processSolidNode(ObjectDesc& object)
                 AlienGui::InputFloatParameters().name("Energy").format("%.2f").textWidth(TextWidth).tooltip(
                     EntityAttributeHelp::get(EntityAttribute::SolidEnergy)),
                 solid._energy);
+        });
+    }
+    AlienGui::EndTreeNode();
+}
+
+void _InspectionWindow::processRigidSolidNode(ObjectDesc& object)
+{
+    if (AlienGui::BeginTreeNode(AlienGui::TreeNodeParameters().name("Rigid solid").rank(AlienGui::TreeNodeRank::High).defaultOpen(false))) {
+        processPropertiesSubNode("RigidSolid", [&] {
+            auto& rigidSolid = object.getRigidSolidRef();
+            AlienGui::InputFloat(
+                AlienGui::InputFloatParameters().name("Energy").format("%.2f").textWidth(TextWidth).tooltip(
+                    EntityAttributeHelp::get(EntityAttribute::RigidSolidEnergy)),
+                rigidSolid._energy);
         });
     }
     AlienGui::EndTreeNode();

@@ -446,6 +446,8 @@ ObjectTypeDesc CreatorService::getObjectTypeDesc(ObjectProperties const& propert
         return FluidDesc().energy(properties._energy).glow(properties._glow);
     case CreationMaterial_FreeCell:
         return FreeCellDesc().energy(properties._energy);
+    case CreationMaterial_RigidSolid:
+        return RigidSolidDesc().energy(properties._energy);
     default:
         return SolidDesc().energy(properties._energy);
     }

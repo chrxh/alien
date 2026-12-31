@@ -63,7 +63,7 @@ __inline__ __device__ void ReconnectorProcessor::tryCreateConnection(SimulationD
             }
 
             if (reconnectorMode == ReconnectorMode_Solid) {
-                if (otherObject->type != ObjectType_Solid) {
+                if (!otherObject->isSolid()) {
                     return;
                 }
             } else if (reconnectorMode == ReconnectorMode_FreeCell) {

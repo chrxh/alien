@@ -90,7 +90,7 @@
 
 **Normal energy.** The reference energy of a cell, 100 by default. Building a cell costs this amount.
 
-**Object.** Any particle of matter: a solid, a fluid, a free cell or a cell.
+**Object.** Any particle of matter: a solid, a rigid solid, a fluid, a free cell or a cell.
 
 **Offspring.** A creature built by another creature.
 
@@ -105,6 +105,8 @@
 **Reference value.** The value to which a changed simulation parameter can be reverted with the revert button next to its control. Usually it is the value that the parameter had when the simulation was loaded or created. Some actions set new reference values, for example **Open parameters**, **Paste parameters** and resizing the world. **Save on exit** saves the changed parameters, so they become the reference values at the next start. See [Simulation parameters](simulation-parameters.md#the-parameter-window).
 
 **Replicator.** A creature whose genome contains a constructor that builds the root gene with **Separation** switched on, so that it reproduces. See [Evolution experiments](evolution.md#ingredient-1-replicators).
+
+**Rigid solid.** Particles that are connected to each other and form a body that never deforms or breaks, for example a gear. See [Rigid bodies](sandbox.md#rigid-bodies).
 
 **Root gene.** The first gene of a genome, which describes the body of the creature.
 

@@ -123,7 +123,7 @@ __inline__ __device__ void CellProcessor::updateCellState_substep2(SimulationDat
 
 __inline__ __device__ void CellProcessor::aging(SimulationData& data, Object* object)
 {
-    if (object->isStatic() || object->type == ObjectType_Solid || object->type == ObjectType_Fluid) {
+    if (object->isStatic() || object->isSolid() || object->type == ObjectType_Fluid) {
         return;
     }
     uint32_t* age = nullptr;

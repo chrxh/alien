@@ -157,7 +157,7 @@ Fluids appear as a glowing nebula, while energy particles keep their normal look
 
 ### Light and shadow
 
-The fluids, the energy particles and the cells shine in their colors and light everything around them. Cells with much energy shine most strongly and stand out like lamps. The light appears as a soft glow in empty space and brightens the sides of creatures and rocks that face it. Rocks, dense fluids and creatures block it and cast soft shadows. The light fades with distance.
+The fluids, the energy particles and the cells shine in their colors and light everything around them. Cells with much energy shine most strongly and stand out like lamps. Rigid solids only shine if they have much energy. The light appears as a soft glow in empty space and brightens the sides of creatures and rocks that face it. Rocks, dense fluids and creatures block it and cast soft shadows. The light fades with distance.
 
 **Light emission** sets the strength of this light. At 0, nothing lights its surroundings except the radiation sources. A dark **Background color** shows the light best. The glow of active neurons stays in the cells, so the surroundings do not flicker.
 

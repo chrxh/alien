@@ -402,6 +402,9 @@ __inline__ __device__ void EntityFactory::changeObjectFromTO(TOs const& to, Obje
 
     if (objectTO.type == ObjectType_Solid) {
         object->typeData.solid.energy = objectTO.typeData.solid.energy;
+    } else if (objectTO.type == ObjectType_RigidSolid) {
+        object->typeData.rigidSolid.energy = objectTO.typeData.rigidSolid.energy;
+        object->typeData.rigidSolid.invalidateFrame();
     } else if (objectTO.type == ObjectType_Fluid) {
         object->typeData.fluid.energy = objectTO.typeData.fluid.energy;
         object->typeData.fluid.glow = objectTO.typeData.fluid.glow;

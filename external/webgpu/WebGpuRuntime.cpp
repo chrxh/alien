@@ -143,6 +143,9 @@ fn countIteration() -> bool {
         if (kernelName.starts_with("cudaTest")) {
             return webgpu::KernelGroup::Test;
         }
+        if (kernelName.contains("rigidBodies")) {
+            return webgpu::KernelGroup::Editing;  // Only few simulations need them
+        }
         if (containsAny({"NextTimestep", "ApplyForceFields", "CleanupGrids", "LineageAccumulator", "Reconnection", "Cluster", "TakeUp", "Uptake"})) {
             return webgpu::KernelGroup::Simulation;
         }

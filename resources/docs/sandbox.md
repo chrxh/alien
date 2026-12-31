@@ -14,11 +14,12 @@ Drawing a whole world from nothing comes later, because a living world needs cre
 
 ## Materials
 
-Matter in the world consists of small round particles called **objects**. There are four kinds of objects, plus energy particles:
+Matter in the world consists of small round particles called **objects**. There are five kinds of objects, plus energy particles:
 
 | Material | Description |
 | --- | --- |
 | **Solid** | Particles that are connected to each other and form elastic bodies such as rocks, walls or machines. Connections break when the force becomes too large. Solids block the view of sensor cells. |
+| **Rigid solid** | Like a solid, but the connected particles form a body that never deforms or breaks, for example a gear, see [Rigid bodies](#rigid-bodies). |
 | **Fluid** | Particles without connections that flow like a liquid or a gas. Fluids can glow. |
 | **Free cell** | Organic matter without a genome. Free cells serve as food for creatures and decay when their energy is too low. |
 | **Cell** | The building block of creatures. Cells have a genome, a small neural network and a cell type. They are not drawn by hand but grow from genomes. To add creatures, see [Place a ready-made creature](change-a-creature.md#place-a-ready-made-creature). |
@@ -32,7 +33,7 @@ Every object has a few basic properties:
 - **Energy.** The energy of an object also determines its brightness.
 - **Stiffness.** How strongly the object resists the deformation of its connections.
 - **Static.** Static objects are not affected by forces, never age and never decay. They keep their current velocity, so they stay in place only if their velocity is zero. Use them for walls and anchors.
-- **Sticky.** Sticky objects form new connections when they collide with other objects. It is enough if one of the two objects is sticky. The collision must be at least as fast as the **Fusion velocity** parameter, and both objects must have fewer than six connections. Fluids and static objects never connect this way.
+- **Sticky.** Sticky objects form new connections when they collide with other objects. It is enough if one of the two objects is sticky. The collision must be at least as fast as the **Fusion velocity** parameter, and both objects must have fewer than six connections. Fluids and static objects never connect this way, and rigid solids do not connect to each other.
 
 ## Entering edit mode
 
@@ -60,6 +61,16 @@ The option card of each tool sets the **Color**, the **Material** and the **Ener
 Gravity comes from layers, so whether new objects fall depends on the world, see [Basic physics](#basic-physics). Building is easier while the simulation is paused, because nothing moves until you press **Space**.
 
 > **Tip:** The **Image converter** (**Alt+Y** or the **Pattern from image** button) turns an image file into a pattern of connected solid objects. Every pixel that is not almost black becomes one object, in the customization color that best matches its hue and saturation. The objects lie one unit apart, so an image of 300 x 200 pixels gives a pattern of about 300 x 200 units with up to 60,000 objects. Use a small image, because a photo with millions of pixels creates millions of objects. The pattern appears in the middle of the view and is selected. This is a quick way to bring logos or drawings into a world.
+
+## Rigid bodies
+
+Connected **rigid solids** move as one body. The body pushes other rigid bodies and static solids away, so gears can drive each other with their teeth. The **Static** property of its particles determines how it moves:
+
+- **No static particle.** The body moves and rotates freely.
+- **One static particle.** This particle is the axle. The body only rotates around it.
+- **Several static particles.** The body keeps its velocity and its rotation whatever it touches. Use it as a motor or, without velocity, as a fixed part.
+
+Rigid solids with much energy shine and light their surroundings when **Ray tracing** is active.
 
 ## Selecting and moving
 

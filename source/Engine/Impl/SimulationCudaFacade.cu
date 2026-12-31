@@ -288,9 +288,18 @@ TOs _SimulationCudaFacade::getOverlayData(int2 const& rectUpperLeft, int2 const&
     return to;
 }
 
+namespace
+{
+    bool containsRigidSolids(TOs const& to)
+    {
+        return std::ranges::any_of(std::span(to.objects, *to.numObjects), [](ObjectTO const& object) { return object.type == ObjectType_RigidSolid; });
+    }
+}
+
 void _SimulationCudaFacade::addAndSelectSimulationData(TOs const& to)
 {
     auto cudaTO = uploadData(to);
+    _hasRigidSolids |= containsRigidSolids(to);
 
     SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, true);
@@ -311,6 +320,7 @@ void _SimulationCudaFacade::replaceSelectedObjects(TOs const& to)
 
     auto replacedSizes = DataAccessKernelsService::get().estimateCapacityNeededForGpu(_settings.kernelLaunchSettings, cudaTO);
     cudaTO = uploadData(to, replacedSizes);
+    _hasRigidSolids |= containsRigidSolids(to);
 
     EditKernelsService::get().removeSelectedObjects(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), true);
     SelectionKernelsService::get().removeSelection(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
@@ -322,6 +332,7 @@ void _SimulationCudaFacade::replaceSelectedObjects(TOs const& to)
 void _SimulationCudaFacade::setSimulationData(TOs const& to)
 {
     auto cudaTO = uploadData(to, _cudaSimulationData->getNumEntries());
+    _hasRigidSolids = containsRigidSolids(to);
 
     DataAccessKernelsService::get().clearData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy());
     DataAccessKernelsService::get().addData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO, false);
@@ -377,6 +388,7 @@ void _SimulationCudaFacade::setStatic(bool value, bool includeClusters)
 void _SimulationCudaFacade::changeInspectedSimulationData(TOs const& changeTO)
 {
     auto cudaTO = uploadData(changeTO);
+    _hasRigidSolids |= containsRigidSolids(changeTO);
 
     EditKernelsService::get().changeSimulationData(_settings.kernelLaunchSettings, getSimulationDataPtrCopy(), cudaTO);
     syncAndCheck();
@@ -1104,7 +1116,7 @@ int _SimulationCudaFacade::calcTimestepBatch(uint64_t maxTimesteps, bool forceCe
     batch->launchTimepoint = std::chrono::steady_clock::now();
     for (int i = 0; i < batchSize; ++i) {
         SimulationKernelsService::get().launchTimestep(
-            _settings, numBlocks, simulationData, *_cudaSimulationStatistics, timestep + i, forceCellFunctionExecution);
+            _settings, numBlocks, _hasRigidSolids, simulationData, *_cudaSimulationStatistics, timestep + i, forceCellFunctionExecution);
         batch->numCellFunctionExecutions += (timestep + i) % TIMESTEPS_PER_CELL_FUNCTION == 0 ? 1 : 0;
 
         // The new parameters apply to the timesteps launched afterwards

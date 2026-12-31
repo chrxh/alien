@@ -38,6 +38,7 @@ private:
 
     void processObjectNode(ObjectDesc& object);
     void processSolidNode(ObjectDesc& object);
+    void processRigidSolidNode(ObjectDesc& object);
     void processFluidNode(ObjectDesc& object);
     void processFreeCellNode(ObjectDesc& object);
     void processCellNode(ObjectDesc& object, std::optional<GenomeDesc> const& genome);

@@ -51,6 +51,7 @@ struct SimulationData
     UnmanagedArray<StructuralOperation> structuralOperations;
     UnmanagedArray<Object*> objectsWithConnectionsToDelete;
     UnmanagedArray<Object*> changingCells;  // Cells whose state or front angle changes in the timestep
+    UnmanagedArray<Object*> rigidSolids;    // Only filled if the simulation contains rigid solids
     UnmanagedArray<CellTypeOperation> cellTypeOperations[CellType_Count];
     Array<EnergyFlow> energyFlows;                   // Same order as entities.objects
     UnmanagedArray<int> energyParticlesNearSolids;   // Indices into entities.energies

@@ -29,13 +29,14 @@ namespace
     auto constexpr MinPencilRadius = 1.0f;
     auto constexpr MaxPencilRadius = 8.0f;
 
-    auto const MaterialNames = std::vector<std::string>{"solid", "fluid", "free_cell", "energy_particle"};
+    auto const MaterialNames = std::vector<std::string>{"solid", "fluid", "free_cell", "energy_particle", "rigid_solid"};
 
     boost::json::object withObjectProperties(boost::json::object properties)
     {
         properties["material"] = McpSchema::enumeration(
             "solid: elastic soft body material, fluid: liquid-like material, free_cell: cells that do not belong to creatures, energy_particle: free "
-            "energy. Default: solid",
+            "energy, rigid_solid: connected objects form a body that never deforms or breaks, one static object in it is its axle, with several static "
+            "objects the body keeps its velocity and angular velocity. Default: solid",
             MaterialNames);
         properties["color"] = McpSchema::integer("Color index, see get_simulation_info. Default: 0", 0, MAX_COLORS - 1);
         properties["energy"] = McpSchema::number("Energy per object. Default: 100", 0);
@@ -293,7 +294,7 @@ CreatorService::ObjectProperties McpCreatorTools::getObjectProperties(boost::jso
     auto materialName = McpArguments::getOptionalString(arguments, "material").value_or("solid");
     auto material = std::ranges::find(MaterialNames, materialName);
     if (material == MaterialNames.end()) {
-        throw std::invalid_argument("'material' must be one of solid, fluid, free_cell, energy_particle.");
+        throw std::invalid_argument("'material' must be one of solid, fluid, free_cell, energy_particle, rigid_solid.");
     }
     return CreatorService::ObjectProperties()
         .material(toInt(std::distance(MaterialNames.begin(), material)))
@@ -363,6 +364,8 @@ McpToolResult McpCreatorTools::addToSimulation(ContentDesc&& content, CreatorSer
             return "free cell";
         case CreationMaterial_EnergyParticle:
             return "energy particle";
+        case CreationMaterial_RigidSolid:
+            return "rigid solid object";
         default:
             return "solid object";
         }

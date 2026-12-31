@@ -222,7 +222,7 @@ __inline__ __device__ void EnergyProcessor::updateFirstConnectionHit(
     auto connectionStart = data.world.getCorrectedDirection(solid->pos - pos) + solid->vel * elapsedTime;
     for (int i = 0; i < solid->numConnections; ++i) {
         auto connectedObject = solid->connections[i].object;
-        if (connectedObject->type != ObjectType_Solid) {
+        if (!connectedObject->isSolid()) {
             continue;
         }
         auto connection = data.world.getCorrectedDirection(connectedObject->pos - solid->pos) + (connectedObject->vel - solid->vel) * elapsedTime;
@@ -292,7 +292,7 @@ __inline__ __device__ bool EnergyProcessor::canBeMerged(Energy* particle, Energy
 
 __inline__ __device__ bool EnergyProcessor::canBeAbsorbed(Energy* particle, Object* object)
 {
-    if (object->type == ObjectType_Fluid || object->type == ObjectType_Solid) {
+    if (object->type == ObjectType_Fluid || object->isSolid()) {
         return false;
     }
     auto isDigestor = object->type == ObjectType_Cell && object->typeData.cell.cellType == CellType_Digestor;

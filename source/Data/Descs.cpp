@@ -235,6 +235,8 @@ ObjectType ObjectDesc::getObjectType() const
         return ObjectType_FreeCell;
     } else if (std::holds_alternative<CellDesc>(_type)) {
         return ObjectType_Cell;
+    } else if (std::holds_alternative<RigidSolidDesc>(_type)) {
+        return ObjectType_RigidSolid;
     }
     CHECK(false);
 }
@@ -247,6 +249,16 @@ SolidDesc& ObjectDesc::getSolidRef()
 SolidDesc const& ObjectDesc::getSolidRef() const
 {
     return std::get<SolidDesc>(_type);
+}
+
+RigidSolidDesc& ObjectDesc::getRigidSolidRef()
+{
+    return std::get<RigidSolidDesc>(_type);
+}
+
+RigidSolidDesc const& ObjectDesc::getRigidSolidRef() const
+{
+    return std::get<RigidSolidDesc>(_type);
 }
 
 FluidDesc& ObjectDesc::getFluidRef()

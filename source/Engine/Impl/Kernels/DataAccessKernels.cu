@@ -372,6 +372,8 @@ namespace
 
         if (object->type == ObjectType_Solid) {
             objectTO.typeData.solid.energy = object->typeData.solid.energy;
+        } else if (object->type == ObjectType_RigidSolid) {
+            objectTO.typeData.rigidSolid.energy = object->typeData.rigidSolid.energy;
         } else if (object->type == ObjectType_Fluid) {
             objectTO.typeData.fluid.energy = object->typeData.fluid.energy;
             objectTO.typeData.fluid.glow = object->typeData.fluid.glow;

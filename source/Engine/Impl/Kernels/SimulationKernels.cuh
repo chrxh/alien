@@ -13,6 +13,18 @@ __global__ void cudaNextTimestep_physics_verletPositionUpdate(SimulationData dat
 __global__ void cudaNextTimestep_physics_calcDistanceForces(SimulationData data, bool tearOverstretchedConnections);
 __global__ void cudaNextTimestep_physics_calcDistanceAndAngularForces(SimulationData data, bool tearOverstretchedConnections);
 __global__ void cudaNextTimestep_physics_verletVelocityUpdate(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_collectObjects(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_mergeConnectedObjects(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_countObjects(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_accumulateCenters(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_accumulatePositions(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_accumulateRotations(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_calcMotions(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_findContacts(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_activateContacts(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_calcImpulses(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_applyImpulses(SimulationData data);
+__global__ void cudaNextTimestep_rigidBodies_moveObjects(SimulationData data);
 __global__ void cudaNextTimestep_signal_calcSignal(SimulationData data, SimulationStatistics statistics);
 __global__ void cudaNextTimestep_signal_setSignal(SimulationData data);
 __global__ void cudaNextTimestep_energyFlow(SimulationData data);

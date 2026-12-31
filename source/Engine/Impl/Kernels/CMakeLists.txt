@@ -74,6 +74,7 @@ add_library(EngineKernels
     PreprocessedSimulationData.cuh
     RawEnergyHelper.cuh
     ReconnectorProcessor.cuh
+    RigidBodyProcessor.cuh
     SelectionKernels.cu
     SelectionKernels.cuh
     SelectionResult.cuh

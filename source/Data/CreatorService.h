@@ -16,7 +16,9 @@ enum CreationMaterial_
     CreationMaterial_Solid,
     CreationMaterial_Fluid,
     CreationMaterial_FreeCell,
-    CreationMaterial_EnergyParticle
+    CreationMaterial_EnergyParticle,
+    CreationMaterial_RigidSolid,
+    CreationMaterial_Count
 };
 
 class CreatorService

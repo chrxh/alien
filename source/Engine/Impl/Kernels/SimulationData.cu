@@ -34,6 +34,7 @@ void SimulationData::init(int2 const& worldSize, uint64_t timestep_)
     structuralOperations.init();
     objectsWithConnectionsToDelete.init();
     changingCells.init();
+    rigidSolids.init();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].init();
     }
@@ -149,6 +150,7 @@ void SimulationData::free()
     structuralOperations.free();
     objectsWithConnectionsToDelete.free();
     changingCells.free();
+    rigidSolids.free();
     for (int i = 0; i < CellType_Count; ++i) {
         cellTypeOperations[i].free();
     }
@@ -176,9 +178,9 @@ void SimulationData::resizeAuxiliaryData()
     auto maxEnergyParticles = entities.energies.getCapacity_host();
     energyParticleGrid.resize(maxEnergyParticles);
 
-    auto constexpr NumSubArrays = CellType_Count + 11;
+    auto constexpr NumSubArrays = CellType_Count + 12;
     uint64_t requiredSizeForOperations = sizeof(StructuralOperation) * calcMaxStructuralOperations(maxObjects)
-        + sizeof(Object*) * 2 * maxObjects  // For objectsWithConnectionsToDelete and changingCells
+        + sizeof(Object*) * 3 * maxObjects  // For objectsWithConnectionsToDelete, changingCells and rigidSolids
         + sizeof(CellTypeOperation) * CellType_Count * maxObjects
         + sizeof(int) * 2 * maxEnergyParticles  // For energyParticlesNearSolids and energyParticlesWithContact
         + sizeof(GenomeMutation) * maxObjects + sizeof(uint64_t) * calcMaxSensorScanResults(maxObjects)

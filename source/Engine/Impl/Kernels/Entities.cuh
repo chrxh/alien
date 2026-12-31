@@ -498,6 +498,96 @@ struct Solid
     uint32_t numCellsInCluster;
 };
 
+// Contact of an object with the surface of another rigid body or of a static solid
+struct RigidContact
+{
+    static auto constexpr NoBody = -1;
+
+    bool exists;
+    bool active;
+    int otherBodyIndex;  // NoBody for static solids
+    float2 normal;       // Points to the object
+    float2 otherRelPos;  // Relative to the pivot of the other body
+    float2 otherVel;     // For static solids
+    float gap;           // Negative if the bodies penetrate each other
+    float impulse;
+    float frictionImpulse;
+    float correctionImpulse;
+};
+
+// Sums over the objects of a rigid body
+struct RigidMotionSums
+{
+    AtomicSum<32> centerCosX;  // The coordinates of the center as angles, whose average also exists across the borders of the world
+    AtomicSum<32> centerSinX;
+    AtomicSum<32> centerCosY;
+    AtomicSum<32> centerSinY;
+    AtomicSum<24> posX;
+    AtomicSum<24> posY;
+    AtomicSum<24> framePosX;
+    AtomicSum<24> framePosY;
+    AtomicSum<32> velX;
+    AtomicSum<32> velY;
+    AtomicSum<16> inertia;
+    AtomicSum<24> angularMomentum;
+    AtomicSum<16> rotationCos;
+    AtomicSum<16> rotationSin;
+};
+
+// Sums over the contacts of a rigid body
+struct RigidImpulseSums
+{
+    AtomicSum<32> impulseX;
+    AtomicSum<32> impulseY;
+    AtomicSum<32> angularImpulse;
+    AtomicSum<32> correctionImpulseX;
+    AtomicSum<32> correctionImpulseY;
+    AtomicSum<32> correctionAngularImpulse;
+};
+
+struct RigidBody
+{
+    int numObjects;
+    int numStaticObjects;
+    int numOutdatedObjects;  // Objects whose frame does not fit to the object that represents the body
+    int numActiveContacts;
+
+    union
+    {
+        RigidMotionSums motionSums;    // Until the motion is calculated
+        RigidImpulseSums impulseSums;  // Afterwards
+    };
+
+    float2 pivot;  // Static object or center of mass
+    float2 framePivot;
+    float2 rotation;  // Cosine and sine of the angle between the frame and the body
+    float2 vel;
+    float2 correctionVel;
+    float angularVel;  // In radians per timestep
+    float correctionAngularVel;
+    float inverseMass;
+    float inverseInertia;
+};
+
+struct RigidSolid
+{
+    float energy;
+
+    // The frame contains the shape of the body and is kept as long as the body consists of the same objects. Rounding errors do not accumulate this way.
+    int frameSize;  // Number of objects in the frame, 0 = invalid
+    uint64_t frameId;
+    float2 framePos;
+
+    // Temporary data
+    float2 relPos;  // Position relative to the pivot of the body, also distinguishes positions of bodies that are as large as the world
+    int bodyIndex;  // Index in SimulationData::rigidSolids of the object that represents the body
+    bool isFrameOutdated;
+    RigidContact contact;
+    RigidBody body;  // Only valid for the object that represents the body
+
+    __device__ __inline__ void invalidateFrame() { frameSize = 0; }
+};
+
 struct Fluid
 {
     float energy;
@@ -624,7 +714,9 @@ union ObjectTypeData
     Fluid fluid;
     FreeCell freeCell;
     Cell cell;
+    RigidSolid rigidSolid;
 };
+static_assert(sizeof(ObjectTypeData) == sizeof(Cell), "The other object types must not enlarge the objects");
 
 // Aligned to the 32-byte memory sectors so that the leading members of an object never straddle two sectors
 struct alignas(32) Object
@@ -660,6 +752,8 @@ struct alignas(32) Object
     __device__ __inline__ void setDetached(bool value) { flags = value ? (flags | 2) : (flags & ~2); }
     __device__ __inline__ void setSticky(bool value) { flags = value ? (flags | 4) : (flags & ~4); }
 
+    __device__ __inline__ bool isSolid() const { return type == ObjectType_Solid || type == ObjectType_RigidSolid; }
+
     ObjectTypeData typeData;
 
     __device__ __inline__ int getConnectionIndex(Object* connectedObject)
@@ -694,6 +788,8 @@ struct alignas(32) Object
             return typeData.freeCell.energy;
         } else if (type == ObjectType_Solid) {
             return typeData.solid.energy;
+        } else if (type == ObjectType_RigidSolid) {
+            return typeData.rigidSolid.energy;
         } else if (type == ObjectType_Fluid) {
             return typeData.fluid.energy;
         } else {
@@ -813,6 +909,8 @@ struct __align__(8) LightObject
     __device__ __inline__ int detached() const { return (flags >> 1) & 1; }
     __device__ __inline__ bool isSticky() const { return flags & 4; }
 
+    __device__ __inline__ bool isSolid() const { return type == ObjectType_Solid || type == ObjectType_RigidSolid; }
+
     __device__ __inline__ void initFrom(Object* object)
     {
         pos = object->pos;
@@ -830,7 +928,7 @@ __device__ __inline__ float getMassForSPH(ObjectType const& object)
 {
     if (object->type == ObjectType_Fluid) {
         return 0.1f;
-    } else if (object->type == ObjectType_Solid) {
+    } else if (object->isSolid()) {
         return 2.0f;
     } else {
         return 1.0f;

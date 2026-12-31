@@ -25,6 +25,7 @@ enum class EntityAttribute
 
     // Solid, fluid and free cell
     SolidEnergy,
+    RigidSolidEnergy,
     FluidEnergy,
     FluidGlow,
     FreeCellEnergy,

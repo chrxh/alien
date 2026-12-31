@@ -403,6 +403,11 @@ struct SolidTO
     float energy;
 };
 
+struct RigidSolidTO
+{
+    float energy;
+};
+
 struct FluidTO
 {
     float energy;
@@ -461,6 +466,7 @@ union ObjectTypeDataTO
     FluidTO fluid;
     FreeCellTO freeCell;
     CellTO cell;
+    RigidSolidTO rigidSolid;
 };
 
 struct ObjectTO
